@@ -1,0 +1,180 @@
+{
+  "vernier_version": "0.1.0",
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5060",
+    "vram_total": "8151 MiB",
+    "vram_budget_mb": 3000,
+    "compute_cap": "12.0",
+    "gpu_exec_mode": 2,
+    "cpu_threads": 1
+  },
+  "parity": {
+    "shape": "fdmt_subcoh_zoom",
+    "n_stages": 3,
+    "depth_cert": 10.42,
+    "injected_f_hz": 200.25,
+    "injected_depth": 8.0,
+    "cpu_detected": true,
+    "gpu_detected": true,
+    "cpu_n_candidates": 100,
+    "gpu_n_candidates": 100,
+    "cpu_top_stat": 1609.1788330078125,
+    "gpu_top_stat": 1609.177734375,
+    "rel_stat_diff": 6.827288490033638e-07,
+    "cpu_top_f_hz": 200.25000066015681,
+    "gpu_top_f_hz": 200.25000066015681,
+    "df_cpu_gpu_hz": 0.0
+  },
+  "timings": [
+    {
+      "label": "5 d, 0.5 Hz (small)",
+      "band_hz": [
+        200.0,
+        200.5
+      ],
+      "duration_days": 5.0,
+      "budget": "2 core-s",
+      "shape": "fdmt_subcoh_zoom",
+      "n_stages": 3,
+      "n_tiles": 1,
+      "depth_cert": 10.42,
+      "ram_mib": 152.0,
+      "cpu_1core_s": 0.041,
+      "gpu_s": 0.0286,
+      "speedup": 1.43,
+      "cpu_n_cand": 0,
+      "gpu_n_cand": 0
+    },
+    {
+      "label": "10 d, 2.0 Hz (medium)",
+      "band_hz": [
+        200.0,
+        202.0
+      ],
+      "duration_days": 10.0,
+      "budget": "10 core-s",
+      "shape": "fdmt_subcoh_zoom",
+      "n_stages": 3,
+      "n_tiles": 1,
+      "depth_cert": 12.34,
+      "ram_mib": 302.4,
+      "cpu_1core_s": 0.1688,
+      "gpu_s": 0.0772,
+      "speedup": 2.19,
+      "cpu_n_cand": 0,
+      "gpu_n_cand": 0
+    },
+    {
+      "label": "15 d, 3.0 Hz (medium-lg)",
+      "band_hz": [
+        200.0,
+        203.0
+      ],
+      "duration_days": 15.0,
+      "budget": "20 core-s",
+      "shape": "mtf",
+      "n_stages": 6,
+      "n_tiles": 2,
+      "depth_cert": 15.5,
+      "ram_mib": 1267.8,
+      "cpu_1core_s": 2.9741,
+      "gpu_s": 0.2523,
+      "speedup": 11.79,
+      "cpu_n_cand": 0,
+      "gpu_n_cand": 0
+    },
+    {
+      "label": "20 d, 4.0 Hz (large)",
+      "band_hz": [
+        200.0,
+        204.0
+      ],
+      "duration_days": 20.0,
+      "budget": "30 core-s",
+      "shape": "mtf",
+      "n_stages": 6,
+      "n_tiles": 4,
+      "depth_cert": 17.87,
+      "ram_mib": 1136.5,
+      "cpu_1core_s": 5.093,
+      "gpu_s": 0.3906,
+      "speedup": 13.04,
+      "cpu_n_cand": 0,
+      "gpu_n_cand": 0
+    }
+  ],
+  "vram_budget_checks": [
+    {
+      "budget_mb": 3000,
+      "wall_s": 0.0292,
+      "n_candidates": 0,
+      "ok": true
+    },
+    {
+      "budget_mb": 1024,
+      "wall_s": 0.0276,
+      "n_candidates": 0,
+      "ok": true
+    }
+  ],
+  "doc_reference_points": {
+    "epyc_1core_s": [
+      {
+        "depth": 17.0,
+        "time_s": 43.0
+      },
+      {
+        "depth": 37.2,
+        "time_s": 14040.0
+      },
+      {
+        "depth": 49.1,
+        "time_s": 331200.0
+      },
+      {
+        "depth": 81.2,
+        "time_s": 27720000.0
+      },
+      {
+        "depth": 135.5,
+        "time_s": 29880000000.0
+      }
+    ],
+    "a100_40gb_s": [
+      {
+        "depth": 17.0,
+        "time_s": 5.0
+      },
+      {
+        "depth": 25.5,
+        "time_s": 240.0
+      },
+      {
+        "depth": 37.2,
+        "time_s": 900.0
+      },
+      {
+        "depth": 49.0,
+        "time_s": 10800.0
+      },
+      {
+        "depth": 81.0,
+        "time_s": 468000.0
+      },
+      {
+        "depth": 135.5,
+        "time_s": 720000000.0
+      }
+    ],
+    "rtx5060_3gb_s": [
+      {
+        "depth": 128.9,
+        "time_s": 1152000000.0
+      },
+      {
+        "depth": 135.7,
+        "time_s": 8640000000.0
+      }
+    ]
+  }
+}

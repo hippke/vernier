@@ -42,6 +42,12 @@ or CUDA.
   running-median ASD, LVK line masks, and `vernier-timing/1` barycentring tables.
 - [`examples/hardware_injection.ipynb`](../examples/hardware_injection.ipynb): recovering LIGO O4a CW hardware
   injections (Pulsar 3 and Pulsar 5) in public data and comparing recovered vs. catalog parameters.
+- [`examples/large_searches.ipynb`](../examples/large_searches.ipynb): pre-run time/RAM estimates, `max_ram_gb` tile
+  fitting, band splitting with checkpoint/resume, and multi-machine distribution.
+- [`examples/spin_wandering.ipynb`](../examples/spin_wandering.ipynb): single-harmonic rigid vs. `MAXPLUS_TRACK`
+  spin-wandering tolerance (`wander=0, 1, 2`) and the wandering-rate crossover.
+- [`examples/gpu.ipynb`](../examples/gpu.ipynb): CUDA execution (`device="gpu"`), VRAM budgeting
+  (`VERNIER_GPU_BUDGET_MB`), CPU/GPU parity, and measured RTX 5060 / A100 speed-ups.
 - [`examples/sun2019_dual_harmonic.ipynb`](../examples/sun2019_dual_harmonic.ipynb): Jupyter notebook reproducing Figs. 3–4
   of Sun, Melatos & Lasky (2019) (dual-harmonic spin-wandering tracking with `MAXPLUS_TRACK`; loads saved Monte Carlo
   results from `examples/sun2019/data/` by default).
