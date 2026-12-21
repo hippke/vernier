@@ -28,6 +28,7 @@ or CUDA.
 
 - [`examples/quickstart.py`](../examples/quickstart.py): self-contained synthetic search, checkpoint/resume, injection
   recovery, and atlas browsing (runs in seconds with no external data or LAL ephemerides).
+- [`examples/quickstart.ipynb`](../examples/quickstart.ipynb): the same quickstart as a Jupyter notebook with output
 - [`examples/real_data.py`](../examples/real_data.py): directed search template for public LIGO O4a SFTs (Vela Jr.)
   with line masks, per-band checkpointing, and optional injection upper limits.
 - [`examples/plans/i100_s24a.plan.json`](../examples/plans/i100_s24a.plan.json): example `vernier-plan/1` JSON plan.

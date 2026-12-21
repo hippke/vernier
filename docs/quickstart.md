@@ -4,6 +4,8 @@ This walkthrough follows [`examples/quickstart.py`](../examples/quickstart.py) e
 stationary Gaussian noise with no external SFT files or LAL ephemeris installation required, and finishes in seconds on
 a single CPU core.
 
+The same walkthrough as a Jupyter notebook: [`examples/quickstart.ipynb`](../examples/quickstart.ipynb).
+
 Run the full script directly from a built clone:
 
 ```bash
