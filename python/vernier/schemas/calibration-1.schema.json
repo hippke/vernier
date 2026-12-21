@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vernier-calibration/1",
+  "title": "Vernier empirical calibration (vernier-calibration/1)",
+  "description": "Measured, never certified: empirical thresholds, noise backgrounds, injection efficiencies. Kept strictly separate from certificate.json; a run that uses any entry of this file for a decision (e.g. an 'empirical' selector) is reported as 'measured only'.",
+  "type": "object",
+  "required": ["schema", "plan_sha256", "kind", "data", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "vernier-calibration/1"},
+    "meta": {"type": "object"},
+    "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "kind": {"enum": ["empirical_threshold", "noise_background", "injection_efficiency"]},
+    "data": {"type": "object", "required": ["description"], "properties": {
+      "description": {"type": "string"},
+      "layout_sha256": {"type": ["string", "null"]},
+      "realisations": {"type": "integer", "minimum": 1},
+      "seeds": {"type": "array", "items": {"type": "integer"}},
+      "real_data": {"type": "boolean"}}},
+    "entries": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["quantity", "value"], "properties": {
+      "quantity": {"enum": ["threshold", "survivors_per_stage", "max_stat_noise", "D90", "D95", "false_alarm", "efficiency_curve"]},
+      "stage": {"type": "integer", "minimum": 0},
+      "value": {},
+      "error": {"type": "number", "minimum": 0},
+      "method": {"type": "string", "description": "e.g. gumbel_fit, bootstrap, sigmoid_fit (shared efficiency-fit library)"},
+      "n": {"type": "integer", "minimum": 1}}}}
+  }
+}

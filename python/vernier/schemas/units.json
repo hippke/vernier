@@ -1,0 +1,27 @@
+{
+  "schema": "vernier-units/1",
+  "description": "Unit catalogue: every counter the C kernels increment (enum vn_unit in include/vernier.h, same order). b_incl = sum over all priced units; b_excl = b_incl minus category 'pass'. The paper convention prices the pass as p x pass_sample (p = 202 b central, 228 b hi; ACCT); engine-measured price sets price the breakdown units instead (never both). FFTs are priced per size class (vn_counters.fft_calls) at b per n log2 n. Category 'count' units are bookkeeping and carry no price.",
+  "units": [
+    {"name": "pass_sample",    "enum": "VN_U_PASS_SAMPLE",    "category": "pass",   "by": "prep",    "meaning": "complex samples of the barycentring pass of a tile at the tile bandwidth, n_det x round(n_samp / fs_over_band) (= B T per detector, not the fs_over_band times more output samples); convention value 2 B T_read for the box, so sum over tiles / convention = tiling overhead"},
+    {"name": "sft_bin_read",   "enum": "VN_U_SFT_BIN_READ",   "category": "pass",   "by": "prep",    "meaning": "SFT bins read (file or array), incl. Doppler halo"},
+    {"name": "series_in",      "enum": "VN_U_SERIES_IN",      "category": "pass",   "by": "prep",    "meaning": "complex input samples of SFT -> detector-frame series (inverse FFT per SFT, stitching); breakdown of the pass"},
+    {"name": "resample_out",   "enum": "VN_U_RESAMPLE_OUT",   "category": "pass",   "by": "prep",    "meaning": "complex output samples of the WLS barycentric resampler; breakdown of the pass"},
+    {"name": "dechirp_sample", "enum": "VN_U_DECHIRP_SAMPLE", "category": "pass",   "by": "prep",    "meaning": "samples through detector merge, antenna/noise weighting, tile de-chirp, decimation; breakdown of the pass"},
+    {"name": "fft_call",       "enum": "VN_U_FFT_CALL",       "category": "count",  "by": "spectra, combine", "meaning": "FFT executions; priced per size class from fft_calls (b per n log2 n)"},
+    {"name": "sc_tap",         "enum": "VN_U_SC_TAP",         "category": "search", "by": "spectra", "meaning": "chirp-filter taps (SC-A bin and half-bin, H4, DIB) x columns x detectors"},
+    {"name": "demod_sample",   "enum": "VN_U_DEMOD_SAMPLE",   "category": "search", "by": "spectra", "meaning": "samples demodulated per drift column (fstat_seg, coh_span)"},
+    {"name": "fstat_bin",      "enum": "VN_U_FSTAT_BIN",      "category": "search", "by": "spectra", "meaning": "F-statistic assemblies 2F from (Fa, Fb) and A, B, C per bin"},
+    {"name": "zoom_sample",    "enum": "VN_U_ZOOM_SAMPLE",    "category": "search", "by": "spectra", "meaning": "samples read and demodulated by zoom spectra on survivors (beyond T_read included)"},
+    {"name": "sum_term",       "enum": "VN_U_SUM_TERM",       "category": "search", "by": "combine", "meaning": "one segment term added to one template (INCOH_DIRECT, all variants)"},
+    {"name": "tree_node",      "enum": "VN_U_TREE_NODE",      "category": "search", "by": "combine", "meaning": "tree node evaluations (INCOH_TREE: FDMT, MC-FDMT, CS-FDMT)"},
+    {"name": "segcomb_flop",   "enum": "VN_U_SEGCOMB_FLOP",   "category": "search", "by": "combine", "meaning": "R5 flops of coherent segment combination (52 per segment, 300 per child)"},
+    {"name": "child_term",     "enum": "VN_U_CHILD_TERM",     "category": "search", "by": "combine", "meaning": "one fine-segment term of one child (COH_SEGCOMB rec/sincos, COH_DIRECT dft)"},
+    {"name": "maxplus_cell",   "enum": "VN_U_MAXPLUS_CELL",   "category": "search", "by": "combine", "meaning": "cells x block boundaries of max-plus tracking (MAXPLUS_TRACK)"},
+    {"name": "template",       "enum": "VN_U_TEMPLATE",       "category": "count",  "by": "combine", "meaning": "templates evaluated (full bank + children); conformance K_k"},
+    {"name": "child",          "enum": "VN_U_CHILD",          "category": "search", "by": "bank",    "meaning": "children enumerated (enclosure test + lattice point generation)"},
+    {"name": "survivor",       "enum": "VN_U_SURVIVOR",       "category": "count",  "by": "select",  "meaning": "templates passing the stage threshold"},
+    {"name": "cap_overflow",   "enum": "VN_U_CAP_OVERFLOW",   "category": "count",  "by": "select",  "meaning": "clusters declared by a cap overflow"}
+  ],
+  "prims": ["sft_read", "series", "resample", "dechirp", "spectra", "combine_full", "combine_list", "children", "select", "exec"],
+  "fft_classes": {"radices": [1, 3, 5, 9], "maxlog2": 40, "index": "radix_index * 40 + m for n = radix * 2^m"}
+}

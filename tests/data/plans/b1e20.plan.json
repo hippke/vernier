@@ -1,0 +1,231 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "sc_bcc",
+  "family": "N4:SC-BCC",
+  "source": "N4_adapter",
+  "Tp_d": 294.99064430794607,
+  "nseg": 96
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 25487191.66820654,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": true,
+  "tile": {
+   "df_hz": 2.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "fine",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 233879.2048976827,
+   "segments": {
+    "select": "all",
+    "count": 108
+   },
+   "P": 4,
+   "cols": {
+    "fd": 64,
+    "fdd": 1
+   },
+   "pad_bins": 4,
+   "subbin_shift": "none",
+   "storage": "f32"
+  },
+  {
+   "id": "coarse",
+   "kind": "fstat_seg",
+   "emit": "power",
+   "T_seg": 233879.2048976827,
+   "segments": {
+    "select": "central",
+    "count": 93
+   },
+   "P": 8,
+   "cols": {
+    "fd": 3940,
+    "fdd": 1
+   },
+   "pad_bins": 2,
+   "subbin_shift": "none",
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 233879.2048976827,
+   "L": 21750766.055484492,
+   "N": 93,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "bcc"
+   },
+   "bank": {
+    "kind": "a3star",
+    "metric": "semi",
+    "mu": 0.24797142090465227,
+    "shift": "uniform_cell",
+    "rng_stream": 0,
+    "f_stride_q0": 3,
+    "contraction": 0.763562706
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 372,
+    "q": 0.00011430776223174105,
+    "x": 480.993396,
+    "cap": {
+     "per_tile": 200000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 701637.6146930482,
+   "L": 25258954.128949735,
+   "N": 36,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 3
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "semi",
+    "mu": 0.2250863369749511,
+    "shift": "uniform_cell",
+    "enclosure": "minkowski_ellipsoid",
+    "m_max": 258,
+    "rng_stream": 1
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 144,
+    "q": 3.876914220169843e-07,
+    "x": 243.972942,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 2,
+   "T": 1637154.434283779,
+   "L": 24557316.514256686,
+   "N": 15,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 7
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "semi",
+    "mu": 0.0564416807955878,
+    "shift": "uniform_cell",
+    "enclosure": "minkowski_ellipsoid",
+    "m_max": 401,
+    "rng_stream": 2
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 60,
+    "q": 6.894997550158658e-11,
+    "x": 158.939754,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 3,
+   "T": 25258954.12894973,
+   "L": 25258954.12894973,
+   "N": 1,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 108
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "coh",
+    "mu": 0.02968709375129129,
+    "shift": "uniform_cell",
+    "enclosure": "minkowski_ellipsoid",
+    "m_max": 4220,
+    "rng_stream": 3
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 102.483451
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 1e+20
+ }
+}

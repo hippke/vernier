@@ -1,0 +1,58 @@
+{
+  "schema": "vernier-t1-expected/1",
+  "lead": "I100",
+  "design": "S24-A",
+  "plans": {
+    "like_for_like": "s24a.plan.json",
+    "certified": "s24a.plan.json"
+  },
+  "source": [
+    "Reference 3-stage semicoherent benchmark (i100)"
+  ],
+  "problem": "60 d H1+L1 MFD data (gaps rng 20261217, duty ~0.75), 0.1 Hz at 200 Hz, tau 330 yr, Cas A; N4 SC-BCC S24-A: StackSlide 24 x 1.5 d (p0 1e-6) -> 8 x 7.5 d (x1 90) -> coherent 60 d (x_f 75)",
+  "analysis": {
+    "kind": "fixed",
+    "statistic": "largest final-stage 2F of the injection's chains",
+    "x": 75.0,
+    "model": "logistic",
+    "nboot": 500,
+    "seed": 7
+  },
+  "reference": {
+    "D90": 55.256036377263115,
+    "D90_sd": 1.4991773458832551,
+    "D95": 48.878125713776825,
+    "D95_sd": 1.8457409079919658,
+    "paired_vs_weave_rule": {
+      "est": -0.14910132783027308,
+      "sd": 1.244961988531808
+    },
+    "reanalysis_shared_library": {
+      "D90": 55.253306881374115,
+      "D90_sd": 1.4991560269183648,
+      "D95": 48.87524006519486,
+      "note": "multi-start fit; the lead's single-start Nelder-Mead stopped 0.003 short of the optimum"
+    }
+  },
+  "published": {
+    "D90": 55.3,
+    "D90_sd": 1.5,
+    "D95": 48.9,
+    "D95_sd": 1.9
+  },
+  "injections": {
+    "n": 520,
+    "generator": "Synthetic Gaussian SFTs + MFDv5 injections (i100)",
+    "params": "reference_outcomes.npz inj_index / inj_D / inj_cosi"
+  },
+  "cost": {
+    "cpu_s_max": 25.0,
+    "ram_bytes_max": 3000000000.0,
+    "lead_run": "Reference run: 28 s wall / 65 CPU-s on 8 threads, 4.5 GB; target <= 25 CPU-s",
+    "instructions_full_box": 350000000000.0
+  },
+  "acceptance": {
+    "D90": "|D90_engine - 55.26| <= sqrt(sd_engine^2 + 1.5^2)",
+    "cost": "CPU-s <= 25 and peak RSS <= 3 GB"
+  }
+}

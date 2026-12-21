@@ -1,0 +1,61 @@
+name = "GwReach"
+defaultTargets = [
+  "PruneTree",
+  "GwReach",
+  "GwQ1",
+  "GwQ2",
+  "GwQ4",
+  "GwQ5",
+  "GwQ6",
+  "GwQ7",
+  "GwQ8",
+  "GwQ9",
+  "GWCeiling",
+  "Hitting",
+]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"
+
+[[require]]
+name = "TauCeti"
+git = "https://github.com/TauCetiProject/TauCeti"
+rev = "d513b84650dd984e737934ea693f6f6a360479be"
+
+[[lean_lib]]
+name = "PruneTree"
+
+[[lean_lib]]
+name = "GwReach"
+
+[[lean_lib]]
+name = "GwQ1"
+
+[[lean_lib]]
+name = "GwQ2"
+
+[[lean_lib]]
+name = "GwQ4"
+
+[[lean_lib]]
+name = "GwQ5"
+
+[[lean_lib]]
+name = "GwQ6"
+
+[[lean_lib]]
+name = "GwQ7"
+
+[[lean_lib]]
+name = "GwQ8"
+
+[[lean_lib]]
+name = "GwQ9"
+
+[[lean_lib]]
+name = "GWCeiling"
+
+[[lean_lib]]
+name = "Hitting"

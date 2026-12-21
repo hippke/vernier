@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vernier-prices/1",
+  "title": "Vernier price table (vernier-prices/1)",
+  "description": "Price of every unit of units.json in b (convention operations) and/or ns. A table prices the pass either by pass_sample (paper convention) or by its breakdown (series_in, resample_out, dechirp_sample), never both (python/vernier/prices.py check_table).",
+  "type": "object",
+  "required": ["schema", "name", "kind", "source", "units"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "vernier-prices/1"},
+    "name": {"type": "string", "pattern": "^(paper|local)-[A-Za-z0-9_.+-]+$"},
+    "kind": {"enum": ["paper", "local"]},
+    "source": {"type": "string", "description": "file the numbers were taken from, or the calibrate run"},
+    "host": {"type": "string"}, "date": {"type": "string"},
+    "units": {"type": "object", "additionalProperties": {"$ref": "#/$defs/price"}},
+    "fft": {"type": "array", "description": "b and ns per n log2 n for FFT size classes", "items": {
+      "type": "object", "required": ["radix", "m_lo", "m_hi"], "additionalProperties": false, "properties": {
+        "radix": {"enum": [1, 3, 5, 9]}, "m_lo": {"type": "integer", "minimum": 0}, "m_hi": {"type": "integer", "maximum": 39},
+        "b_per_nlog2n": {"type": "number", "minimum": 0}, "ns_per_nlog2n": {"type": "number", "minimum": 0}}}},
+    "kernels": {"type": "array", "description": "ABI 3 (PANEL P2): shape-resolved kernel prices measured on this table's host / device (vernier bench kernels); the planner prices a plan by exact (kernel, variant, impl, device, shape) key, else the nearest shape of the same kernel/variant, else the scalar unit prices",
+      "items": {"type": "object", "required": ["kernel", "variant", "impl", "shape", "device", "unit", "ns"],
+        "additionalProperties": false, "properties": {
+          "kernel": {"type": "string"}, "variant": {"type": "string"},
+          "impl": {"type": "string", "pattern": "^[a-z0-9_]{1,24}$"}, "shape": {"type": "object"},
+          "device": {"enum": ["cpu", "cuda"]}, "unit": {"type": "string"},
+          "ns": {"type": "number", "exclusiveMinimum": 0}, "spread": {"type": "number", "minimum": 0},
+          "threads": {"type": "integer", "minimum": 1}}}}
+  },
+  "$defs": {"price": {"type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
+    "b": {"type": "number", "minimum": 0}, "ns": {"type": "number", "minimum": 0}, "note": {"type": "string"}}}}
+}

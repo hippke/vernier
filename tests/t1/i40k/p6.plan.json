@@ -1,0 +1,150 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "name": "I40K P6_h9216_M135_M050_k4000_Rx0 (T1, like-for-like)",
+  "source": "Reference 2-stage SC-A / incoherent-direct benchmark (i40k)",
+  "note": "30 d H1+L1 from GPS 1.4e9, box f0 [500, 500.5) Hz, Cas A; SC-A spectra (h 9216 s, 4 fd columns, Rx = 0 shortest filters) on the 135 central segments; stage 0 StackSlide sums over the 50 central segments with a top-4000 toplist, stage 1 grouped children over 135; final threshold = empirical (1 - 0.01) quantile of 1000 noise-box maxima",
+  "todo": "Reference benchmark plan (see tests/t1/README.md)"
+ },
+ "box": {
+  "sky": {
+   "ra": 6.123487680622105,
+   "dec": 1.0265153995604648
+  },
+  "ref_time_gps": 1401296000.0,
+  "f": [
+   500.0,
+   500.5
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "none"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1400000000.0,
+   1402592000.0
+  ],
+  "T_read": 2592000.0,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "sinc_ref",
+   "taps": 16
+  },
+  "fs_over_band": 2.0,
+  "dechirp": "none",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 0.5,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "sc",
+   "kind": "sc_a",
+   "emit": "power",
+   "T_seg": 9216.0,
+   "segments": {
+    "select": "central",
+    "count": 135
+   },
+   "P": 2,
+   "cols": {
+    "fd": 4
+   },
+   "sc_R": 0,
+   "pad_bins": 4,
+   "storage": "f32",
+   "subbin_shift": "per_segment",
+   "rng_stream": 3
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 9216.0,
+   "L": 460800.0,
+   "N": 50,
+   "spectra": "sc",
+   "segments": {
+    "select": "central",
+    "count": 50
+   },
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "row"
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "none"
+   },
+   "select": {
+    "kind": "empirical",
+    "dof": 200,
+    "q": 0.004173344017094017,
+    "x": 256.72119057034064,
+    "cap": {
+     "per_tile": 4000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 9216.0,
+   "L": 1244160.0,
+   "N": 135,
+   "spectra": "sc",
+   "segments": {
+    "select": "central",
+    "count": 135
+   },
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "child_batch"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "enclosure": "rect_window",
+    "win": [
+     0,
+     1
+    ],
+    "m_max": 3,
+    "shift": "none"
+   },
+   "select": {
+    "kind": "empirical",
+    "dof": 540,
+    "x": 429.567626953125
+   }
+  }
+ ],
+ "rng": {
+  "seed": 0,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl"
+ }
+}

@@ -1,0 +1,118 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "delta_tracked",
+  "family": "MAXPLUS_TRACK",
+  "delta": 1,
+  "J": 0
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 849233.3063870979,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": true,
+  "tile": {
+   "df_hz": 10.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "coarse",
+   "kind": "fstat_seg",
+   "emit": "power",
+   "T_seg": 18871.85125304662,
+   "segments": {
+    "select": "all",
+    "count": 45
+   },
+   "P": 2,
+   "cols": {
+    "fd": 19,
+    "fdd": 1
+   },
+   "subbin_shift": "none",
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 18871.85125304662,
+   "L": 849233.3063870979,
+   "N": 45,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "MAXPLUS_TRACK",
+    "variant": "vanherk"
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "uniform_cell",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 180,
+    "alpha": 0.01,
+    "x": 508.976169
+   },
+   "wander": {
+    "delta": [
+     1,
+     1
+    ],
+    "J": 0
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 10000000000000.0
+ }
+}

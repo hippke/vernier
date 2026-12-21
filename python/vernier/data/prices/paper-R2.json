@@ -1,0 +1,21 @@
+{
+ "schema": "vernier-prices/1",
+ "name": "paper-R2",
+ "kind": "paper",
+ "source": "Unit-cost operation-count table R2 (1 per sample read, stage-0 template, and child)",
+ "date": "2026-12-17",
+ "units": {
+  "pass_sample": {
+   "b": 1.0,
+   "note": "AUDIT_R2 sample read"
+  },
+  "sum_term": {
+   "b": 1.0,
+   "note": "AUDIT_R2 stage-0 template evaluation"
+  },
+  "child": {
+   "b": 1.0,
+   "note": "AUDIT_R2 child evaluation"
+  }
+ }
+}

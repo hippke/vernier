@@ -1,0 +1,185 @@
+{
+ "schema": "vernier-cert/1",
+ "meta": {
+  "family": "N4:SC-BCC",
+  "Tp_d": 294.99064414414414,
+  "label": "SC-BCC(hss=2.707d,Pss=29,y=0.28,z=1,sig=0.0589): T=294.99d nseg=96 (Ts=3.073d, B*Ts=392927538) fine(P=12,y=0.36,z=1.5,sig=0.1007) | [G=93 L=251.7d mu=0.248 p=1."
+ },
+ "plan_sha256": "26a4682786cf5db0847ec2a845352f7998568a20f2a9116cd4e8106af4aaf300",
+ "data_layout_sha256": "3cc2b34bad81fcf958a9be537645816e7d8eb0835e649a20c7d29221d841ab49",
+ "created_utc": "2026-12-18T03:32:24Z",
+ "software": {
+  "version": "0.1.0",
+  "abi": 3
+ },
+ "model": {
+  "noise": "gaussian_stationary_known_floors",
+  "timing": "exact_timing_tables",
+  "population": {
+   "cos_iota": "uniform[-1,1]",
+   "psi": "uniform",
+   "phi0": "uniform"
+  },
+  "guarantee": "per_source"
+ },
+ "alpha": 0.01,
+ "p_det": 0.9,
+ "size": {
+  "terms": [
+   {
+    "kind": "final_union",
+    "stage": 3,
+    "K": "145315.5953",
+    "q": "6.7439423696e-08",
+    "value": {
+     "lo": "0.009500",
+     "hi": "0.009800"
+    },
+    "lemma": "Q14.size_every_shift"
+   }
+  ],
+  "total": {
+   "lo": "0.009500",
+   "hi": "0.009800"
+  }
+ },
+ "power": {
+  "D_P": 108.05,
+  "P_det_lower": "0.900045",
+  "miss": [
+   {
+    "k": 0,
+    "law": "ncx2",
+    "offset_law": "Q14.3a-BCC400",
+    "capture_lemma": "N4.SC-BCC"
+   },
+   {
+    "k": 1,
+    "law": "ncx2",
+    "offset_law": "Q14.3a-BCC400",
+    "capture_lemma": "N4.SC-BCC"
+   },
+   {
+    "k": 2,
+    "law": "ncx2",
+    "offset_law": "Q14.3a-BCC400",
+    "capture_lemma": "N4.SC-BCC"
+   },
+   {
+    "k": 3,
+    "law": "ncx2",
+    "offset_law": "Q14.3a-BCC400",
+    "capture_lemma": "N4.SC-BCC"
+   }
+  ],
+  "c_average": {
+   "rule": "left_riemann",
+   "n": 400
+  }
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "E0_b_incl": "9.8730791115e19",
+  "E0_b_excl": "9.8730775876e19",
+  "pass_b_per_sample": 202.0,
+  "tiling_overhead": 1.15,
+  "per_stage": [
+   {
+    "k": 0,
+    "units": {
+     "sum_term": "4.2923010540e19"
+    },
+    "b": "1.7908722786e20"
+   },
+   {
+    "k": 1,
+    "units": {
+     "child": "7.9184781828e15",
+     "child_term": "8.5519564375e17",
+     "segcomb_flop": "4.6845716930e19"
+    },
+    "b": "1.2158376983e20"
+   },
+   {
+    "k": 2,
+    "units": {
+     "child": "7.5490952635e11",
+     "child_term": "7.9265500267e13",
+     "segcomb_flop": "4.3482788718e15"
+    },
+    "b": "1.1278677784e16"
+   },
+   {
+    "k": 3,
+    "units": {
+     "child": "145315.5953",
+     "child_term": "15694084.29",
+     "segcomb_flop": "859687061.7"
+    },
+    "b": "2.2312390691e09"
+   }
+  ]
+ },
+ "q14": {
+  "bank": [
+   "4.6153774775e17",
+   "7.9184781828e15",
+   "7.5490952635e11",
+   "145315.5953"
+  ],
+  "child": [
+   "258",
+   "401",
+   "4220"
+  ],
+  "tails": [
+   "0.0001143077622",
+   "3.8769142202e-07",
+   "6.8949975502e-11",
+   "6.8815738465e-08"
+  ],
+  "thresholds": [
+   480.993396,
+   243.972942,
+   158.939754,
+   102.483451
+  ],
+  "lineage": [
+   "Minkowski",
+   "Minkowski",
+   "Minkowski",
+   "Minkowski"
+  ]
+ },
+ "numerics": {
+  "engine": "mpmath 50-digit + 400-pt Riemann (N4 SCBCCDesign.certify)",
+  "prec_bits": 166
+ },
+ "lean": null,
+ "survivor_bounds": [
+  {
+   "stage": 0,
+   "E0_surv_box": "5.2757347130e13",
+   "E0_surv_tile": "7.1293712338e10",
+   "K_tile": "6.2369965912e14"
+  },
+  {
+   "stage": 1,
+   "E0_surv_box": "3.0699260669e09",
+   "E0_surv_tile": "4148548.739",
+   "K_tile": "1.0700646193e13"
+  },
+  {
+   "stage": 2,
+   "E0_surv_box": "52.05099335",
+   "E0_surv_tile": "0.0703391802",
+   "K_tile": "1.0201480086e09"
+  },
+  {
+   "stage": 3,
+   "E0_surv_box": "1",
+   "E0_surv_tile": "0.001351351351",
+   "K_tile": "196.3724261"
+  }
+ ]
+}

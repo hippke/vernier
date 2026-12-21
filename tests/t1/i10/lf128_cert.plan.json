@@ -1,0 +1,210 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "name": "I10 LF128 (T1, certified thresholds)",
+  "source": "Reference 3-stage incoherent-tree / coherent-combine benchmark (i10)",
+  "note": "as lf128.plan.json with R15/N5's certified union-bound thresholds of the full 1480-Hz box (t1 147.53, t2 142.97; D_cert 10.46); I10 measured D90 12.4 +- 0.5 with them",
+  "todo": "Reference benchmark plan (see tests/t1/README.md)"
+ },
+ "box": {
+  "sky": {
+   "ra": 6.123771,
+   "dec": 1.026451
+  },
+  "ref_time_gps": 1370365189.6262975,
+  "f": [
+   399.95,
+   400.95
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "none"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1370363418.0,
+   1370816954.33218
+  ],
+  "T_read": 453536.33217993076,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "sinc_ref",
+   "taps": 12
+  },
+  "fs_over_band": 1.445,
+  "dechirp": "none",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 1.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "dib",
+   "kind": "dib",
+   "emit": "power",
+   "T_seg": 3543.252595155709,
+   "segments": {
+    "select": "all",
+    "count": 128
+   },
+   "P": 2,
+   "pad_bins": 4,
+   "storage": "f32"
+  },
+  {
+   "id": "seg",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 3543.252595155709,
+   "segments": {
+    "select": "all",
+    "count": 128
+   },
+   "P": 2,
+   "cols": {
+    "fd": 1,
+    "fdd": 1
+   },
+   "pad_bins": 16,
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 3543.252595155709,
+   "L": 453536.33217993076,
+   "N": 128,
+   "spectra": "dib",
+   "segments": {
+    "select": "all",
+    "count": 128
+   },
+   "combine": {
+    "kind": "INCOH_TREE",
+    "variant": "fdmt",
+    "tree": {
+     "L": 7
+    }
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "none"
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 512,
+    "q": 1.3010533734705913e-06,
+    "x": 676.6898834456285,
+    "cap": {
+     "per_tile": 400,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 28346.020761245672,
+   "L": 453536.33217993076,
+   "N": 16,
+   "spectra": "seg",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 8
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "enclosure": "rect_window",
+    "win": [
+     [
+      -8,
+      7
+     ],
+     [
+      -7,
+      7
+     ]
+    ],
+    "m_max": 240,
+    "shift": "none"
+   },
+   "select": {
+    "kind": "fixed",
+    "dof": 64,
+    "x": 147.53142436349515,
+    "cap": {
+     "per_tile": 200,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 2,
+   "T": 56692.041522491345,
+   "L": 453536.33217993076,
+   "N": 8,
+   "spectra": "seg",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 16
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "enclosure": "rect_window",
+    "win": [
+     [
+      -2,
+      2
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      -1,
+      0
+     ]
+    ],
+    "m_max": 30,
+    "shift": "none"
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 32,
+    "alpha": 0.01,
+    "x": 142.96523327043957
+   }
+  }
+ ],
+ "rng": {
+  "seed": 0,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-N5",
+  "objective": "b_incl"
+ }
+}

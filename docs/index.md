@@ -1,0 +1,33 @@
+# Vernier Documentation
+
+**A unified, certified search engine for continuous gravitational waves.**
+
+`vernier` expresses continuous-wave searches as multi-stage pruning ladders over nested coherence times and spans, plans
+the optimal ladder for a compute budget and parameter box, certifies its false-alarm probability, detection depth, and
+expected cost in interval arithmetic (`arb`) before reading data, and executes the plan in C17 (AVX2/AVX-512, OpenMP)
+or CUDA.
+
+## Guides
+
+| Page | Contents |
+|---|---|
+| [Installation](installation.md) | System dependencies, building `libvernier.so` (CPU and optional CUDA), Python installation and extras, environment variables, and troubleshooting |
+| [Quickstart](quickstart.md) | End-to-end walkthrough of `examples/quickstart.py` with real output: synthetic SFTs, planning, certification, checkpointed execution, sensitivity, injection recovery, and the atlas |
+| [Python API reference](api.md) | Complete reference for top-level functions and classes (`load_sfts`, `Data`, `Target`, `plan_search`, `Design`, `Certificate`, `SearchResult`, `Candidates`, `sensitivity`, `inject`, `upper_limit`, `atlas`), CLI commands, and lower-level modules |
+| [Method and certificates](method.md) | Stage ladder (`Is`/`It`/`Cs`/`Ct` and max-plus tracking), the four budget regimes, planner optimisation, interval-arithmetic certificates, run conformance, and assumptions |
+| [Data, SFTs, and real-data workflows](data.md) | LAL SFT v2/v3 loading, running-median vs known noise floors, barycentring timing tables, detector-frame line masks, `vernier-data/1` format, and a GWOSC O4a workflow template |
+| [GPU execution](gpu.md) | Building with `make GPU=1`, VRAM budgets, the device-resident whole-tile executor, CPU/GPU parity, and GPU performance |
+| [Certified design atlas](atlas.md) | The 733 bundled certified designs, schema fields, filtering and selecting designs, and converting atlas rows into runnable `Design` objects |
+| [Performance](performance.md) | Measured CPU (AMD EPYC 4565P) and GPU (RTX 5060, A100) sensitivity-versus-time benchmarks, speed-ups over published pipelines, host calibration, and FFTW wisdom |
+| [Lean 4 proofs](lean.md) | The 12 Lean 4 libraries (118 axiom-checked results), `GwReach.design_guarantee`, what `vernier lean-emit --check` verifies per certificate, setup, and licences |
+| [Testing](testing.md) | Test targets (`make test`, `make test-full`, `make test-gpu`, `make test-lean`, `make test-asan`), pytest markers, fixtures, and memory-limit notes |
+| [Citing](citing.md) | Citation details for the accompanying paper and foundational references |
+| [Changelog](changelog.md) | Release history |
+
+## Runnable examples
+
+- [`examples/quickstart.py`](../examples/quickstart.py): self-contained synthetic search, checkpoint/resume, injection
+  recovery, and atlas browsing (runs in seconds with no external data or LAL ephemerides).
+- [`examples/real_data.py`](../examples/real_data.py): directed search template for public LIGO O4a SFTs (Vela Jr.)
+  with line masks, per-band checkpointing, and optional injection upper limits.
+- [`examples/plans/i100_s24a.plan.json`](../examples/plans/i100_s24a.plan.json): example `vernier-plan/1` JSON plan.

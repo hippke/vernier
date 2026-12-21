@@ -1,0 +1,170 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "fdmt_subcoh_zoom",
+  "family": "HYBRID-FDMT-ZOOM",
+  "source": "N1_adapter"
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 8501.967567567568,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 20.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "fine",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 2125.491891891892,
+   "segments": {
+    "select": "all",
+    "count": 4
+   },
+   "P": 2,
+   "cols": {
+    "fd": 1,
+    "fdd": 1
+   },
+   "pad_bins": 4,
+   "subbin_shift": "none",
+   "storage": "f32"
+  },
+  {
+   "id": "coarse",
+   "kind": "fft_seg",
+   "emit": "power",
+   "T_seg": 2125.491891891892,
+   "segments": {
+    "select": "all",
+    "count": 4
+   },
+   "P": 2,
+   "subbin_shift": "per_segment",
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 2125.491891891892,
+   "L": 8501.967567567568,
+   "N": 4,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_TREE",
+    "variant": "fdmt",
+    "tree": {
+     "L": 2,
+     "G_inc": 1,
+     "Ms": 0,
+     "TF": 4096
+    }
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "per_segment",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 16,
+    "q": 0.0001,
+    "x": 45.924899,
+    "cap": {
+     "per_tile": 200000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 8501.967567567568,
+   "L": 8501.967567567568,
+   "N": 1,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 4
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     3,
+     1,
+     0
+    ],
+    "m_max": 32,
+    "rng_stream": 1,
+    "step": [
+     5.8809916178385414e-05,
+     5.3580497488514014e-08,
+     0.0
+    ]
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 53.228523
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 10000000000.0
+ }
+}

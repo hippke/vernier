@@ -1,0 +1,209 @@
+{
+ "schema": "vernier-cert/1",
+ "meta": {
+  "family": "N2",
+  "Ns": 8388608,
+  "M_tot": 64
+ },
+ "plan_sha256": "c6674f5bdff4edf08b2a68d186b55a70ce5f7c50d9d731631a245e19ce39366f",
+ "data_layout_sha256": "3cc2b34bad81fcf958a9be537645816e7d8eb0835e649a20c7d29221d841ab49",
+ "created_utc": "2026-12-18T03:40:53Z",
+ "software": {
+  "version": "0.1.0",
+  "abi": 3
+ },
+ "model": {
+  "noise": "gaussian_stationary_known_floors",
+  "timing": "exact_timing_tables",
+  "population": {
+   "cos_iota": "uniform[-1,1]",
+   "psi": "uniform",
+   "phi0": "uniform"
+  },
+  "guarantee": "per_source"
+ },
+ "alpha": 0.01,
+ "p_det": 0.9,
+ "size": {
+  "terms": [
+   {
+    "kind": "final_union",
+    "stage": 4,
+    "K": "455",
+    "q": "2.1538461538e-05",
+    "value": {
+     "lo": "0.009500",
+     "hi": "0.009800"
+    },
+    "lemma": "Q14.size_every_shift"
+   }
+  ],
+  "total": {
+   "lo": "0.009500",
+   "hi": "0.009800"
+  }
+ },
+ "power": {
+  "D_P": 14.88,
+  "P_det_lower": "0.900000",
+  "miss": [
+   {
+    "k": 0,
+    "law": "ncx2",
+    "offset_law": "R8.LemmaS7",
+    "capture_lemma": "N2.SC-D4-xFFT"
+   },
+   {
+    "k": 1,
+    "law": "ncx2",
+    "offset_law": "R8.LemmaS7",
+    "capture_lemma": "N2.SC-D4-xFFT"
+   },
+   {
+    "k": 2,
+    "law": "ncx2",
+    "offset_law": "R8.LemmaS7",
+    "capture_lemma": "N2.SC-D4-xFFT"
+   },
+   {
+    "k": 3,
+    "law": "ncx2",
+    "offset_law": "R8.LemmaS7",
+    "capture_lemma": "N2.SC-D4-xFFT"
+   },
+   {
+    "k": 4,
+    "law": "ncx2",
+    "offset_law": "R8.LemmaS7",
+    "capture_lemma": "N2.SC-D4-xFFT"
+   }
+  ],
+  "c_average": {
+   "rule": "left_riemann",
+   "n": 400
+  }
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "E0_b_incl": "9.9369464074e11",
+  "E0_b_excl": "7.7679879230e11",
+  "pass_b_per_sample": 202.0,
+  "tiling_overhead": 1.03,
+  "per_stage": [
+   {
+    "k": 0,
+    "units": {
+     "tree_node": "3.4779844166e10"
+    },
+    "b": "1.4511157998e11"
+   },
+   {
+    "k": 1,
+    "units": {
+     "child": "301839361.9",
+     "sum_term": "1.9317719160e10"
+    },
+    "b": "9.6403275635e10"
+   },
+   {
+    "k": 2,
+    "units": {
+     "child": "6640465.961",
+     "child_term": "424989821.5",
+     "segcomb_flop": "2.4091610507e10"
+    },
+    "b": "6.1639703106e10"
+   },
+   {
+    "k": 3,
+    "units": {
+     "child": "102263.1758",
+     "child_term": "6544843.251",
+     "segcomb_flop": "371010801.8"
+    },
+    "b": "949251427.8"
+   },
+   {
+    "k": 4,
+    "units": {
+     "child": "455",
+     "zoom_sample": "618943238.9"
+    },
+    "b": "3.9028524096e10"
+   }
+  ]
+ },
+ "q14": {
+  "bank": [
+   "4.9685491666e09",
+   "301839361.9",
+   "6640465.961",
+   "102263.1758",
+   "455"
+  ],
+  "child": [
+   "32",
+   "55",
+   "77",
+   "455"
+  ],
+  "tails": [
+   "0.00675",
+   "0.0004",
+   "0.0002",
+   "8.1000000000e-08",
+   "2.1978021978e-05"
+  ],
+  "thresholds": [
+   315.284645,
+   338.754291,
+   68.207894,
+   38.682958,
+   83.207934
+  ],
+  "lineage": [
+   "Minkowski",
+   "Minkowski",
+   "Minkowski",
+   "Minkowski",
+   "Minkowski"
+  ]
+ },
+ "numerics": {
+  "engine": "arb (N2 128-bit build_and_eval)",
+  "prec_bits": 128
+ },
+ "lean": null,
+ "survivor_bounds": [
+  {
+   "stage": 0,
+   "E0_surv_box": "33537706.87",
+   "E0_surv_tile": "226606.1275",
+   "K_tile": "33571278.15"
+  },
+  {
+   "stage": 1,
+   "E0_surv_box": "120735.7447",
+   "E0_surv_tile": "815.7820591",
+   "K_tile": "2039455.148"
+  },
+  {
+   "stage": 2,
+   "E0_surv_box": "1328.093192",
+   "E0_surv_tile": "8.97360265",
+   "K_tile": "44868.01325"
+  },
+  {
+   "stage": 3,
+   "E0_surv_box": "1",
+   "E0_surv_tile": "0.006756756757",
+   "K_tile": "690.9674041"
+  },
+  {
+   "stage": 4,
+   "E0_surv_box": "1",
+   "E0_surv_tile": "0.006756756757",
+   "K_tile": "3.074324324"
+  }
+ ]
+}

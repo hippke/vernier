@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vernier-plan/1",
+  "title": "Vernier plan (vernier-plan/1): the only interface planner -> certifier -> executor",
+  "description": "Immutable. Hash = SHA-256 of canonical_bytes(plan) (python/vernier/plan.py: sorted keys, no whitespace, shortest float repr; meta included). Plan files may be pretty-printed; Python passes the canonical bytes to vn_plan_load_json. COH_SEGCOMB: G = fine segments per block, T = G T_seg. Semantic rules beyond this schema: python/vernier/plan.py check_semantics.",
+  "type": "object",
+  "required": ["schema", "box", "data", "prep", "spectra", "stages", "rng"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "vernier-plan/1"},
+    "meta": {"type": "object", "description": "free-form provenance (name, source design, notes); part of the hash"},
+    "model": {"type": "object", "additionalProperties": false,
+              "description": "optional ladder-model adapter block: quantities the primitive twins compute, written by the planner, read by the certifier (vernier.twins.ladder_model); part of the hash, ignored by the C decoder. meta.model is accepted as an alias.",
+              "properties": {
+                "stages": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                  "properties": {"K": {"type": "number", "minimum": 0}, "m": {"type": "number", "minimum": 0},
+                                 "m_exp": {"type": "number", "minimum": 0}, "law": {"type": "object", "required": ["kind"],
+                                         "description": "retained-power law (vernier.twins.law_from_spec); tail_bound: r, p, optional cell_w, lemma, offset_law; bernstein: mu, V, M, b, optional dgrid, cell_w, margin, chernoff, lemma, offset_law",
+                                         "properties": {"kind": {"enum": ["lattice", "atoms", "point", "tail_bound", "bernstein"]}}},
+                                 "dof": {"type": "integer", "minimum": 1}, "L": {"type": "number", "exclusiveMinimum": 0},
+                                 "units_eval": {"type": "object"}, "fft_eval": {"type": "object"},
+                                 "units_surv": {"type": "object"}, "fft_surv": {"type": "object"},
+                                 "q": {"type": "number", "minimum": 0, "maximum": 1}, "lineage": {"type": "string"},
+                                 "K_tile": {"type": "number", "minimum": 0}}}},
+                "fixed": {"type": "object", "additionalProperties": false,
+                          "properties": {"units": {"type": "object"}, "fft_calls": {"type": "object"}}},
+                "final": {"type": "object", "properties": {"rule": {"enum": ["union", "theoremF"]},
+                                                           "stage": {"type": "integer", "minimum": 0}}},
+                "surv_rule": {"enum": ["min", "tail"]},
+                "snr_rate": {"type": "number", "exclusiveMinimum": 0},
+                "population": {"type": "string"},
+                "pass_samples_convention": {"type": ["number", "null"], "minimum": 0}}},
+    "box": {"$ref": "#/$defs/box"},
+    "data": {"$ref": "#/$defs/data"},
+    "prep": {"$ref": "#/$defs/prep"},
+    "spectra": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/spectra"}},
+    "stages": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/stage"}},
+    "binary": {"type": "object",
+               "description": "ABI 5 (BINARY B0): orbital extension of a binary_circ plan (docs/IFACE_binary.md): per spectra provider the orbital columns, per stage the P_orb grid and selection extras; hashed, ignored by the C decoder, validated by vernier.binary",
+               "properties": {"spectra": {"type": "array", "items": {"type": "object"}},
+                              "stages": {"type": "array", "items": {"type": "object"}}}},
+    "rng": {
+      "type": "object", "required": ["seed", "generator"], "additionalProperties": false,
+      "properties": {
+        "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "generator": {"const": "philox4x32-10"}
+      }
+    },
+    "cost": {
+      "type": "object", "additionalProperties": false, "required": ["price_set"],
+      "description": "price set the planner optimised with (informational; the certificate carries the cost bound)",
+      "properties": {
+        "price_set": {"type": "string"},
+        "objective": {"enum": ["b_incl", "b_excl", "wall_s"]},
+        "budget": {"type": "number", "exclusiveMinimum": 0},
+        "max_ram_bytes": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "pos": {"type": "number", "exclusiveMinimum": 0},
+    "interval": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "box": {
+      "type": "object", "required": ["sky", "ref_time_gps", "f", "fd", "fdd"], "additionalProperties": false,
+      "properties": {
+        "sky": {"type": "object", "required": ["ra", "dec"], "additionalProperties": false,
+                "properties": {"ra": {"type": "number", "minimum": 0, "maximum": 6.283185307179587},
+                               "dec": {"type": "number", "minimum": -1.5707963267948967, "maximum": 1.5707963267948967}}},
+        "ref_time_gps": {"type": "number"},
+        "f": {"$ref": "#/$defs/interval"},
+        "fd": {"oneOf": [
+          {"type": "object", "required": ["rule", "lo", "hi"], "additionalProperties": false,
+           "properties": {"rule": {"const": "range"}, "lo": {"type": "number"}, "hi": {"type": "number"}}},
+          {"type": "object", "required": ["rule", "tau_s"], "additionalProperties": false,
+           "properties": {"rule": {"const": "age"}, "tau_s": {"$ref": "#/$defs/pos"}}}]},
+        "fdd": {"oneOf": [
+          {"type": "object", "required": ["rule", "lo", "hi"], "additionalProperties": false,
+           "properties": {"rule": {"const": "range"}, "lo": {"type": "number"}, "hi": {"type": "number"}}},
+          {"type": "object", "required": ["rule", "k_hi", "tau_s"], "additionalProperties": false,
+           "properties": {"rule": {"const": "age"}, "k_hi": {"$ref": "#/$defs/pos"}, "tau_s": {"$ref": "#/$defs/pos"}}},
+          {"type": "object", "required": ["rule", "n_lo", "n_hi"], "additionalProperties": false,
+           "properties": {"rule": {"const": "braking"}, "n_lo": {"type": "number"}, "n_hi": {"type": "number"}}}]},
+        "rect_at_fmax": {"type": "boolean", "default": false},
+        "pad": {"enum": ["R2", "none"], "default": "R2"},
+        "source": {"enum": ["isolated", "binary_circ"], "default": "isolated",
+                   "description": "ABI 5 (BINARY B0): source model (vernier/phase_model.h); binary_circ needs box.orbit and fd = fdd = range [0, 0]"},
+        "orbit": {"type": "object", "required": ["a_lts", "tasc_gps", "porb_s"], "additionalProperties": false,
+                  "description": "ABI 5 (BINARY B0): circular-orbit box of a binary_circ source (Roemer delay only)",
+                  "properties": {"a_lts": {"$ref": "#/$defs/interval", "description": "a sin i [light-s]"},
+                                 "tasc_gps": {"$ref": "#/$defs/interval", "description": "time of ascending node [GPS s, SSB]"},
+                                 "porb_s": {"$ref": "#/$defs/interval", "description": "orbital period [s]"}}}
+      }
+    },
+    "data": {
+      "type": "object", "required": ["detectors", "window_gps", "T_read", "T_sft", "noise"], "additionalProperties": false,
+      "properties": {
+        "detectors": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+                      "items": {"type": "string", "pattern": "^[A-Z][0-9]$"}},
+        "window_gps": {"$ref": "#/$defs/interval"},
+        "T_read": {"$ref": "#/$defs/pos"},
+        "T_sft": {"$ref": "#/$defs/pos"},
+        "layout_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "noise": {"enum": ["known", "running_median"]},
+        "line_mask_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }
+    },
+    "prep": {
+      "type": "object", "required": ["resampler", "fs_over_band", "dechirp", "merge_detectors", "tile"],
+      "additionalProperties": false,
+      "properties": {
+        "resampler": {"type": "object", "required": ["kind"], "additionalProperties": false,
+                      "properties": {"kind": {"enum": ["wls", "sinc_ref"]}, "taps": {"enum": [12, 16]},
+                                     "impl": {"type": "string", "pattern": "^[a-z0-9_]{1,24}$", "description": "kernel implementation (python/vernier/impls.py, src/core/impl.c; default: \"default\")"}}},
+        "fs_over_band": {"type": "number", "minimum": 1.25},
+        "dechirp": {"enum": ["none", "tile_centre"]},
+        "merge_detectors": {"type": "boolean"},
+        "median_bins": {"type": "integer", "minimum": 3},
+        "tile": {"type": "object", "required": ["df_hz"], "additionalProperties": false,
+                 "properties": {"df_hz": {"$ref": "#/$defs/pos"},
+                                "dfd": {"type": "number", "description": "fd height [Hz/s]; omitted or <= 0: whole range"},
+                                "dfdd": {"type": "number", "description": "fdd depth [Hz/s^2]; omitted or <= 0: whole range"},
+                                "da_lts": {"type": "number", "description": "ABI 5 (BINARY B0): binary tile width in a sin i [light-s]; omitted or <= 0: whole range"},
+                                "dtasc_s": {"type": "number", "description": "ABI 5 (BINARY B0): binary tile width in T_asc [s]; omitted or <= 0: whole range"},
+                                "halo_hz": {"oneOf": [{"const": "auto"}, {"type": "number", "minimum": 0}], "description": "SFT read support beyond the Doppler-tracked band [Hz] (prep tracks the Doppler shift per SFT); auto: 8 bins"}}}
+      }
+    },
+    "segments": {
+      "type": "object", "required": ["select"], "additionalProperties": false,
+      "properties": {"select": {"enum": ["central", "all", "list"]},
+                     "count": {"type": "integer", "minimum": 1},
+                     "list": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1}}
+    },
+    "spectra": {
+      "type": "object", "required": ["id", "kind", "emit", "T_seg", "segments", "P"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "kind": {"enum": ["fft_seg", "dib", "h4", "sc_a", "fstat_seg", "zoom", "coh_span"]},
+        "emit": {"enum": ["power", "complex"]},
+        "T_seg": {"$ref": "#/$defs/pos"},
+        "segments": {"$ref": "#/$defs/segments"},
+        "P": {"enum": [1, 2, 4, 8, 16, 32, 64]},
+        "cols": {"type": "object", "additionalProperties": false,
+                 "properties": {"fd": {"type": "integer", "minimum": 1}, "fdd": {"type": "integer", "minimum": 1}}},
+        "pad_bins": {"type": "integer", "minimum": 0},
+        "sc_R": {"type": "integer", "minimum": 0},
+        "storage": {"enum": ["f32", "f16c"], "default": "f32"},
+        "subbin_shift": {"enum": ["none", "per_segment"], "default": "none"},
+        "rng_stream": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "lazy": {"type": "boolean", "default": false},
+        "read_factor": {"type": "number", "minimum": 1},
+        "min_valid_frac": {"type": "number", "minimum": 0, "maximum": 1, "description": "fft_seg power only; a detector term of a segment needs >= ceil(frac x segment samples) valid samples"},
+        "impl": {"type": "string", "pattern": "^[a-z0-9_]{1,24}$", "description": "kernel implementation (python/vernier/impls.py, src/core/impl.c; default: \"default\")"}
+      }
+    },
+    "stage": {
+      "type": "object", "required": ["k", "T", "L", "N", "spectra", "combine", "bank", "select"],
+      "additionalProperties": false,
+      "properties": {
+        "k": {"type": "integer", "minimum": 0, "maximum": 15},
+        "T": {"$ref": "#/$defs/pos"},
+        "L": {"$ref": "#/$defs/pos"},
+        "N": {"type": "integer", "minimum": 1},
+        "spectra": {"type": "string"},
+        "segments": {"$ref": "#/$defs/segments"},
+        "combine": {"$ref": "#/$defs/combine"},
+        "wander": {"type": "object", "additionalProperties": false,
+                   "properties": {"delta": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
+                                  "J": {"enum": [0, 1]},
+                                  "J_cells": {"type": "integer", "minimum": 0}}},
+        "bank": {"$ref": "#/$defs/bank"},
+        "select": {"$ref": "#/$defs/select"}
+      }
+    },
+    "combine": {
+      "type": "object", "required": ["kind"], "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["INCOH_DIRECT", "INCOH_TREE", "COH_SEGCOMB", "COH_DIRECT", "MAXPLUS_TRACK"]},
+        "variant": {"enum": ["auto", "row", "blk64", "bcc", "child_batch", "shared", "fdmt", "mc_fdmt", "cs_fdmt",
+                             "rec", "sincos", "d4", "xfft", "span_fft", "zoom", "dft", "vanherk", "naive"]},
+        "backend": {"enum": ["auto", "scalar", "avx2"]},
+        "impl": {"type": "string", "pattern": "^[a-z0-9_]{1,24}$", "description": "kernel implementation (python/vernier/impls.py, src/core/impl.c; default: \"default\")"},
+        "G": {"type": "integer", "minimum": 1},
+        "tree": {"type": "object", "additionalProperties": false,
+                 "properties": {"L": {"type": "integer", "minimum": 0}, "G_inc": {"enum": [1, 2, 3]},
+                                "Ms": {"type": "integer", "minimum": 0, "maximum": 3},
+                                "TF": {"type": "integer", "minimum": 64}}}
+      }
+    },
+    "bank": {
+      "type": "object", "required": ["kind"], "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["fftgrid", "a3star", "a2star", "rect_fmean", "children"]},
+        "lattice": {"enum": ["fftgrid", "a3star", "a2star", "rect_fmean"]},
+        "metric": {"enum": ["none", "coh", "semi"]},
+        "mu": {"type": "number", "exclusiveMinimum": 0},
+        "shift": {"enum": ["none", "uniform_cell", "nested", "per_segment"]},
+        "enclosure": {"enum": ["minkowski_ellipsoid", "rect_window", "path_tube"]},
+        "win": {"type": "array", "minItems": 1, "maxItems": 4,
+                "description": "rect_window per dimension: a half-width w (offsets [-w, w]) or an explicit pair [lo, hi] of offsets in child steps (decision I7b)",
+                "items": {"oneOf": [{"type": "integer", "minimum": 0},
+                                    {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}]}},
+        "step": {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 1, "maxItems": 3,
+                 "description": "explicit fftgrid / rect_fmean steps (f, fd, fdd) overriding the decoder's rule (decision I7a); 0 = dimension unused"},
+        "f_stride_q0": {"type": "integer", "minimum": 0},
+        "contraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "m_max": {"type": "integer", "minimum": 1},
+        "K_max": {"type": "integer", "minimum": 1},
+        "rng_stream": {"type": "integer", "minimum": 0, "maximum": 65535}
+      }
+    },
+    "select": {
+      "type": "object", "required": ["kind", "x"], "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["chi2_tail", "fixed", "union_final", "empirical"]},
+        "x": {"type": "number"},
+        "q": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "dof": {"type": "integer", "minimum": 1},
+        "alpha": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "adapt_dof": {"type": "boolean", "description": "threshold from the tile's active dof at the per-template tail q_t (fft_seg power providers)"},
+        "q_t": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "cap": {"type": "object", "additionalProperties": false, "required": ["overflow"],
+                "properties": {"per_tile": {"type": "integer", "minimum": 1},
+                               "per_cluster": {"type": "integer", "minimum": 1},
+                               "overflow": {"enum": ["declare", "drop_lowest", "error"]},
+                               "cluster_radius": {"type": "array", "items": {"type": "integer", "minimum": 0},
+                                                  "minItems": 1, "maxItems": 4}}}
+      }
+    }
+  }
+}

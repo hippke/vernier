@@ -1,0 +1,143 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "ss_chain",
+  "atlas_source": "N5",
+  "family": "SS-chain",
+  "label": "R14_cert_b: S2 StackSlide+interbin chain: h 2834.0 s (N_s 2^22, P 1.000, J_s 1); stages [M 8 gam 2 J 3 L 1] > [M 8 gam 6 J 12 L 1]; pass probs 0.0069",
+  "atlas_id": "unify-0312"
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 22672.0,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 20.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "coarse",
+   "kind": "sc_a",
+   "emit": "power",
+   "T_seg": 2834.0,
+   "segments": {
+    "select": "all",
+    "count": 8
+   },
+   "P": 2,
+   "subbin_shift": "per_segment",
+   "storage": "f32",
+   "sc_R": 2
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 2834.0,
+   "L": 22672.0,
+   "N": 8,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "blk64"
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "per_segment",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 32,
+    "q": 0.0069,
+    "x": 55.024501,
+    "cap": {
+     "per_tile": 200000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 2834.0,
+   "L": 22672.0,
+   "N": 8,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "child_batch"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     1,
+     1,
+     0
+    ],
+    "m_max": 32,
+    "rng_stream": 1
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 32,
+    "alpha": 0.01,
+    "x": 120.092735
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 15580545116.93453
+ }
+}

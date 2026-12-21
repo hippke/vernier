@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vernier-run-report/1",
+  "title": "Vernier run report (vernier-run-report/1): conformance, provenance and cost of one run",
+  "description": "status is 'certified' only if plan_hash_ok, data_hash_ok, counts_ok and thresholds_ok hold and no empirical calibration was used; otherwise 'measured only'.",
+  "type": "object",
+  "required": ["schema", "status", "plan_sha256", "cert_sha256", "software", "host", "conformance", "cost", "candidates"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "vernier-run-report/1"},
+    "status": {"enum": ["certified", "measured only"]},
+    "plan_sha256": {"$ref": "#/$defs/sha256"},
+    "cert_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "calibration_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "trust_chain": {"type": "array", "items": {"type": "string"}},
+    "data": {"type": "object", "properties": {
+      "layout_sha256": {"type": ["string", "null"]},
+      "sft_sha256": {"type": "array", "items": {"type": "string"}},
+      "gating": {"type": ["string", "null"]}, "window": {"type": ["string", "null"]},
+      "line_mask_sha256": {"type": ["string", "null"]}}},
+    "software": {"type": "object", "required": ["version", "abi", "build"], "properties": {
+      "version": {"type": "string"}, "abi": {"type": "integer"}, "build": {"type": "object"}}},
+    "machine": {"type": "object", "description": "I9 (PANEL): machine fingerprint (prices.machine_fingerprint) and, when a session record is available (prices.session_start_check, VERNIER_SESSION_STATE), the reference micro-benchmark score vs the reference CPU; cost.core_s / wall_s are normalised by ref_score", "required": ["fingerprint_id", "cpu_model", "cores"], "properties": {
+      "fingerprint_id": {"type": "string"}, "cpu_model": {"type": "string"}, "host_key": {"type": "string"},
+      "mhz": {"type": ["number", "null"]}, "flags": {"type": "array", "items": {"type": "string"}},
+      "cores": {"type": "integer", "minimum": 1}, "memory_gib": {"type": ["number", "null"]},
+      "kernel": {"type": "string"}, "ref_cpu": {"type": "string"},
+      "ref_score": {"type": ["number", "null"]}, "session": {"type": ["string", "null"]},
+      "session_fingerprint_id": {"type": ["string", "null"]}, "cpu_changed": {"type": ["boolean", "null"]}}},
+    "host": {"type": "object", "required": ["cpu", "threads"], "properties": {
+      "cpu": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}},
+      "threads": {"type": "integer", "minimum": 1}, "processes": {"type": "integer", "minimum": 1}}},
+    "seed": {"type": "integer", "minimum": 0},
+    "conformance": {"type": "object", "required": ["plan_hash_ok", "data_hash_ok", "counts_ok", "thresholds_ok", "per_stage"], "properties": {
+      "plan_hash_ok": {"type": "boolean"}, "data_hash_ok": {"type": "boolean"},
+      "counts_ok": {"type": "boolean"}, "thresholds_ok": {"type": "boolean"},
+      "per_stage": {"type": "array", "items": {"type": "object", "required": ["k", "evaluated", "survivors"], "properties": {
+        "k": {"type": "integer", "minimum": 0},
+        "evaluated": {"type": "integer", "minimum": 0}, "K_bound": {"type": ["integer", "null"]},
+        "max_children": {"type": "integer", "minimum": 0}, "m_bound": {"type": ["integer", "null"]},
+        "survivors": {"type": "integer", "minimum": 0}, "E0_survivors_bound": {"type": ["number", "null"]},
+        "survivor_ratio": {"type": ["number", "null"]},
+        "cap_overflows": {"type": "integer", "minimum": 0}, "clusters_declared": {"type": "integer", "minimum": 0},
+        "x_used": {"type": "number"}}}}}},
+    "cost": {"type": "object", "required": ["price_set", "b_incl", "b_excl", "pass_b", "per_stage", "wall_s", "cpu_s", "peak_rss_bytes"], "properties": {
+      "core_s": {"type": "number", "minimum": 0, "description": "I9: core-seconds of the run (CPU time of all threads of all tiles); the primary cost"},
+      "threads": {"type": "integer", "minimum": 1, "description": "I9: OpenMP threads per tile of this run"},
+      "core_s_norm": {"type": ["number", "null"], "description": "I9: core_s x machine.ref_score (reference-CPU seconds)"},
+      "wall_s_norm": {"type": ["number", "null"]},
+      "price_set": {"type": "string"},
+      "b_incl": {"type": "number", "minimum": 0}, "b_excl": {"type": "number", "minimum": 0},
+      "pass_b": {"type": "number", "minimum": 0},
+      "tiling_overhead_b": {"type": "number", "minimum": 0},
+      "predicted_b_incl": {"type": ["number", "null"]},
+      "b_measured_cg": {"type": ["number", "null"]},
+      "per_stage": {"type": "array", "items": {"type": "object", "required": ["k", "units"], "properties": {
+        "k": {"type": "integer", "minimum": -1, "description": "-1 = the pass (prep)"},
+        "units": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "units_predicted": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
+        "fft_calls": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "b": {"type": "number", "minimum": 0}, "ns": {"type": "number", "minimum": 0}}}},
+      "wall_s": {"type": "number", "minimum": 0}, "cpu_s": {"type": "number", "minimum": 0},
+      "wall_s_1thread": {"type": ["number", "null"]},
+      "peak_rss_bytes": {"type": "integer", "minimum": 0}}},
+    "candidates": {"type": "object", "required": ["path", "n"], "properties": {
+      "path": {"type": "string"}, "n": {"type": "integer", "minimum": 0},
+      "clusters_declared": {"type": "integer", "minimum": 0}}},
+    "tiles": {"type": "object", "properties": {"n": {"type": "integer"}, "done": {"type": "integer"}, "resumed": {"type": "integer"}}}
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

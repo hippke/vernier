@@ -1,0 +1,25 @@
+{
+ "schema": "vernier-prices/1",
+ "name": "paper-R5",
+ "kind": "paper",
+ "source": "Flop-count convention price table R5 (1 per flop and sample)",
+ "date": "2026-12-17",
+ "units": {
+  "pass_sample": {
+   "b": 1.0,
+   "note": "R5 convention sample read"
+  },
+  "demod_sample": {
+   "b": 1.0,
+   "note": "R5 convention demod sample"
+  },
+  "segcomb_flop": {
+   "b": 1.0,
+   "note": "R5 convention coherent-combine flop"
+  },
+  "child_term": {
+   "b": 1.0,
+   "note": "R5 convention child term"
+  }
+ }
+}

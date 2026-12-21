@@ -1,0 +1,229 @@
+{
+ "schema": "vernier-prices/1",
+ "name": "paper-N5",
+ "kind": "paper",
+ "source": "Reference operation-count price table N5 (AVX2 coherent segment-combine kernels, 202 b/sample pass cost)",
+ "date": "2026-12-17",
+ "units": {
+  "pass_sample": {
+   "b": 202.0,
+   "note": "central barycentring pass"
+  },
+  "sc_tap": {
+   "b": 9.125,
+   "note": "5 R5 flops/tap x N5_central ar_col_sc (1.825)"
+  },
+  "demod_sample": {
+   "b": 26.2861,
+   "note": "N5 kernels_n5.json col_kernels demod2_simd4_avx2 b_ext"
+  },
+  "fstat_bin": {
+   "b": 10.6605,
+   "note": "N5 kernels_n5.json col_kernels pow_p2_avx2 b_ext"
+  },
+  "zoom_sample": {
+   "b": 27.2861,
+   "note": "1.0 b sample read + N5 demod2_simd4_avx2 b_ext"
+  },
+  "sum_term": {
+   "b": 1.1,
+   "note": "N5_central AVX2 blk64 stage-0 sum_term (1.078 + 1.16/64 = 1.096, conservative 1.10)"
+  },
+  "tree_node": {
+   "b": 1.45,
+   "note": "N5_central fdmt_node (tree_avx2_L6 b_ext)"
+  },
+  "segcomb_flop": {
+   "b": 1.163461538,
+   "note": "N5_central ar_seg (simd_vsincos_avx2 bext_per_R5_seg = 60.5/52)"
+  },
+  "child_term": {
+   "b": 60.5,
+   "note": "coherent combine simd_vsincos_avx2 per_seg b_ext"
+  },
+  "maxplus_cell": {
+   "b": 4.4,
+   "note": "UNIFY2 wander_model.py van Herk 3 compares + 1 add at N5 AVX2 1.10 b/op"
+  },
+  "child": {
+   "b": 14.5938,
+   "note": "N5 kernels_n5.json ss_child_enum avx2 b_ext"
+  }
+ },
+ "fft": [
+  {
+   "radix": 1,
+   "m_lo": 0,
+   "m_hi": 15,
+   "b_per_nlog2n": 4.422623656
+  },
+  {
+   "radix": 1,
+   "m_lo": 16,
+   "m_hi": 16,
+   "b_per_nlog2n": 4.39
+  },
+  {
+   "radix": 1,
+   "m_lo": 17,
+   "m_hi": 18,
+   "b_per_nlog2n": 4.57
+  },
+  {
+   "radix": 1,
+   "m_lo": 19,
+   "m_hi": 19,
+   "b_per_nlog2n": 8.32
+  },
+  {
+   "radix": 1,
+   "m_lo": 20,
+   "m_hi": 20,
+   "b_per_nlog2n": 8.29
+  },
+  {
+   "radix": 1,
+   "m_lo": 21,
+   "m_hi": 21,
+   "b_per_nlog2n": 8.01
+  },
+  {
+   "radix": 1,
+   "m_lo": 22,
+   "m_hi": 22,
+   "b_per_nlog2n": 8.14
+  },
+  {
+   "radix": 1,
+   "m_lo": 23,
+   "m_hi": 23,
+   "b_per_nlog2n": 7.95
+  },
+  {
+   "radix": 1,
+   "m_lo": 24,
+   "m_hi": 24,
+   "b_per_nlog2n": 7.72
+  },
+  {
+   "radix": 1,
+   "m_lo": 25,
+   "m_hi": 25,
+   "b_per_nlog2n": 7.78
+  },
+  {
+   "radix": 1,
+   "m_lo": 26,
+   "m_hi": 26,
+   "b_per_nlog2n": 7.93
+  },
+  {
+   "radix": 1,
+   "m_lo": 27,
+   "m_hi": 29,
+   "b_per_nlog2n": 8.32
+  },
+  {
+   "radix": 1,
+   "m_lo": 30,
+   "m_hi": 30,
+   "b_per_nlog2n": 7.64
+  },
+  {
+   "radix": 1,
+   "m_lo": 31,
+   "m_hi": 39,
+   "b_per_nlog2n": 7.8
+  },
+  {
+   "radix": 3,
+   "m_lo": 0,
+   "m_hi": 15,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 3,
+   "m_lo": 16,
+   "m_hi": 16,
+   "b_per_nlog2n": 4.882
+  },
+  {
+   "radix": 3,
+   "m_lo": 17,
+   "m_hi": 22,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 3,
+   "m_lo": 23,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  },
+  {
+   "radix": 5,
+   "m_lo": 0,
+   "m_hi": 14,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 5,
+   "m_lo": 15,
+   "m_hi": 15,
+   "b_per_nlog2n": 4.836
+  },
+  {
+   "radix": 5,
+   "m_lo": 16,
+   "m_hi": 20,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 5,
+   "m_lo": 21,
+   "m_hi": 21,
+   "b_per_nlog2n": 8.398
+  },
+  {
+   "radix": 5,
+   "m_lo": 22,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  },
+  {
+   "radix": 9,
+   "m_lo": 0,
+   "m_hi": 13,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 9,
+   "m_lo": 14,
+   "m_hi": 14,
+   "b_per_nlog2n": 4.816
+  },
+  {
+   "radix": 9,
+   "m_lo": 15,
+   "m_hi": 16,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 9,
+   "m_lo": 17,
+   "m_hi": 17,
+   "b_per_nlog2n": 8.544
+  },
+  {
+   "radix": 9,
+   "m_lo": 18,
+   "m_hi": 18,
+   "b_per_nlog2n": 8.834
+  },
+  {
+   "radix": 9,
+   "m_lo": 19,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  }
+ ]
+}

@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Vernier: a unified, certified search engine for continuous gravitational waves.
+
+High-level Python interface
+---------------------------
+- Data loading: :func:`load_sfts`, :class:`Data`, :class:`LineMask`
+- Target specification: :class:`Target`
+- Planning & certification: :func:`plan_search`, :class:`Design`, :class:`Certificate`
+- Results & I/O: :class:`SearchResult`, :class:`Candidates`
+- Sensitivity, injections & upper limits: :func:`sensitivity`, :class:`Sensitivity`,
+  :func:`inject`, :class:`Injection`, :class:`InjectionResult`,
+  :func:`upper_limit`, :class:`UpperLimit`
+- Certified design atlas: :func:`atlas`, :class:`Atlas`, :class:`AtlasEntry`
+"""
+__version__ = "0.1.0"
+ABI_VERSION = 5   # C ABI version (include/vernier.h)
+PLAN_SCHEMA = "vernier-plan/1"
+CERT_SCHEMA = "vernier-cert/1"
+CALIBRATION_SCHEMA = "vernier-calibration/1"
+RUN_REPORT_SCHEMA = "vernier-run-report/1"
+PRICES_SCHEMA = "vernier-prices/1"
+
+import importlib as _importlib
+
+_LAZY_EXPORTS = {
+    "Atlas": ("._atlas", "Atlas"),
+    "AtlasEntry": ("._atlas", "AtlasEntry"),
+    "atlas": ("._atlas", "atlas"),
+    "Data": ("._data", "Data"),
+    "LineMask": ("._data", "LineMask"),
+    "load_sfts": ("._data", "load_sfts"),
+    "Certificate": ("._design", "Certificate"),
+    "Design": ("._design", "Design"),
+    "plan_search": ("._design", "plan_search"),
+    "Injection": ("._inject", "Injection"),
+    "InjectionResult": ("._inject", "InjectionResult"),
+    "Sensitivity": ("._inject", "Sensitivity"),
+    "UpperLimit": ("._inject", "UpperLimit"),
+    "inject": ("._inject", "inject"),
+    "sensitivity": ("._inject", "sensitivity"),
+    "upper_limit": ("._inject", "upper_limit"),
+    "Candidates": ("._results", "Candidates"),
+    "SearchResult": ("._results", "SearchResult"),
+    "Target": ("._target", "Target"),
+}
+
+
+def __getattr__(name):
+    target = _LAZY_EXPORTS.get(name)
+    if target is not None:
+        mod_name, attr = target
+        mod = _importlib.import_module(mod_name, __name__)
+        val = getattr(mod, attr)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
+
+
+__all__ = [
+    "__version__",
+    "ABI_VERSION",
+    "Atlas",
+    "AtlasEntry",
+    "Candidates",
+    "Certificate",
+    "Data",
+    "Design",
+    "Injection",
+    "InjectionResult",
+    "LineMask",
+    "SearchResult",
+    "Sensitivity",
+    "Target",
+    "UpperLimit",
+    "atlas",
+    "inject",
+    "load_sfts",
+    "plan_search",
+    "sensitivity",
+    "upper_limit",
+]

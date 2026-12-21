@@ -1,0 +1,516 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "vernier-cert/1",
+ "title": "Vernier certificate (vernier-cert/1): Gaussian-noise guarantee written before the run",
+ "description": "Fields map 1:1 to the hypotheses of Lean Q14 design_guarantee. Enclosures are decimal strings rounded outward (upper bounds up, lower bounds down). Empirical numbers never appear here: they go to calibration.json.",
+ "type": "object",
+ "required": [
+  "schema",
+  "plan_sha256",
+  "data_layout_sha256",
+  "software",
+  "model",
+  "alpha",
+  "p_det",
+  "size",
+  "power",
+  "cost",
+  "q14",
+  "numerics"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {
+   "const": "vernier-cert/1"
+  },
+  "meta": {
+   "type": "object"
+  },
+  "plan_sha256": {
+   "$ref": "#/$defs/sha256"
+  },
+  "data_layout_sha256": {
+   "$ref": "#/$defs/sha256"
+  },
+  "created_utc": {
+   "type": "string"
+  },
+  "software": {
+   "type": "object",
+   "required": [
+    "version",
+    "abi"
+   ],
+   "properties": {
+    "version": {
+     "type": "string"
+    },
+    "abi": {
+     "type": "integer"
+    },
+    "twins_sha256": {
+     "$ref": "#/$defs/sha256"
+    }
+   }
+  },
+  "model": {
+   "type": "object",
+   "required": [
+    "noise",
+    "timing",
+    "population"
+   ],
+   "properties": {
+    "noise": {
+     "const": "gaussian_stationary_known_floors"
+    },
+    "timing": {
+     "const": "exact_timing_tables"
+    },
+    "population": {
+     "type": "object",
+     "required": [
+      "cos_iota",
+      "psi",
+      "phi0"
+     ],
+     "properties": {
+      "cos_iota": {
+       "const": "uniform[-1,1]"
+      },
+      "psi": {
+       "const": "uniform"
+      },
+      "phi0": {
+       "const": "uniform"
+      }
+     }
+    },
+    "guarantee": {
+     "enum": [
+      "per_source",
+      "location_averaged"
+     ]
+    }
+   }
+  },
+  "alpha": {
+   "type": "number",
+   "exclusiveMinimum": 0,
+   "maximum": 1
+  },
+  "p_det": {
+   "type": "number",
+   "exclusiveMinimum": 0,
+   "exclusiveMaximum": 1
+  },
+  "size": {
+   "type": "object",
+   "required": [
+    "terms",
+    "total"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "terms": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/size_term"
+     }
+    },
+    "total": {
+     "$ref": "#/$defs/enclosure"
+    }
+   }
+  },
+  "power": {
+   "type": "object",
+   "required": [
+    "D_P",
+    "P_det_lower",
+    "miss",
+    "c_average"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "D_P": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "certified depth sqrt(S)/h0, floored to 0.01"
+    },
+    "P_det_lower": {
+     "$ref": "#/$defs/dec"
+    },
+    "miss": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "k",
+       "law",
+       "offset_law",
+       "capture_lemma"
+      ],
+      "properties": {
+       "k": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "law": {
+        "type": "string"
+       },
+       "offset_law": {
+        "type": "string"
+       },
+       "capture_lemma": {
+        "type": "string"
+       },
+       "beta_at_D_P": {
+        "$ref": "#/$defs/enclosure"
+       }
+      }
+     }
+    },
+    "c_average": {
+     "type": "object",
+     "required": [
+      "rule",
+      "n"
+     ],
+     "properties": {
+      "rule": {
+       "enum": [
+        "left_riemann",
+        "arb_quadrature"
+       ]
+      },
+      "n": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   }
+  },
+  "cost": {
+   "type": "object",
+   "required": [
+    "price_set",
+    "E0_b_incl",
+    "E0_b_excl",
+    "pass_b_per_sample",
+    "per_stage"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "price_set": {
+     "type": "string"
+    },
+    "E0_b_incl": {
+     "$ref": "#/$defs/dec"
+    },
+    "E0_b_excl": {
+     "$ref": "#/$defs/dec"
+    },
+    "pass_b_per_sample": {
+     "type": "number",
+     "minimum": 0
+    },
+    "tiling_overhead": {
+     "type": "number",
+     "minimum": 1,
+     "description": "engine pass samples / convention pass samples (reported separately)"
+    },
+    "per_stage": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "k",
+       "units",
+       "b"
+      ],
+      "properties": {
+       "k": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "units": {
+        "type": "object",
+        "additionalProperties": {
+         "$ref": "#/$defs/dec"
+        }
+       },
+       "b": {
+        "$ref": "#/$defs/dec"
+       }
+      }
+     }
+    },
+    "per_stage_rates": {
+     "type": "array",
+     "description": "b per evaluated template (a) and per survivor (b) per stage (Q14 a, b)",
+     "items": {
+      "type": "object",
+      "required": [
+       "a",
+       "b"
+      ],
+      "properties": {
+       "a": {
+        "$ref": "#/$defs/dec"
+       },
+       "b": {
+        "$ref": "#/$defs/dec"
+       }
+      }
+     }
+    },
+    "E": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/dec"
+     },
+     "description": "expected evaluations per stage (Q14 E_k)"
+    },
+    "Sv": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/dec"
+     },
+     "description": "expected survivors per stage (Q14 Sv_k)"
+    },
+    "fixed_b": {
+     "$ref": "#/$defs/dec",
+     "description": "fixed cost c0 (pass and stage-independent units) [b]"
+    }
+   }
+  },
+  "q14": {
+   "type": "object",
+   "required": [
+    "bank",
+    "child",
+    "tails",
+    "thresholds",
+    "lineage"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "bank": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/dec"
+     },
+     "description": "K_k: bound on |B_k u| for every shift u"
+    },
+    "child": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/dec"
+     },
+     "description": "m_k: children per parent, k = 0..K-1"
+    },
+    "tails": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/dec"
+     },
+     "description": "q_k: null pass probability upper bounds (incl. VN_THRESH_GUARD)"
+    },
+    "thresholds": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "misses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "prices": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "lineage": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "bank-kind lemma ids per stage"
+    }
+   }
+  },
+  "numerics": {
+   "type": "object",
+   "required": [
+    "engine",
+    "prec_bits"
+   ],
+   "properties": {
+    "engine": {
+     "type": "string"
+    },
+    "prec_bits": {
+     "type": "integer",
+     "minimum": 53
+    }
+   }
+  },
+  "lean": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "properties": {
+    "instance": {
+     "type": "string"
+    },
+    "theorem": {
+     "const": "design_guarantee"
+    },
+    "built": {
+     "type": "boolean"
+    },
+    "C": {
+     "$ref": "#/$defs/dec",
+     "description": "Lean cost bound with worst-case child counts (may exceed E0_b_incl)"
+    }
+   }
+  },
+  "survivor_bounds": {
+   "type": "array",
+   "description": "B5 (ABI 2): expected survivors under H0 per stage, per box and per tile, and optional per-tile template bounds for conformance",
+   "items": {
+    "type": "object",
+    "required": [
+     "stage",
+     "E0_surv_box"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "stage": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "E0_surv_box": {
+      "$ref": "#/$defs/dec"
+     },
+     "E0_surv_tile": {
+      "$ref": "#/$defs/dec"
+     },
+     "K_tile": {
+      "$ref": "#/$defs/dec"
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "dec": {
+   "type": "string",
+   "pattern": "^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$",
+   "description": "decimal string, exact"
+  },
+  "enclosure": {
+   "type": "object",
+   "required": [
+    "lo",
+    "hi"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "lo": {
+     "$ref": "#/$defs/dec"
+    },
+    "hi": {
+     "$ref": "#/$defs/dec"
+    }
+   }
+  },
+  "size_term": {
+   "type": "object",
+   "required": [
+    "kind",
+    "value",
+    "lemma"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "enum": [
+      "final_union",
+      "theoremF_pairs",
+      "cap_markov",
+      "delta_tracks",
+      "jump_union"
+     ]
+    },
+    "stage": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "K": {
+     "$ref": "#/$defs/dec"
+    },
+    "q": {
+     "$ref": "#/$defs/dec"
+    },
+    "E_surv": {
+     "$ref": "#/$defs/dec"
+    },
+    "cap": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "tracks": {
+     "$ref": "#/$defs/dec"
+    },
+    "value": {
+     "$ref": "#/$defs/enclosure"
+    },
+    "lemma": {
+     "type": "string"
+    },
+    "theoremF": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "optional Theorem F rational components for the Lean emitter, outward rounded",
+     "required": [
+      "stage",
+      "K",
+      "desc",
+      "p_pair"
+     ],
+     "properties": {
+      "stage": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "K": {
+       "$ref": "#/$defs/dec"
+      },
+      "desc": {
+       "$ref": "#/$defs/dec"
+      },
+      "p_pair": {
+       "$ref": "#/$defs/dec"
+      },
+      "use_full": {
+       "type": "boolean"
+      }
+     }
+    }
+   }
+  }
+ }
+}

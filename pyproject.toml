@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vernier"
+version = "0.1.0"
+description = "Unified, certified search engine for continuous gravitational waves"
+license = {text = "GPL-3.0-or-later"}
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "jsonschema>=4.18", "cffi", "python-flint>=0.9", "mpmath"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "pytest-timeout>=2.3", "coverage>=7.0"]
+pandas = ["pandas>=1.5"]
+lal = ["lalsuite>=7.0"]
+
+[project.scripts]
+vernier = "vernier.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "python"}
+packages = ["vernier"]
+
+[tool.setuptools.package-data]
+vernier = ["schemas/*.json", "data/prices/*.json", "data/frontier.jsonl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The faulthandler watchdog dumps the traceback of a running test from another thread; on CPython 3.12 that can itself
+# crash xdist workers under load. Per-test limits come from tests/conftest.py (in-thread SIGALRM fallback, 60 s /
+# slow 600 s); the watchdog only fires for real hangs beyond them.
+faulthandler_timeout = 1200
+markers = [
+    "slow: long end-to-end, full-atlas, or high-budget tests (run via make test-full; 600s timeout)",
+    "gpu: tests requiring a GPU=1 build and a CUDA device (run via make test-gpu)",
+    "gpu_mem(gib): GPU test that needs at least gib GiB free device memory; skipped below (VERNIER_GPU_MEM_SKIP=0 runs it)",
+    "smoke: fast core tests included in make test-smoke",
+    "timeout(seconds): per-test timeout (pytest-timeout, or the conftest SIGALRM fallback) for long non-slow tests",
+    "external_data: tests depending on optional external benchmark data (run via make test-external)",
+    "lean: tests that compile Lean instances with lake (skipped without a Lean toolchain and a set-up lean/ project)",
+]

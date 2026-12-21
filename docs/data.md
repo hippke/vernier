@@ -1,0 +1,182 @@
+# Data, SFTs, and Real-Data Workflows
+
+Vernier reads multi-detector Short Fourier Transforms (SFTs) natively in C — no LAL runtime installation is required
+when precomputed timing tables are provided, and `lalsuite` is an optional extra for generating barycentring tables on
+the fly.
+
+## Loading SFTs
+
+### LAL SFT v2 / v3 files
+
+Use `vernier.load_sfts` (alias for `vernier.Data.from_sfts`) with file paths, directories, or glob patterns:
+
+```python
+# Requires SFT files on disk and lalsuite (or a precomputed timing.npz)
+import vernier
+
+data = vernier.load_sfts(
+    "data/H1/*.sft",
+    "data/L1/*.sft",
+    band=(190.0, 210.0),
+    noise="running_median",
+    timing="lal",  # or path to a vernier-timing/1 .npz file
+)
+print(data.summary())
+```
+
+Both single-SFT and merged multi-SFT LAL v2/v3 files are supported. Detector ordering (`detectors=("H1", "L1")`) is
+auto-detected from the SFT headers if omitted.
+
+### In-memory arrays and synthetic data
+
+For programmatic inputs or tests, construct a `Data` object from complex64 NumPy arrays (`Data.from_arrays`) or
+generate stationary Gaussian SFTs in memory (`Data.synthetic`):
+
+```python
+import numpy as np
+import vernier
+
+# 1. Synthetic SFTs in memory (E[|X_k|^2] = T_sft * S_n / 2)
+synth = vernier.Data.synthetic(
+    (200.0, 200.5),
+    duration_days=2.0,
+    detectors=("H1", "L1"),
+    T_sft=1800.0,
+    sqrt_sn=1.0,
+    duty=0.85,
+    seed=7,
+)
+print(synth.summary())
+
+# 2. Construct from complex64 NumPy arrays (non-finite values are rejected)
+n_sft, n_bins = 24, 180
+rng = np.random.default_rng(0)
+re = rng.normal(0.0, np.sqrt(1800.0 / 4.0), size=(n_sft, n_bins))
+im = rng.normal(0.0, np.sqrt(1800.0 / 4.0), size=(n_sft, n_bins))
+arr = (re + 1j * im).astype(np.complex64)
+ts = 1368975618.0 + np.arange(n_sft, dtype=np.float64) * 1800.0
+
+from_arr = vernier.Data.from_arrays(
+    {"H1": {"t_start": ts, "bins": arr}},
+    T_sft=1800.0,
+    k0=int(200.0 * 1800.0),
+    sqrt_sn=1.0,
+    timing="analytic",
+)
+print(from_arr.summary())
+```
+
+`Data.from_arrays` and the C SFT ingress path reject `NaN` and `Inf` bins with an explicit error so corrupted inputs
+never silently propagate.
+
+## Noise normalisation and ingress scaling
+
+Vernier follows the LAL SFT convention $\mathbb{E}[|X_k|^2] = T_{\mathrm{sft}} S_n / 2$, where $\sqrt{S_n}$ is the
+single-sided amplitude spectral density (ASD) in $\mathrm{Hz}^{-1/2}$.
+
+- **`noise="running_median"`** (default when `sqrt_sn` is omitted): estimates $S_n$ per SFT and frequency bin from a
+  running median of $|X_k|^2$ (default window 101 bins) divided by the LAL median-to-mean bias factor. Use this for
+  real detector data.
+- **`noise="known"`** (default when `sqrt_sn` is provided): divides by the supplied per-detector (or per-SFT) ASD floor.
+  Required for stationary-noise pre-run certificates.
+
+On ingress in C, raw SFT bins (which can have amplitudes $\sim 10^{-22}$ in real LIGO data, where $|X_k|^2 \sim 10^{-44}$
+would underflow to fp32 denormals) are rescaled to unit noise in **fp64** before any fp32 squaring, median, or FFT.
+
+## Detector-frame line masks
+
+Attach static or time-limited frequency vetoes with `vernier.LineMask`:
+
+```python
+import vernier
+
+data = vernier.Data.synthetic((59.5, 60.5), duration_days=1.0, sqrt_sn=1.0, seed=1)
+
+# Static masks (t_lo = t_hi = 0.0 applies across the entire observation span)
+# and a time-limited mask over a specific GPS interval
+t0, t1 = data.window_gps
+masked = data.with_masks(
+    vernier.LineMask("H1", 59.95, 60.05),
+    vernier.LineMask("L1", 59.95, 60.05),
+    vernier.LineMask("H1", 60.20, 60.22, t_lo=t0 + 3600.0, t_hi=t0 + 7200.0),
+)
+print(masked.summary())
+print("Layout hash changes with masks:", data.layout_sha256 != masked.layout_sha256)
+```
+
+Masked bins are zeroed in the detector frame before barycentring. Masks are hashed into `data.layout_sha256`, so
+changing a mask invalidates any certificate computed for a different mask set.
+
+## Barycentring timing tables
+
+To transform detector-frame SFTs to the solar-system barycentre (SSB), Vernier uses fp64 cubic-Hermite timing tables
+giving the SSB arrival-time delay $\Delta t(t)$, its derivative, and the antenna-pattern functions $a(t), b(t)$ on a
+regular detector-time grid covering the SFT span with at least 600 s of margin on both sides. A 600 s grid matches LAL
+to $< 3 \times 10^{-7}\,$s.
+
+Three timing sources are supported:
+
+1. **`timing="lal"`** (default for `load_sfts`): computes timing tables directly via `lalpulsar` (requires
+   `pip install -e ".[lal]"`).
+2. **`timing="path/to/timing.npz"`**: loads a precomputed `vernier-timing/1` `.npz` file saved with
+   `vernier.ephem.save_timing(...)`. This allows running searches on machines or compute nodes without `lalsuite`.
+3. **`timing="analytic"`**: lightweight analytic ephemeris for synthetic benchmarks and unit tests.
+
+## The `vernier-data/1` JSON format and layout hash
+
+For CLI runs (`vernier run PLAN --cert CERT --data dataset.json`) or reproducible archival workflows, datasets can be
+described by a `vernier-data/1` JSON file and loaded via `Data.from_description("dataset.json")`:
+
+```json
+{
+  "schema": "vernier-data/1",
+  "source": "sft_files",
+  "sft_paths": ["sft/H1_1800SFT.sft", "sft/L1_1800SFT.sft"],
+  "detectors": ["H1", "L1"],
+  "noise": {"kind": "running_median", "bins": 101},
+  "timing": {"file": "timing.npz"},
+  "masks": [
+    {"det": "H1", "f_lo": 59.9, "f_hi": 60.1, "t_lo": 0, "t_hi": 0}
+  ],
+  "provenance": {"run": "O4a", "note": "GWOSC narrow-band SFTs"}
+}
+```
+
+Relative paths inside `vernier-data/1` are resolved relative to the JSON file itself. `source` may be `"sft_files"`
+(LAL SFT v2/v3) or `"npz"`. `noise` may be `{"kind": "known", "sqrt_sn": [...]}` or
+`{"kind": "running_median", "bins": 101}`. `timing` may reference a `vernier-timing/1` `.npz` file or
+`{"lal": {"dt": 600, "ephem": "DE405", "span_gps": [t0, t1]}}`.
+
+Every dataset produces a deterministic SHA-256 **layout hash** (`data.layout_sha256`, matching `vn_data_layout_sha256`
+in C) over detector names, `T_sft`, SFT count, noise mode and floors, little-endian int64 GPS nanosecond timestamps,
+and line masks.
+
+## Real-data GWOSC / O4a workflow
+
+[`examples/real_data.py`](../examples/real_data.py) provides a complete template for a directed search on public LIGO
+O4a SFTs (targeting the supernova remnant Vela Jr. / G266.2–1.2 with line masks, per-band checkpointing, and optional
+empirical 95 % upper limits):
+
+```bash
+# Requires real H1/L1 SFT files and lalsuite or a precomputed timing.npz
+python examples/real_data.py \
+    --h1-sfts "data/H1/*.sft" \
+    --l1-sfts "data/L1/*.sft" \
+    --band 190 210 \
+    --budget "4 gpu-hours" \
+    --device gpu \
+    --band-width 2.0 \
+    --out-dir runs/velajr_o4a \
+    --measure-ul
+```
+
+Key real-data practices illustrated in `examples/real_data.py`:
+
+- Pass `noise="running_median"` and attach known instrumental lines via `LineMask` (power mains, calibration lines,
+  violin modes, comb lines).
+- Persist the planned `Design` and `Certificate` (`design.save(...)`) before starting execution.
+- Use `band_width=...` together with `checkpoint=...` and `resume=True` so wide-band runs checkpoint per sub-band and
+  resume cleanly after interruptions.
+- Because real noise is non-Gaussian, complement the pre-run certificate (`vernier.sensitivity`) with an empirical
+  injection upper-limit campaign (`vernier.upper_limit(..., prep_cache=...)`), which reuses the prepared barycentred
+  band series across injection depths.

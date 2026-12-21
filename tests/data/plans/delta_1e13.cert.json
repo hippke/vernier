@@ -1,0 +1,105 @@
+{
+ "schema": "vernier-cert/1",
+ "meta": {
+  "family": "MAXPLUS_TRACK",
+  "delta": 1,
+  "J": 0
+ },
+ "plan_sha256": "ef76434a410f2d983288446a7b6054d026598a8cfbee411f7d8129d33cfbe182",
+ "data_layout_sha256": "3cc2b34bad81fcf958a9be537645816e7d8eb0835e649a20c7d29221d841ab49",
+ "created_utc": "2026-12-18T00:42:58Z",
+ "software": {
+  "version": "0.1.0",
+  "abi": 3
+ },
+ "model": {
+  "noise": "gaussian_stationary_known_floors",
+  "timing": "exact_timing_tables",
+  "population": {
+   "cos_iota": "uniform[-1,1]",
+   "psi": "uniform",
+   "phi0": "uniform"
+  },
+  "guarantee": "per_source"
+ },
+ "alpha": 0.01,
+ "p_det": 0.9,
+ "size": {
+  "terms": [
+   {
+    "kind": "delta_tracks",
+    "stage": 0,
+    "tracks": "9.8477090218e20",
+    "value": {
+     "lo": "0.009400",
+     "hi": "0.009700"
+    },
+    "lemma": "UNIFY2.delta_union_bound"
+   }
+  ],
+  "total": {
+   "lo": "0.00940000",
+   "hi": "0.00970000"
+  }
+ },
+ "power": {
+  "D_P": 14.02,
+  "P_det_lower": "0.900000",
+  "miss": [
+   {
+    "k": 0,
+    "law": "ncx2",
+    "offset_law": "uniform_subbin",
+    "capture_lemma": "UNIFY2.maxplus_delta1"
+   }
+  ],
+  "c_average": {
+   "rule": "left_riemann",
+   "n": 400
+  }
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "E0_b_incl": "9.6508380466e12",
+  "E0_b_excl": "9.1430644680e12",
+  "pass_b_per_sample": 202.0,
+  "tiling_overhead": 1.03,
+  "per_stage": [
+   {
+    "k": 0,
+    "units": {
+     "maxplus_cell": "1.2608437037e11"
+    },
+    "b": "2.1042419983e12"
+   }
+  ]
+ },
+ "q14": {
+  "bank": [
+   "2.8655538721e09"
+  ],
+  "child": [],
+  "tails": [
+   "3.4897267496e-12"
+  ],
+  "thresholds": [
+   508.976169
+  ],
+  "lineage": [
+   "MaxPlusTrack"
+  ]
+ },
+ "numerics": {
+  "engine": "mpmath 50-digit (UNIFY-2 delta-track union bound)",
+  "prec_bits": 166
+ },
+ "lean": null,
+ "survivor_bounds": [
+  {
+   "stage": 0,
+   "E0_surv_box": "1",
+   "E0_surv_tile": "0.006756756757",
+   "K_tile": "19361850.49"
+  }
+ ]
+}

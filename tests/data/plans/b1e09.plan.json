@@ -1,0 +1,162 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "azf_zoom",
+  "atlas_source": "N5",
+  "family": "AZF",
+  "label": "R14_R9fam: AZF N0=1048576",
+  "T_read_logical": 708.4972972972973,
+  "atlas_id": "unify-0281"
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 1800.0,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 10.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "coarse",
+   "kind": "dib",
+   "emit": "power",
+   "T_seg": 708.4972972972973,
+   "segments": {
+    "select": "central",
+    "count": 1
+   },
+   "P": 2,
+   "subbin_shift": "none",
+   "storage": "f32"
+  },
+  {
+   "id": "zoom_1",
+   "kind": "zoom",
+   "emit": "power",
+   "T_seg": 2833.9891891891893,
+   "segments": {
+    "select": "central",
+    "count": 1
+   },
+   "P": 2,
+   "lazy": true,
+   "read_factor": 1.5744384384384384,
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 708.4972972972973,
+   "L": 708.4972972972973,
+   "N": 1,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "row"
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "uniform_cell",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 4,
+    "q": 0.0001,
+    "x": 23.512742,
+    "cap": {
+     "per_tile": 200000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 2833.9891891891893,
+   "L": 2833.9891891891893,
+   "N": 1,
+   "spectra": "zoom_1",
+   "combine": {
+    "kind": "COH_DIRECT",
+    "variant": "zoom"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     3,
+     0,
+     0
+    ],
+    "m_max": 32,
+    "rng_stream": 1,
+    "step": [
+     0.00017642974853515625,
+     0.0,
+     0.0
+    ]
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 46.371721
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 560255325.5115651
+ }
+}

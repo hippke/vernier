@@ -1,0 +1,229 @@
+{
+ "schema": "vernier-prices/1",
+ "name": "paper-V2",
+ "kind": "paper",
+ "source": "Reference operation-count price table V2 (central per-size FFTs, AVX2 kernels, 202 b/sample pass cost)",
+ "date": "2026-12-17",
+ "units": {
+  "pass_sample": {
+   "b": 202.0,
+   "note": "central barycentring pass (12-tap WLS v2 AVX2 + SFT->series, full band)"
+  },
+  "sc_tap": {
+   "b": 9.12598105,
+   "note": "5 R5 flops/tap x M2 ar_col (1.8251962 b/flop)"
+  },
+  "demod_sample": {
+   "b": 62.056671143,
+   "note": "M2 reference demod_af per_sample (34 R5 flops x 1.8251962)"
+  },
+  "fstat_bin": {
+   "b": 16.142822266,
+   "note": "M2 reference demod_af per_bin"
+  },
+  "zoom_sample": {
+   "b": 63.056671143,
+   "note": "1.0 b sample read + demod_sample"
+  },
+  "sum_term": {
+   "b": 4.172289539,
+   "note": "REVIEW_fig1 V2 / R10 central inc = sqrt(2.56 * 6.80)"
+  },
+  "tree_node": {
+   "b": 4.172289539,
+   "note": "REVIEW_fig1 V2 / N2 central FDMT node = inc"
+  },
+  "segcomb_flop": {
+   "b": 2.617975,
+   "note": "REVIEW_fig1 V2 ar = M2 ar_child (785.3925 / 300 R5 flops)"
+  },
+  "child_term": {
+   "b": 69.0,
+   "note": "M2 reference coherent-combine per_segment (52 R5 flops x 1.326923)"
+  },
+  "maxplus_cell": {
+   "b": 16.689158157,
+   "note": "van Herk 3 compares + 1 add at V2 inc rate"
+  },
+  "child": {
+   "b": 52.3595,
+   "note": "20 R5 flops/child enumeration x V2 ar"
+  }
+ },
+ "fft": [
+  {
+   "radix": 1,
+   "m_lo": 0,
+   "m_hi": 15,
+   "b_per_nlog2n": 4.422623656
+  },
+  {
+   "radix": 1,
+   "m_lo": 16,
+   "m_hi": 16,
+   "b_per_nlog2n": 4.39
+  },
+  {
+   "radix": 1,
+   "m_lo": 17,
+   "m_hi": 18,
+   "b_per_nlog2n": 4.57
+  },
+  {
+   "radix": 1,
+   "m_lo": 19,
+   "m_hi": 19,
+   "b_per_nlog2n": 8.32
+  },
+  {
+   "radix": 1,
+   "m_lo": 20,
+   "m_hi": 20,
+   "b_per_nlog2n": 8.29
+  },
+  {
+   "radix": 1,
+   "m_lo": 21,
+   "m_hi": 21,
+   "b_per_nlog2n": 8.01
+  },
+  {
+   "radix": 1,
+   "m_lo": 22,
+   "m_hi": 22,
+   "b_per_nlog2n": 8.14
+  },
+  {
+   "radix": 1,
+   "m_lo": 23,
+   "m_hi": 23,
+   "b_per_nlog2n": 7.95
+  },
+  {
+   "radix": 1,
+   "m_lo": 24,
+   "m_hi": 24,
+   "b_per_nlog2n": 7.72
+  },
+  {
+   "radix": 1,
+   "m_lo": 25,
+   "m_hi": 25,
+   "b_per_nlog2n": 7.78
+  },
+  {
+   "radix": 1,
+   "m_lo": 26,
+   "m_hi": 26,
+   "b_per_nlog2n": 7.93
+  },
+  {
+   "radix": 1,
+   "m_lo": 27,
+   "m_hi": 29,
+   "b_per_nlog2n": 8.32
+  },
+  {
+   "radix": 1,
+   "m_lo": 30,
+   "m_hi": 30,
+   "b_per_nlog2n": 7.64
+  },
+  {
+   "radix": 1,
+   "m_lo": 31,
+   "m_hi": 39,
+   "b_per_nlog2n": 7.8
+  },
+  {
+   "radix": 3,
+   "m_lo": 0,
+   "m_hi": 15,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 3,
+   "m_lo": 16,
+   "m_hi": 16,
+   "b_per_nlog2n": 4.882
+  },
+  {
+   "radix": 3,
+   "m_lo": 17,
+   "m_hi": 22,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 3,
+   "m_lo": 23,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  },
+  {
+   "radix": 5,
+   "m_lo": 0,
+   "m_hi": 14,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 5,
+   "m_lo": 15,
+   "m_hi": 15,
+   "b_per_nlog2n": 4.836
+  },
+  {
+   "radix": 5,
+   "m_lo": 16,
+   "m_hi": 20,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 5,
+   "m_lo": 21,
+   "m_hi": 21,
+   "b_per_nlog2n": 8.398
+  },
+  {
+   "radix": 5,
+   "m_lo": 22,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  },
+  {
+   "radix": 9,
+   "m_lo": 0,
+   "m_hi": 13,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 9,
+   "m_lo": 14,
+   "m_hi": 14,
+   "b_per_nlog2n": 4.816
+  },
+  {
+   "radix": 9,
+   "m_lo": 15,
+   "m_hi": 16,
+   "b_per_nlog2n": 7.999925
+  },
+  {
+   "radix": 9,
+   "m_lo": 17,
+   "m_hi": 17,
+   "b_per_nlog2n": 8.544
+  },
+  {
+   "radix": 9,
+   "m_lo": 18,
+   "m_hi": 18,
+   "b_per_nlog2n": 8.834
+  },
+  {
+   "radix": 9,
+   "m_lo": 19,
+   "m_hi": 39,
+   "b_per_nlog2n": 9.062
+  }
+ ]
+}

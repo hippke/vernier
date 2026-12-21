@@ -1,0 +1,131 @@
+{
+ "schema": "vernier-cert/1",
+ "meta": {
+  "atlas_id": "unify-0241",
+  "source": "UNIFY:N5"
+ },
+ "plan_sha256": "a1b0326909099ba9a8269a209ba64f4b6fffcf43af081a7d0bc52582f91107cc",
+ "data_layout_sha256": "3cc2b34bad81fcf958a9be537645816e7d8eb0835e649a20c7d29221d841ab49",
+ "created_utc": "2026-12-18T00:40:09Z",
+ "software": {
+  "version": "0.1.0",
+  "abi": 3
+ },
+ "model": {
+  "noise": "gaussian_stationary_known_floors",
+  "timing": "exact_timing_tables",
+  "population": {
+   "cos_iota": "uniform[-1,1]",
+   "psi": "uniform",
+   "phi0": "uniform"
+  },
+  "guarantee": "per_source"
+ },
+ "alpha": 0.01,
+ "p_det": 0.9,
+ "size": {
+  "terms": [
+   {
+    "kind": "final_union",
+    "stage": 1,
+    "K": "206.4384",
+    "q": "4.7471788194e-05",
+    "value": {
+     "lo": "0.009500",
+     "hi": "0.009800"
+    },
+    "lemma": "Q14.size_every_shift"
+   }
+  ],
+  "total": {
+   "lo": "0.009500",
+   "hi": "0.009800"
+  }
+ },
+ "power": {
+  "D_P": 0.44,
+  "P_det_lower": "0.900000",
+  "miss": [
+   {
+    "k": 0,
+    "law": "ncx2",
+    "offset_law": "Q14.3a",
+    "capture_lemma": "atlas:AZF"
+   },
+   {
+    "k": 1,
+    "law": "ncx2",
+    "offset_law": "Q14.3a",
+    "capture_lemma": "atlas:AZF"
+   }
+  ],
+  "c_average": {
+   "rule": "left_riemann",
+   "n": 400
+  }
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "E0_b_incl": "98500757.37",
+  "E0_b_excl": "38928533.37",
+  "pass_b_per_sample": 202.0,
+  "tiling_overhead": 1.03,
+  "per_stage": [
+   {
+    "k": 0,
+    "units": {
+     "sum_term": "294912"
+    },
+    "b": "1230458.253"
+   },
+   {
+    "k": 1,
+    "units": {
+     "child": "206.4384",
+     "zoom_sample": "102839.7997"
+    },
+    "b": "6495544.441"
+   }
+  ]
+ },
+ "q14": {
+  "bank": [
+   "294912",
+   "206.4384"
+  ],
+  "child": [
+   "32"
+  ],
+  "tails": [
+   "0.0001",
+   "4.8440600198e-05"
+  ],
+  "thresholds": [
+   23.512742,
+   41.96604
+  ],
+  "lineage": [
+   "Minkowski",
+   "Minkowski"
+  ]
+ },
+ "numerics": {
+  "engine": "arb (certified atlas row)",
+  "prec_bits": 128
+ },
+ "lean": null,
+ "survivor_bounds": [
+  {
+   "stage": 0,
+   "E0_surv_box": "29.4912",
+   "E0_surv_tile": "0.1992648649",
+   "K_tile": "1992.648649"
+  },
+  {
+   "stage": 1,
+   "E0_surv_box": "1",
+   "E0_surv_tile": "0.006756756757",
+   "K_tile": "1.394854054"
+  }
+ ]
+}

@@ -1,0 +1,212 @@
+{
+ "schema": "vernier-countfix-rho2/1",
+ "created": "2026-12-19",
+ "scales": {
+  "COH_SEGCOMB>COH_SEGCOMB:longT@a3star": 0.9778,
+  "COH_SEGCOMB>COH_SEGCOMB:longT@fftgrid": 1.1477,
+  "INCOH_DIRECT>COH_SEGCOMB:longT@a3star": 0.8458,
+  "INCOH_DIRECT>COH_SEGCOMB:longT@fftgrid": 0.8788,
+  "INCOH_DIRECT>INCOH_DIRECT:sameT@a3star": 0.8284,
+  "INCOH_TREE>INCOH_DIRECT:sameT@fftgrid": 0.7116
+ },
+ "fit": {
+  "INCOH_DIRECT>COH_SEGCOMB:longT@a3star": {
+   "n_points": 42,
+   "designs": [
+    "g1e17p5",
+    "g1e18",
+    "g1e18p5",
+    "g1e19",
+    "g1e19p5",
+    "g1e20",
+    "g1e20p5"
+   ],
+   "s": 0.8963272022329727,
+   "rms_log_s1": 0.3656519001586945,
+   "rms_log_fit": 0.1198182734611192,
+   "loo_ratio_fit_vs_s1": {
+    "g1e17p5": [
+     0.9355234390531086,
+     1.3547572460080575
+    ],
+    "g1e18": [
+     0.9141533926109937,
+     1.5117642632145267
+    ],
+    "g1e18p5": [
+     0.8783336794373948,
+     1.3507182025576496
+    ],
+    "g1e19": [
+     0.9243463115175652,
+     1.3644345046348487
+    ],
+    "g1e19p5": [
+     0.8834478062947762,
+     1.335400147230018
+    ],
+    "g1e20": [
+     0.9455026294975172,
+     1.4638911384675701
+    ],
+    "g1e20p5": [
+     1.0185460653445044,
+     1.5573602987766806
+    ]
+   }
+  },
+  "INCOH_DIRECT>COH_SEGCOMB:longT@fftgrid": {
+   "n_points": 58,
+   "designs": [
+    "band:A_n2-cert-018",
+    "band:A_n2-cert-055",
+    "band:A_n2-cert-072",
+    "band:A_n2-cert-079",
+    "band:N2_K4_ss1_sub2_z0_at_12.00",
+    "band:N2_K4_ss1_sub2_z0_at_12.50",
+    "band:N2_K4_ss1_sub2_z0_at_13.25",
+    "band:N2_K4_ss1_sub2_z0_at_13.50",
+    "band:N2_K4_ss1_sub2_z0_at_14.00",
+    "band:N2_K4_ss1_sub2_z0_at_14.50",
+    "band:N2_K4_ss1_sub2_z0_at_15.00",
+    "band:N2_K5_ss1_sub2_z1_at_11.50",
+    "band:N2_K5_ss1_sub2_z1_at_15.25",
+    "band:N2_K5_ss1_sub2_z1_at_16.00",
+    "band:N2_K5_ss1_sub2_z1_at_16.25",
+    "band:N2_K6_ss1_sub3_z1_at_11.25",
+    "band:N2_K6_ss1_sub3_z1_at_12.00",
+    "band:N2_K6_ss1_sub4_z0_at_12.00",
+    "band:N2_K6_ss1_sub4_z0_at_12.25",
+    "band:N2_K6_ss1_sub4_z0_at_12.50",
+    "band:N2_K6_ss1_sub4_z0_at_12.75",
+    "band:N2_K6_ss1_sub4_z0_at_13.00",
+    "band:N2_K6_ss1_sub4_z0_at_13.50",
+    "e1100_smooth",
+    "e1300_smooth",
+    "e1400_jagged",
+    "e1500_jagged"
+   ],
+   "s": 0.8404368518620152,
+   "rms_log_s1": 0.5119359383467239,
+   "rms_log_fit": 0.2673674534921592,
+   "loo_ratio_fit_vs_s1": {
+    "band:A_n2-cert-018": [
+     0.8455631977121817,
+     1.488547841139729
+    ],
+    "band:A_n2-cert-055": [
+     1.621339450020671,
+     2.7306014943953545
+    ],
+    "band:A_n2-cert-072": [
+     0.6895006806373774,
+     1.3027931040414105
+    ],
+    "band:A_n2-cert-079": [
+     0.682073202212206,
+     1.2622185013127447
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_12.00": [
+     1.1054249450781148,
+     1.4710591806423619
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_12.50": [
+     1.0083952294633831,
+     1.6819666933585011
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_13.25": [
+     1.0029752435282582,
+     1.714269008834908
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_13.50": [
+     1.0231894687260832,
+     1.5083189592160382
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_14.00": [
+     1.0823498032730832,
+     1.5363741351132105
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_14.50": [
+     0.9960976996171604,
+     1.519113115583623
+    ],
+    "band:N2_K4_ss1_sub2_z0_at_15.00": [
+     1.0386045236450658,
+     1.5435067375098694
+    ],
+    "band:N2_K5_ss1_sub2_z1_at_11.50": [
+     0.5698333092729317,
+     0.5969202153439391
+    ],
+    "band:N2_K5_ss1_sub2_z1_at_15.25": [
+     1.1768186331081198,
+     2.0584926143274975
+    ],
+    "band:N2_K5_ss1_sub2_z1_at_16.00": [
+     1.2643429057134943,
+     2.0222015341545276
+    ],
+    "band:N2_K5_ss1_sub2_z1_at_16.25": [
+     1.4406657139785528,
+     2.2989425816115157
+    ],
+    "band:N2_K6_ss1_sub3_z1_at_11.25": [
+     0.7605094442825036,
+     0.9705424200619589
+    ],
+    "band:N2_K6_ss1_sub3_z1_at_12.00": [
+     0.9748635489026969,
+     1.0284306128396057
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_12.00": [
+     1.0882179934484464,
+     1.0882179934484464
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_12.25": [
+     1.4672712968918658,
+     2.0653053110127977
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_12.50": [
+     1.561519941339043,
+     1.9690138387064404
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_12.75": [
+     0.8263680321018024,
+     1.4649436821878674
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_13.00": [
+     1.2714659118084854,
+     1.9300799302231941
+    ],
+    "band:N2_K6_ss1_sub4_z0_at_13.50": [
+     0.8162422364050321,
+     1.4435088171207733
+    ],
+    "e1100_smooth": [
+     1.2137848834769265,
+     1.2728185098842701
+    ],
+    "e1300_smooth": [
+     1.129416156642296,
+     1.7152433120443222
+    ],
+    "e1400_jagged": [
+     0.9420215169620411,
+     1.3267425363431755
+    ],
+    "e1500_jagged": [
+     0.8169247825558925,
+     1.417223430301468
+    ]
+   }
+  }
+ },
+ "note": "Survivor-count correlation calibration for the wall-clock cost model (key '<transition class>@<lattice of stage k>'). Fitted on 84 measured executor runs on the reference host with 80/20 hold-out check; certificates never use it.",
+ "updated": "2026-12-20",
+ "a3star_dedup": {
+  "a": 1.071,
+  "b": 2.9028,
+  "c_mu": 0.6,
+  "note": "A3* parent-neighbour clustering dedup: dd = 1 / (a + b * p_nbr^3), p_nbr = P(S_nbr >= a | S_p >= a) at rho^2 = 1 - c_mu * mu_p; fitted on 137 A3* list stages."
+ }
+}

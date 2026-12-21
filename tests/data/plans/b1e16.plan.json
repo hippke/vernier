@@ -1,0 +1,362 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "mtf",
+  "family": "N3:MTF",
+  "source": "N3_adapter",
+  "m0": 25,
+  "r0": 1
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": true,
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 23543337.488925338,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 2.0,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "fine",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 1416.9945945945947,
+   "segments": {
+    "select": "all",
+    "count": 16614
+   },
+   "P": 16,
+   "cols": {
+    "fd": 1,
+    "fdd": 1
+   },
+   "pad_bins": 4,
+   "subbin_shift": "none",
+   "storage": "f32"
+  },
+  {
+   "id": "coarse",
+   "kind": "sc_a",
+   "emit": "power",
+   "T_seg": 22671.913513513515,
+   "segments": {
+    "select": "central",
+    "count": 1038
+   },
+   "P": 4,
+   "subbin_shift": "per_segment",
+   "storage": "f32",
+   "sc_R": 2
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 22671.913513513515,
+   "L": 11608019.71891892,
+   "N": 512,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_TREE",
+    "variant": "cs_fdmt",
+    "tree": {
+     "L": 9,
+     "G_inc": 1,
+     "Ms": 2,
+     "TF": 4096
+    }
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "per_segment",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 2048,
+    "q": 0.00014889441925118154,
+    "x": 2287.594802,
+    "cap": {
+     "per_tile": 200000,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 1,
+   "T": 22671.913513513515,
+   "L": 23533446.22702703,
+   "N": 1038,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "child_batch"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     1,
+     2,
+     1
+    ],
+    "m_max": 45,
+    "rng_stream": 1
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 4152,
+    "q": 7.06560602710337e-09,
+    "x": 4689.798921,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 2,
+   "T": 99189.62162162163,
+   "L": 23507940.324324325,
+   "N": 237,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 70
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     10,
+     4,
+     16
+    ],
+    "m_max": 6237,
+    "rng_stream": 2,
+    "step": [
+     6.301062447684152e-07,
+     9.285235432957812e-14,
+     2.0397089657882215e-20
+    ]
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 948,
+    "q": 3.1757259403654745e-15,
+    "x": 1328.36708,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 3,
+   "T": 735420.1945945946,
+   "L": 23533446.22702703,
+   "N": 32,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 519
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     5,
+     5,
+     5
+    ],
+    "m_max": 1331,
+    "rng_stream": 3,
+    "step": [
+     8.498542800344713e-08,
+     1.2514666244614821e-14,
+     2.748019716287857e-21
+    ]
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 128,
+    "q": 1.0959703971418674e-07,
+    "x": 228.784909,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 4,
+   "T": 980560.2594594595,
+   "L": 23533446.22702703,
+   "N": 24,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 692
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     2,
+     2,
+     2
+    ],
+    "m_max": 125,
+    "rng_stream": 4,
+    "step": [
+     6.373907100258535e-08,
+     9.388854864535967e-15,
+     2.0627570458190965e-21
+    ]
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 96,
+    "q": 8.518693654603827e-19,
+    "x": 272.356033,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 5,
+   "T": 2943097.772972973,
+   "L": 20601684.410810813,
+   "N": 7,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 2077
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     3,
+     2,
+     2
+    ],
+    "m_max": 175,
+    "rng_stream": 5,
+    "step": [
+     2.1236127652281686e-08,
+     3.600292129607537e-15,
+     9.157666031473856e-22
+    ]
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 28,
+    "q": 7.288170371075662e-14,
+    "x": 122.943195,
+    "cap": {
+     "per_cluster": 512,
+     "overflow": "declare"
+    }
+   }
+  },
+  {
+   "k": 6,
+   "T": 23541948.194594596,
+   "L": 23541948.194594596,
+   "N": 1,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 16614
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "fftgrid",
+    "shift": "uniform_cell",
+    "enclosure": "rect_window",
+    "win": [
+     5,
+     3,
+     4
+    ],
+    "m_max": 693,
+    "rng_stream": 6
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 102.05281
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "b_incl",
+  "budget": 1e+16
+ }
+}

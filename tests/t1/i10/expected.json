@@ -1,0 +1,102 @@
+{
+  "schema": "vernier-t1-expected/1",
+  "lead": "I10",
+  "design": "LF128",
+  "plans": {
+    "like_for_like": "lf128.plan.json",
+    "certified": "lf128_cert.plan.json"
+  },
+  "source": [
+    "Reference 3-stage incoherent-tree / coherent-combine benchmark (i10)"
+  ],
+  "problem": "1 yr H1+L1 MFD data (sqrtSX 1, SFT 1800 s, Markov gaps duty 0.746/0.742) from GPS 1368975618, Cas A, search f0 [399.95, 400.95] Hz at tref, best-duty window slot 771 (duty 0.84), T_read = 128 h = 5.25 d",
+  "analysis": {
+    "kind": "region_empirical",
+    "statistic": "S2 (final stage), max over chains within match_hz of the injected terminal frequency",
+    "fa": 0.01,
+    "n_regions_per_run": 10.3,
+    "region_hz": 0.1,
+    "region_lo": 399.95,
+    "region_hi": 400.95,
+    "match_hz": 0.05,
+    "model": "mixture",
+    "nboot": 60,
+    "seed": 3,
+    "injections": "wander == 0"
+  },
+  "reference": {
+    "threshold": 94.8702621459961,
+    "n_noise_runs": 1632,
+    "n_regions": 16320,
+    "D90": 14.440742090080054,
+    "D90_sd": 0.39014964133847607,
+    "D95": 14.143886226522868,
+    "D95_sd": 0.3908062328766257,
+    "D90_logistic": 14.153241529779054,
+    "D90_logistic_sd": 0.7117246251539603,
+    "certified_thresholds": {
+      "t1": 147.53142436349515,
+      "t2": 142.96523327043957,
+      "D90": 12.376873205201463,
+      "D90_sd": 0.34095386193200056
+    },
+    "D_cert": 10.46,
+    "reanalysis_shared_library": {
+      "threshold": 94.8702621459961,
+      "D90": 14.440742090080054,
+      "D90_sd": 0.39014964133847607,
+      "D95": 14.143886226522868
+    }
+  },
+  "published": {
+    "D90": 14.4,
+    "D90_sd": 0.4,
+    "D95": 14.1,
+    "D95_sd": 0.4
+  },
+  "injections": {
+    "D": [
+      6,
+      7.5,
+      9,
+      11,
+      12,
+      13,
+      15,
+      18,
+      21,
+      25,
+      30,
+      36
+    ],
+    "n_per_D": [
+      14,
+      14,
+      14,
+      14,
+      25,
+      14,
+      39,
+      38,
+      39,
+      26,
+      26,
+      26
+    ],
+    "params": "isotropic cos iota, psi, phi0; f0 uniform in the box, fd uniform [-f/tau, 0], fdd 0 (run_mc.py); seeds: reference_outcomes.npz inj_seed",
+    "generator": "Synthetic Gaussian SFTs + MFDv5 injections (i10)"
+  },
+  "cost": {
+    "unit": "per Hz of data band",
+    "kernels_b": 119000000.0,
+    "prep_fast_b": 435000000.0,
+    "prep_ref_b": 980000000.0,
+    "total_b_fast_prep": 555000000.0,
+    "wall_s_fast_prep": 0.195,
+    "rule": "engine search kernels (b excl) <= 1.19e8 b per Hz; pass priced at ACCT's p = 202 b per sample (I10's own resampler cost ~480)"
+  },
+  "acceptance": {
+    "D90": "|D90_engine - 14.44| <= sqrt(sd_engine^2 + 0.39^2) (1 sigma combined)",
+    "cost": "b_excl per Hz <= 1.19e8; b_incl at p = 202 reported"
+  }
+}

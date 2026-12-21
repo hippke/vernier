@@ -1,0 +1,72 @@
+{
+  "schema": "vernier-t1-expected/1",
+  "lead": "I40K",
+  "design": "P6_h9216_M135_M050_k4000_Rx0",
+  "plans": {
+    "like_for_like": "p6.plan.json",
+    "certified": "p6_cert.plan.json"
+  },
+  "source": [
+    "Reference 2-stage SC-A / incoherent-direct benchmark (i40k)"
+  ],
+  "problem": "30 d H1+L1 MFD data from GPS 1.4e9 (sqrtSX 1, SFT 1800 s, band [499.75, 500.75) Hz, gap pattern seed 12345, duty 0.75), box f0 [500, 500.5) Hz, fd [-f/tau, 0], fdd [0, 5 f/tau^2], tau 330 yr, Cas A",
+  "analysis": {
+    "kind": "box_empirical",
+    "statistic": "S1max (largest final statistic in the box)",
+    "alpha": 0.01,
+    "quantile_method": "higher",
+    "model": "logistic",
+    "nboot": 200,
+    "seed": 0,
+    "bootstrap": "noise boxes and injection realisations resampled independently, threshold re-estimated"
+  },
+  "reference": {
+    "threshold": 429.567626953125,
+    "n_noise": 1000,
+    "n_inj_realisations": 320,
+    "D90": 23.07358456434109,
+    "D90_sd": 0.4888496474397865,
+    "D95": 20.31904838231728,
+    "D95_sd": 0.5,
+    "reanalysis_shared_library": {
+      "threshold": 429.567626953125,
+      "D90": 23.073584685896243,
+      "D90_sd": 0.5375798287429502,
+      "D95": 20.319048423665272,
+      "note": "sd differs from the lead's 0.489 only by the bootstrap stream (I40K shared one rng over all methods)"
+    }
+  },
+  "published": {
+    "D90": 23.07,
+    "D90_sd": 0.49,
+    "D95": 20.32,
+    "D95_sd": 0.5
+  },
+  "injections": {
+    "D": [
+      10,
+      13,
+      16,
+      19,
+      22,
+      26,
+      31
+    ],
+    "per_realisation": "7-8 amplitudes per realisation (ladder of the cfg plus 25, 28, 36)",
+    "seeds": "noise 1000 + r, injection parameters rng 777000 + r, gap pattern 12345, random shifts seed r",
+    "generator": "Synthetic Gaussian SFTs + MFDv5 injections (i40k)"
+  },
+  "cost": {
+    "unit": "per box",
+    "b": 612000000.0,
+    "Ir": 176000000.0,
+    "wall_s": 0.0377,
+    "tolerance": 0.15,
+    "split": "spectra 80 % / fftw 53 % / stage0 9 % / stage1 10 %",
+    "rule": "b incl and wall per box within +-15 % of 6.12e8 b and 38 ms (measured FFTW plans)"
+  },
+  "acceptance": {
+    "D90": "|D90_engine - 23.07| <= sqrt(sd_engine^2 + 0.49^2)",
+    "cost": "b per box and wall per box within 15 %"
+  }
+}

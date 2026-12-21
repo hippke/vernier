@@ -1,0 +1,103 @@
+{
+ "schema": "vernier-prices/1",
+ "name": "paper-hi",
+ "kind": "paper",
+ "source": "Upper-envelope conservative price table (scalar -O2 kernels, 228 b/sample pass cost)",
+ "date": "2026-12-17",
+ "units": {
+  "pass_sample": {
+   "b": 228.0,
+   "note": "upper barycentring pass (16-tap WLS v1)"
+  },
+  "sc_tap": {
+   "b": 10.295,
+   "note": "5 R5 flops/tap x N5_hi ar_col_sc (2.059)"
+  },
+  "demod_sample": {
+   "b": 70.0014,
+   "note": "N5 kernels_n5.json col_kernels demod3_scalar b_ext"
+  },
+  "fstat_bin": {
+   "b": 25.0005,
+   "note": "N5 kernels_n5.json col_kernels pow_p2_scalar b_ext"
+  },
+  "zoom_sample": {
+   "b": 71.0014,
+   "note": "1.0 b sample read + scalar demod3 b_ext"
+  },
+  "sum_term": {
+   "b": 7.010742188,
+   "note": "M2_hi stackslide_sf per_term_sliding b_ext"
+  },
+  "tree_node": {
+   "b": 6.14,
+   "note": "N5_hi scalar -O2 tree_scalar_L6 b_ext"
+  },
+  "segcomb_flop": {
+   "b": 1.5,
+   "note": "M2_hi / N5_hi ar_seg scalar -O2 b_ext (78/52)"
+  },
+  "child_term": {
+   "b": 78.0,
+   "note": "M2_hi / N5_hi double_scalar per_seg b_ext"
+  },
+  "maxplus_cell": {
+   "b": 28.04296875,
+   "note": "van Herk 3 compares + 1 add at M2_hi scalar rate"
+  },
+  "child": {
+   "b": 62.982666667,
+   "note": "20 R5 flops/child x M2_hi ar_child (3.149133)"
+  }
+ },
+ "fft": [
+  {
+   "radix": 1,
+   "m_lo": 0,
+   "m_hi": 18,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 1,
+   "m_lo": 19,
+   "m_hi": 39,
+   "b_per_nlog2n": 10.429731703
+  },
+  {
+   "radix": 3,
+   "m_lo": 0,
+   "m_hi": 16,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 3,
+   "m_lo": 17,
+   "m_hi": 39,
+   "b_per_nlog2n": 10.429731703
+  },
+  {
+   "radix": 5,
+   "m_lo": 0,
+   "m_hi": 15,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 5,
+   "m_lo": 16,
+   "m_hi": 39,
+   "b_per_nlog2n": 10.429731703
+  },
+  {
+   "radix": 9,
+   "m_lo": 0,
+   "m_hi": 14,
+   "b_per_nlog2n": 5.53
+  },
+  {
+   "radix": 9,
+   "m_lo": 15,
+   "m_hi": 39,
+   "b_per_nlog2n": 10.429731703
+  }
+ ]
+}

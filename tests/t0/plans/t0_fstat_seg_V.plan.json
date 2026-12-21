@@ -1,0 +1,108 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "name": "T0 fstat_seg sky V",
+  "source": "Tier-0 reference grid and injections",
+  "note": "Tier-0 2F map on the LAL reference grid; x = 0 keeps every template"
+ },
+ "box": {
+  "sky": {
+   "ra": 2.3213897160254913,
+   "dec": -0.808053506715697
+  },
+  "ref_time_gps": 1369018818.0,
+  "f": [
+   200.0299971064815,
+   200.0700028935185
+  ],
+  "fd": {
+   "rule": "range",
+   "lo": -4.5e-10,
+   "hi": 4.999999999999998e-11
+  },
+  "fdd": {
+   "rule": "range",
+   "lo": 0.0,
+   "hi": 0.0
+  },
+  "pad": "none"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1369062018.0
+  ],
+  "T_read": 86400.0,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "sinc_ref",
+   "taps": 16
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "none",
+  "merge_detectors": false,
+  "tile": {
+   "df_hz": 0.05,
+   "halo_hz": "auto"
+  }
+ },
+ "rng": {
+  "seed": 0,
+  "generator": "philox4x32-10"
+ },
+ "spectra": [
+  {
+   "id": "coh",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 86400.0,
+   "segments": {
+    "select": "all",
+    "count": 1
+   },
+   "P": 2,
+   "cols": {
+    "fd": 5,
+    "fdd": 1
+   },
+   "pad_bins": 16
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 86400.0,
+   "L": 86400.0,
+   "N": 1,
+   "spectra": "coh",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 1
+   },
+   "bank": {
+    "kind": "fftgrid",
+    "shift": "none",
+    "K_max": 69130,
+    "step": [
+     5.787037037037037e-06,
+     1e-10
+    ]
+   },
+   "select": {
+    "kind": "empirical",
+    "dof": 4,
+    "x": 0.0
+   }
+  }
+ ]
+}
