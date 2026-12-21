@@ -183,8 +183,8 @@ Output:
 
 ```text
 Sensitivity(D90=10.42, band=[200, 200.5] Hz, 2 sub-band(s)): median h0=9.597e-02 (range 9.597e-02 .. 9.597e-02)
-InjectionResult: 1/1 detected (100.0%, match_df=0.001 Hz, candidates=1)
-Injected f=200.250000 Hz -> recovered f=200.250001 Hz (|df|=6.60e-07 Hz, stat=6068.1)
+InjectionResult: 1/1 detected (100.0%, match_df=0.001 Hz, candidates=6)
+Injected f=200.250000 Hz -> recovered f=200.250001 Hz (|df|=6.60e-07 Hz, stat=13127.0)
 ```
 
 ## 6. Browse the certified design atlas

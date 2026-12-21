@@ -120,7 +120,11 @@ Three timing sources are supported:
    `pip install -e ".[lal]"`).
 2. **`timing="path/to/timing.npz"`**: loads a precomputed `vernier-timing/1` `.npz` file saved with
    `vernier.ephem.save_timing(...)`. This allows running searches on machines or compute nodes without `lalsuite`.
-3. **`timing="analytic"`**: lightweight analytic ephemeris for synthetic benchmarks and unit tests.
+3. **`timing="analytic"`**: analytic JKS (1998) / LAL detector antenna patterns (`a(t), b(t)` matching LAL
+   `ComputeMultiAMCoeffs` to $< 10^{-5}$ for H1, L1, V1, K1, G1) paired with a Keplerian Earth-orbit + WGS84 rotation
+   Roemer delay, for synthetic benchmarks, tutorials, and unit tests without `lalsuite`. Because the Keplerian orbit
+   omits planetary barycentre perturbations ($\sim 3\text{--}5\,$s), real detector SFTs always require `timing="lal"` or
+   a precomputed DE405/DE440 `vernier-timing/1` table.
 
 ## The `vernier-data/1` JSON format and layout hash
 

@@ -156,6 +156,70 @@ def _coerce_sqrt_sn(
     raise TypeError(f"unsupported sqrt_sn specification: {type(sqrt_sn).__name__}")
 
 
+# Official LALDetectors.h (WGS84/ITRF) detector geometry: geodetic latitude, longitude [rad],
+# elevation [m], and X/Y arm azimuths (clockwise from North) and altitudes [rad].
+_ANALYTIC_DETECTORS: dict[str, tuple[float, float, float, float, float, float, float]] = {
+    "H1": (0.81079526383, -2.08405676917, 142.554, 5.65487724844, 4.08408092164, -6.195e-4, 1.25e-5),
+    "H2": (0.81079526383, -2.08405676917, 142.554, 5.65487724844, 4.08408092164, -6.195e-4, 1.25e-5),
+    "L1": (0.53342313506, -1.58430937078, -6.574, 4.40317772346, 2.83238139666, -3.121e-4, -6.107e-4),
+    "V1": (0.76151183984, 0.18333805213, 51.884, 0.33916285222, 5.05155183261, 0.0, 0.0),
+    "K1": (0.6355068497, 2.396441015, 414.181, 1.054113, 5.766502, 0.0031414, -0.0036270),
+    "G1": (0.91184982752, 0.17116780435, 114.425, 1.19360100484, 5.83039279401, 0.0, 0.0),
+}
+_ANALYTIC_DEFAULT_DETECTOR = (0.0, 0.0, 0.0, 0.0, 1.5 * math.pi, 0.0, 0.0)
+
+# GPS - UTC leap seconds (seconds added since GPS epoch 1980-01-06 00:00:00 UTC).
+_GPS_LEAP_EPOCHS: tuple[tuple[float, float], ...] = (
+    (46828800.0, 1.0),
+    (78364801.0, 2.0),
+    (109900802.0, 3.0),
+    (173059203.0, 4.0),
+    (252028804.0, 5.0),
+    (315187205.0, 6.0),
+    (346723206.0, 7.0),
+    (393984007.0, 8.0),
+    (425520008.0, 9.0),
+    (457056009.0, 10.0),
+    (504489610.0, 11.0),
+    (551750411.0, 12.0),
+    (599184012.0, 13.0),
+    (820108813.0, 14.0),
+    (914803214.0, 15.0),
+    (1025136015.0, 16.0),
+    (1119744016.0, 17.0),
+    (1167264017.0, 18.0),
+)
+
+
+def _gps_leap_seconds(t_gps: float) -> float:
+    leap = 0.0
+    for epoch, ls in _GPS_LEAP_EPOCHS:
+        if t_gps >= epoch:
+            leap = ls
+        else:
+            break
+    return leap
+
+
+def _detector_response_tensor(
+    lat: float,
+    lon: float,
+    x_az: float,
+    y_az: float,
+    x_alt: float,
+    y_alt: float,
+) -> np.ndarray:
+    """Earth-fixed Cartesian detector response tensor d = (u_x u_x^T - u_y u_y^T) / 2."""
+    slat, clat = math.sin(lat), math.cos(lat)
+    slon, clon = math.sin(lon), math.cos(lon)
+    e_east = np.array([-slon, clon, 0.0], dtype=np.float64)
+    e_north = np.array([-slat * clon, -slat * slon, clat], dtype=np.float64)
+    e_up = np.array([clat * clon, clat * slon, slat], dtype=np.float64)
+    ux = math.cos(x_alt) * (math.cos(x_az) * e_north + math.sin(x_az) * e_east) + math.sin(x_alt) * e_up
+    uy = math.cos(y_alt) * (math.cos(y_az) * e_north + math.sin(y_az) * e_east) + math.sin(y_alt) * e_up
+    return 0.5 * (np.outer(ux, ux) - np.outer(uy, uy))
+
+
 def _analytic_timing_table(
     detector: str,
     ra: float,
@@ -165,27 +229,96 @@ def _analytic_timing_table(
     *,
     dt: float = 60.0,
 ) -> _ephem.TimingTable:
-    """Lightweight analytic Earth-orbit timing table for synthetic data (no LAL required)."""
+    """Analytic JKS (1998) antenna patterns and Keplerian Earth-orbit Roemer delay (no LAL required).
+
+    Antenna-pattern functions ``a(t), b(t)`` use the exact 3D Earth-fixed detector tensor contraction
+    (Jaranowski, Krolak & Schutz 1998, PRD 58, 063001) with LAL detector geometry and IAU 1982 GMST,
+    matching ``lalpulsar.ComputeMultiAMCoeffs`` to ``< 1e-5``. The Roemer delay combines an ecliptic
+    Keplerian Earth orbit with WGS84 Earth rotation (accurate to a few seconds of the solar-system
+    barycentre offset, suitable for synthetic data; real detector SFTs require ``timing="lal"`` or a
+    precomputed DE405/DE440 ``vernier-timing/1`` table).
+    """
     margin = 4
     n = int(math.ceil((t1_gps - t0_gps) / dt)) + 1 + 2 * margin
     tstart = float(t0_gps) - margin * dt
     t = tstart + dt * np.arange(n, dtype=np.float64)
-    yr = 31558149.7635
-    sday = 86164.0905
-    # Deterministic sky- and detector-dependent phase for realistic Doppler + AM modulation.
-    det_lon = {"H1": -2.08405677, "L1": -1.58430937, "V1": 0.18333805, "K1": 2.39644102}.get(detector, 0.0)
-    cos_dec = math.cos(dec)
-    amp_orb = 499.004784 * cos_dec
-    amp_rot = 0.02129 * cos_dec
-    w_orb = 2.0 * math.pi / yr
-    w_rot = 2.0 * math.pi / sday
-    ph_orb = w_orb * t - ra
-    ph_rot = w_rot * t + det_lon - ra
-    delay = amp_orb * np.cos(ph_orb) + amp_rot * np.cos(ph_rot)
-    ddelay = -amp_orb * w_orb * np.sin(ph_orb) - amp_rot * w_rot * np.sin(ph_rot)
-    # Realistic detector antenna patterns (a, b) with RMS ~0.4 each.
-    a = 0.45 * np.cos(2.0 * ph_rot) + 0.15 * math.sin(dec)
-    b = 0.45 * np.sin(2.0 * ph_rot) * (0.5 + 0.5 * math.sin(dec) ** 2)
+
+    lat, lon, elev, x_az, y_az, x_alt, y_alt = _ANALYTIC_DETECTORS.get(detector, _ANALYTIC_DEFAULT_DETECTOR)
+
+    # Continuous IAU 1982 GMST [rad] and its exact time derivative [rad/s].
+    leap = _gps_leap_seconds(0.5 * (float(t0_gps) + float(t1_gps)))
+    days_ut = ((t - leap) - 630763200.0) / 86400.0  # days since J2000.0 UTC (JD 2451545.0)
+    tu = days_ut / 36525.0
+    gmst_deg = 280.46061837 + 360.98564736629 * days_ut + 0.000387933 * tu * tu - (tu * tu * tu) / 38710000.0
+    gmst = np.deg2rad(np.mod(gmst_deg, 360.0))
+    dgmst_dt = np.deg2rad(
+        360.98564736629 + (2.0 * 0.000387933 * tu - 3.0 * tu * tu / 38710000.0) / 36525.0
+    ) / 86400.0
+
+    # Exact 3D JKS (1998) / LAL antenna-pattern functions a(t), b(t).
+    d_mat = _detector_response_tensor(lat, lon, x_az, y_az, x_alt, y_alt)
+    gha = gmst - float(ra)
+    cgha, sgha = np.cos(gha), np.sin(gha)
+    cdec, sdec = math.cos(dec), math.sin(dec)
+    vec_x = np.stack([sgha, cgha, np.zeros_like(gha)], axis=-1)
+    vec_y = np.stack([-sdec * cgha, sdec * sgha, np.full_like(gha, cdec)], axis=-1)
+    xd = vec_x @ d_mat
+    yd = vec_y @ d_mat
+    a = np.sum(xd * vec_x, axis=-1) - np.sum(yd * vec_y, axis=-1)
+    b = -2.0 * np.sum(xd * vec_y, axis=-1)
+
+    # Keplerian Earth heliocentric orbit (J2000 equatorial) + WGS84 detector rotation [light-seconds].
+    # J2000.0 TT = GPS 630763148.816 (since TT = GPS + 51.184 s).
+    days_tt = (t - 630763148.816) / 86400.0
+    w_m = math.radians(0.98560028) / 86400.0
+    w_l = math.radians(0.98564736) / 86400.0
+    mean_anom = np.deg2rad(357.5291092 + 0.98560028 * days_tt)
+    mean_lon_sun = np.deg2rad(280.46646 + 0.98564736 * days_tt)
+    ecc = 0.016708634
+    lam_e = (
+        mean_lon_sun
+        + math.pi
+        + (2.0 * ecc - 0.25 * ecc**3) * np.sin(mean_anom)
+        + 1.25 * ecc**2 * np.sin(2.0 * mean_anom)
+    )
+    dlam_dt = w_l + (
+        (2.0 * ecc - 0.25 * ecc**3) * np.cos(mean_anom) + 2.5 * ecc**2 * np.cos(2.0 * mean_anom)
+    ) * w_m
+    a_au = 499.004783836
+    rad = a_au * (1.0 - ecc * np.cos(mean_anom) - 0.5 * ecc**2 * (np.cos(2.0 * mean_anom) - 1.0))
+    drad_dt = a_au * (ecc * np.sin(mean_anom) + ecc**2 * np.sin(2.0 * mean_anom)) * w_m
+    eps_ob = math.radians(23.4392911)
+    ce, se = math.cos(eps_ob), math.sin(eps_ob)
+    cl, sl = np.cos(lam_e), np.sin(lam_e)
+    rx = rad * cl
+    ry = rad * sl * ce
+    rz = rad * sl * se
+    vx = drad_dt * cl - rad * sl * dlam_dt
+    vy = (drad_dt * sl + rad * cl * dlam_dt) * ce
+    vz = (drad_dt * sl + rad * cl * dlam_dt) * se
+
+    c_light = 299792458.0
+    r_eq = 6378137.0 / c_light
+    f_wgs = 1.0 / 298.257223563
+    e2_wgs = f_wgs * (2.0 - f_wgs)
+    slat, clat = math.sin(lat), math.cos(lat)
+    n_rad = r_eq / math.sqrt(1.0 - e2_wgs * slat * slat)
+    h_ls = elev / c_light
+    rho_xy = (n_rad + h_ls) * clat
+    z_det = (n_rad * (1.0 - e2_wgs) + h_ls) * slat
+    lst = gmst + lon
+    clst, slst = np.cos(lst), np.sin(lst)
+    dx = rho_xy * clst
+    dy = rho_xy * slst
+    vdx = -rho_xy * dgmst_dt * slst
+    vdy = rho_xy * dgmst_dt * clst
+
+    nx = cdec * math.cos(ra)
+    ny = cdec * math.sin(ra)
+    nz = sdec
+    delay = (rx + dx) * nx + (ry + dy) * ny + (rz + z_det) * nz
+    ddelay = (vx + vdx) * nx + (vy + vdy) * ny + vz * nz
+
     return _ephem.TimingTable(
         detector=detector,
         alpha=float(ra),
@@ -196,7 +329,7 @@ def _analytic_timing_table(
         ddelay=ddelay,
         a=a,
         b=b,
-        meta={"source": "analytic_synthetic"},
+        meta={"source": "analytic_jks1998"},
     )
 
 
