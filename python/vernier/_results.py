@@ -311,6 +311,11 @@ class Candidates:
         with np.load(p) as z:
             return cls({k: z[k] for k in z.files if k in CAND_FIELDS})
 
+    def followup(self, data: Any = None, **kwargs: Any) -> Any:
+        """Run candidate clustering, vetoes, and zoomed follow-up via :func:`vernier.followup`."""
+        from ._followup import followup as _followup
+        return _followup(self, data, **kwargs)
+
     def __repr__(self) -> str:
         if len(self) == 0:
             return "Candidates(n=0)"
@@ -447,6 +452,11 @@ class SearchResult:
         bands_path = p / "band_reports.json"
         band_reports = json.loads(bands_path.read_text()) if bands_path.is_file() else None
         return cls(cands, rep, p, band_reports=band_reports)
+
+    def followup(self, data: Any = None, **kwargs: Any) -> Any:
+        """Run candidate clustering, vetoes, and zoomed follow-up via :func:`vernier.followup`."""
+        from ._followup import followup as _followup
+        return _followup(self, data, **kwargs)
 
     def __repr__(self) -> str:
         return (

@@ -327,7 +327,52 @@ Returned by `Design.run(...)`.
 - `n_tiles: int`, `n_resumed: int`, `out_dir: Path | None`, `report: dict`, `band_reports: list[dict]`.
 - `plan_sha256: str | None`, `cert_sha256: str | None`.
 
-**Methods**: `summary() -> str`, `save(path) -> Path`, `SearchResult.load(path) -> SearchResult`.
+**Methods**: `summary() -> str`, `followup(data=None, **kwargs) -> FollowUpResult`, `save(path) -> Path`, `SearchResult.load(path) -> SearchResult`.
+
+---
+
+## Candidate follow-up
+
+### `followup` (function)
+
+```python
+vernier.followup(
+    result_or_candidates,
+    data=None,
+    *,
+    design=None,
+    target=None,
+    line_masks=None,
+    hw_injections=None,
+    cluster_df_hz=None,
+    cluster_dfd=None,
+    max_clusters=20,
+    line_pad_hz=1e-3,
+    doppler_veto=True,
+    hw_match_hz=1e-3,
+    check_single_detector=True,
+    zoom=True,
+    zoom_factor=2.0,
+    min_growth_fraction=0.70,
+    zoom_alpha=0.01,
+    threads=1,
+    device=None,
+) -> FollowUpResult
+```
+
+Clusters candidates in `(f, fd)` around descending-statistic peaks, applies detector-frame `LineMask` vetoes (with
+Earth-Doppler projection), hardware-injection catalog coincidence vetoes, and single-detector consistency checks
+(Keitel et al. 2014 F-statistic line veto), and runs a zoomed longer-`T_seg` coherent re-search around every surviving
+cluster, verifying trials-corrected significance growth. Also available as `result.followup(data, ...)` and
+`candidates.followup(data, ...)`.
+
+### `FollowUpResult` and `FollowUpCandidate`
+
+- `FollowUpResult`: `.candidates`, `.n_raw`, `.n_clusters`, `.survivors`, `.vetoed`, `.rejected`, `.to_dicts()`, `.summary()`.
+- `FollowUpCandidate`: `.cluster_id`, `.n_members`, `.f`, `.fd`, `.fdd`, `.stat_initial`, `.verdict`
+  (`"SURVIVED"`, `"VETO_LINE"`, `"VETO_HW_INJ"`, `"VETO_SINGLE_DET"`, `"REJECTED_ZOOM"`), `.veto_reason`,
+  `.single_det_stats`, `.single_det_consistent`, `.stat_zoom`, `.f_zoom`, `.sigma_initial`, `.sigma_zoom`,
+  `.growth_ratio`, `.expected_growth`, `.to_dict()`.
 
 ### `Candidates`
 

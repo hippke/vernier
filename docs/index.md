@@ -48,6 +48,12 @@ or CUDA.
   spin-wandering tolerance (`wander=0, 1, 2`) and the wandering-rate crossover.
 - [`examples/gpu.ipynb`](../examples/gpu.ipynb): CUDA execution (`device="gpu"`), VRAM budgeting
   (`VERNIER_GPU_BUDGET_MB`), CPU/GPU parity, and measured RTX 5060 / A100 speed-ups.
+- [`examples/tuning.ipynb`](../examples/tuning.ipynb): FFTW wisdom, threads vs. processes, AVX-512 dispatch, and
+  `vernier calibrate` host price tables and planner adaptation.
+- [`examples/custom_plans.ipynb`](../examples/custom_plans.ipynb): writing a `vernier-plan/1` JSON plan by hand,
+  schema validation, canonical SHA-256 hashing, certification, and execution.
+- [`examples/candidate_followup.ipynb`](../examples/candidate_followup.ipynb): post-search follow-up with
+  `vernier.followup` (clustering, line/HW-injection/single-detector vetoes, and zoomed coherent re-search).
 - [`examples/sun2019_dual_harmonic.ipynb`](../examples/sun2019_dual_harmonic.ipynb): Jupyter notebook reproducing Figs. 3–4
   of Sun, Melatos & Lasky (2019) (dual-harmonic spin-wandering tracking with `MAXPLUS_TRACK`; loads saved Monte Carlo
   results from `examples/sun2019/data/` by default).

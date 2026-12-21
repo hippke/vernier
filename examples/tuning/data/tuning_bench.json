@@ -1,0 +1,96 @@
+{
+  "vernier_version": "0.1.0",
+  "host_label": "AMD EPYC 4565P (AVX-512)",
+  "workload": {
+    "band_hz": [
+      200.0,
+      204.0
+    ],
+    "duration_days": 15.0,
+    "shape": "mtf",
+    "n_tiles": 4,
+    "n_stages": 6,
+    "depth_cert": 15.48
+  },
+  "fftw_wisdom": {
+    "estimate_run1_s": 1.6101,
+    "estimate_run2_s": 1.506,
+    "measure_cold_run1_s": 2.7879,
+    "measure_cold_run2_s": 1.2741,
+    "measure_wisdom_run1_s": 2.7714,
+    "measure_wisdom_run2_s": 1.2728,
+    "wisdom_bytes": 15075
+  },
+  "simd": {
+    "avx2_s": 1.5087,
+    "avx512_s": 1.5076,
+    "speedup_avx512_vs_avx2": 1.001
+  },
+  "thread_vs_process": [
+    {
+      "cores": 1,
+      "threads_s": 1.5191,
+      "processes_s": 1.5051
+    },
+    {
+      "cores": 2,
+      "threads_s": 0.8096,
+      "processes_s": 1.1452
+    },
+    {
+      "cores": 4,
+      "threads_s": 0.4663,
+      "processes_s": 1.0081
+    },
+    {
+      "cores": 8,
+      "threads_s": 0.4275,
+      "processes_s": 1.0445
+    }
+  ],
+  "calibration": {
+    "wall_s": 0.7,
+    "ref_table_name": "paper-M2",
+    "cal_table_name": "local-epyc4565p-cal",
+    "ref_prices": {},
+    "cal_prices": {},
+    "planner_comparison": [
+      {
+        "budget": "1 core-hour",
+        "ref_shape": "fdmt_subcoh_zoom",
+        "ref_depth": 24.44,
+        "ref_cost_s": 2939.1601978333333,
+        "cal_shape": "fdmt_subcoh_zoom",
+        "cal_depth": 28.31,
+        "cal_cost_s": 3329.2433776540233
+      },
+      {
+        "budget": "100 core-hours",
+        "ref_shape": "mtf",
+        "ref_depth": 39.08,
+        "ref_cost_s": 294268.1843,
+        "cal_shape": "mtf",
+        "cal_depth": 39.58,
+        "cal_cost_s": 197078.62980494928
+      },
+      {
+        "budget": "1e4 core-hours",
+        "ref_shape": "mtf",
+        "ref_depth": 60.75,
+        "ref_cost_s": 29358003.136666667,
+        "cal_shape": "sc_bcc",
+        "cal_depth": 75.05,
+        "cal_cost_s": 27087871.215091623
+      },
+      {
+        "budget": "1e6 core-hours",
+        "ref_shape": "sc_bcc",
+        "ref_depth": 94.52,
+        "ref_cost_s": 3527524302.6666665,
+        "cal_shape": "sc_bcc",
+        "cal_depth": 111.14,
+        "cal_cost_s": 2805024480.85491
+      }
+    ]
+  }
+}

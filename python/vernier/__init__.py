@@ -41,8 +41,11 @@ _LAZY_EXPORTS = {
     "sensitivity": ("._inject", "sensitivity"),
     "upper_limit": ("._inject", "upper_limit"),
     "Candidates": ("._results", "Candidates"),
+    "FollowUpCandidate": ("._followup", "FollowUpCandidate"),
+    "FollowUpResult": ("._followup", "FollowUpResult"),
     "SearchResult": ("._results", "SearchResult"),
     "Target": ("._target", "Target"),
+    "followup": ("._followup", "followup"),
 }
 
 
@@ -70,6 +73,8 @@ __all__ = [
     "Certificate",
     "Data",
     "Design",
+    "FollowUpCandidate",
+    "FollowUpResult",
     "Injection",
     "InjectionResult",
     "LineMask",
@@ -78,6 +83,7 @@ __all__ = [
     "Target",
     "UpperLimit",
     "atlas",
+    "followup",
     "gwosc",
     "inject",
     "load_sfts",
