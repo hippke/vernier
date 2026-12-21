@@ -1,0 +1,1837 @@
+{
+  "target": {
+    "name": "Cas A (reference 1-year box)",
+    "band_hz": [
+      20.0,
+      1500.0
+    ],
+    "duration_days": 365.0,
+    "duty": 0.75,
+    "age_yr": 330.0,
+    "detectors": [
+      "H1",
+      "L1"
+    ],
+    "price_set": "paper-M2",
+    "gpu_core_equiv": 25.0
+  },
+  "vernier_version": "0.1.0",
+  "cpu": [
+    {
+      "budget": "30 core-s",
+      "device": "cpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 9.92,
+      "false_alarm_bound": 0.003260772192498,
+      "cost_core_s": 29.441534895,
+      "gpu_s_est": null,
+      "cost_b_incl": 176649209370.0,
+      "ram_gib": 0.31058458890765905,
+      "n_tiles": 148,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "fdmt",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 3542.4864864864867,
+          "L_s": 113359.56756756757,
+          "threshold": 170.819317
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 3542.4864864864867,
+          "L_s": 113359.56756756757,
+          "threshold": 178.417216
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 16,
+          "T_s": 7084.972972972973,
+          "L_s": 113359.56756756757,
+          "threshold": 94.352219
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 8,
+          "T_s": 14169.945945945947,
+          "L_s": 113359.56756756757,
+          "threshold": 54.364699
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 2,
+          "T_s": 56679.78378378379,
+          "L_s": 113359.56756756757,
+          "threshold": 23.751123
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 113359.56756756757,
+          "L_s": 113359.56756756757,
+          "threshold": 24.364509
+        },
+        {
+          "k": 6,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 906876.5405405406,
+          "L_s": 906876.5405405406,
+          "threshold": 82.087532
+        }
+      ],
+      "plan_wall_s": 1.616
+    },
+    {
+      "budget": "5 core-min",
+      "device": "cpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 17.09,
+      "false_alarm_bound": 0.0099990352065,
+      "cost_core_s": 295.01577633333335,
+      "gpu_s_est": null,
+      "cost_b_incl": 1770094658000.0,
+      "ram_gib": 1.5180867910385132,
+      "n_tiles": 148,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "fdmt",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 4250.983783783784,
+          "L_s": 1088251.8486486487,
+          "threshold": 1176.314115
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 4250.983783783784,
+          "L_s": 1088251.8486486487,
+          "threshold": 1179.145049
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 64,
+          "T_s": 17003.935135135136,
+          "L_s": 1088251.8486486487,
+          "threshold": 330.846071
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 16,
+          "T_s": 68015.74054054054,
+          "L_s": 1088251.8486486487,
+          "threshold": 110.077479
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 4,
+          "T_s": 272062.9621621622,
+          "L_s": 1088251.8486486487,
+          "threshold": 36.625655
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 1088251.8486486487,
+          "L_s": 1088251.8486486487,
+          "threshold": 27.604478
+        },
+        {
+          "k": 6,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 2176503.6972972974,
+          "L_s": 2176503.6972972974,
+          "threshold": 92.93747217093211
+        }
+      ],
+      "plan_wall_s": 7.153
+    },
+    {
+      "budget": "1 core-hour",
+      "device": "cpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 24.44,
+      "false_alarm_bound": 0.009999035759501,
+      "cost_core_s": 2939.1601978333333,
+      "gpu_s_est": null,
+      "cost_b_incl": 17634961187000.0,
+      "ram_gib": 3.443620434962213,
+      "n_tiles": 740,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "fdmt",
+          "lattice": "fftgrid",
+          "N": 2048,
+          "T_s": 3542.4864864864867,
+          "L_s": 7255012.324324325,
+          "threshold": 8650.707624
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 2208,
+          "T_s": 3542.4864864864867,
+          "L_s": 7821810.162162162,
+          "threshold": 9388.52291
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 368,
+          "T_s": 21254.91891891892,
+          "L_s": 7821810.162162162,
+          "threshold": 1664.326069
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 48,
+          "T_s": 162954.3783783784,
+          "L_s": 7821810.162162163,
+          "threshold": 275.653889
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 6,
+          "T_s": 1303635.0270270272,
+          "L_s": 7821810.162162163,
+          "threshold": 59.659562
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 7821810.162162162,
+          "L_s": 7821810.162162162,
+          "threshold": 32.957628
+        },
+        {
+          "k": 6,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 11732715.243243244,
+          "L_s": 11732715.243243244,
+          "threshold": 104.45842099916771
+        }
+      ],
+      "plan_wall_s": 4.077
+    },
+    {
+      "budget": "10 core-hours",
+      "device": "cpu",
+      "shape": "mtf",
+      "depth_cert": 27.19,
+      "false_alarm_bound": 0.009999047014901,
+      "cost_core_s": 20767.86563,
+      "gpu_s_est": null,
+      "cost_b_incl": 124607193780000.0,
+      "ram_gib": 3.197856723330915,
+      "n_tiles": 8140,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 11335.956756756757,
+          "L_s": 2902004.92972973,
+          "threshold": 1152.108892
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 377,
+          "T_s": 11335.956756756757,
+          "L_s": 4273655.697297297,
+          "threshold": 1796.581068
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 64,
+          "T_s": 77226.2054054054,
+          "L_s": 4942477.145945946,
+          "threshold": 467.257301
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 48,
+          "T_s": 102732.1081081081,
+          "L_s": 4931141.189189189,
+          "threshold": 253.353332
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 16,
+          "T_s": 308904.8216216216,
+          "L_s": 4942477.145945946,
+          "threshold": 103.536796
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 2,
+          "T_s": 1647964.7135135136,
+          "L_s": 3295929.427027027,
+          "threshold": 33.442249
+        },
+        {
+          "k": 6,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 4943185.643243244,
+          "L_s": 4943185.643243244,
+          "threshold": 97.58973242595621
+        }
+      ],
+      "plan_wall_s": 1.592
+    },
+    {
+      "budget": "100 core-hours",
+      "device": "cpu",
+      "shape": "mtf",
+      "depth_cert": 39.08,
+      "false_alarm_bound": 0.009999046080217,
+      "cost_core_s": 294268.1843,
+      "gpu_s_est": null,
+      "cost_b_incl": 1765609105800000.0,
+      "ram_gib": 8.512887196615338,
+      "n_tiles": 29600,
+      "n_stages": 6,
+      "ladder_codes": "Is It Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 512,
+          "T_s": 17003.935135135136,
+          "L_s": 8706014.78918919,
+          "threshold": 2287.027087
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 860,
+          "T_s": 17003.935135135136,
+          "L_s": 14623384.216216218,
+          "threshold": 3913.093745
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 120,
+          "T_s": 121153.03783783785,
+          "L_s": 14538364.540540542,
+          "threshold": 720.180349
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 38,
+          "T_s": 375149.31891891896,
+          "L_s": 14255674.11891892,
+          "threshold": 250.619198
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 456980.7567567568,
+          "L_s": 14623384.216216218,
+          "threshold": 304.756372
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 14624446.962162163,
+          "L_s": 14624446.962162163,
+          "threshold": 103.66551609523711
+        }
+      ],
+      "plan_wall_s": 0.961
+    },
+    {
+      "budget": "1000 core-hours",
+      "device": "cpu",
+      "shape": "mtf",
+      "depth_cert": 50.12,
+      "false_alarm_bound": 0.002225987853733,
+      "cost_core_s": 2937004.646333333,
+      "gpu_s_est": null,
+      "cost_b_incl": 1.7622027878e+16,
+      "ram_gib": 30.38352032005787,
+      "n_tiles": 76960,
+      "n_stages": 6,
+      "ladder_codes": "Is It Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 1024,
+          "T_s": 22671.913513513515,
+          "L_s": 23216039.43783784,
+          "threshold": 4468.092501
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 1270,
+          "T_s": 22671.913513513515,
+          "L_s": 28793330.162162162,
+          "threshold": 5634.015019
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 118,
+          "T_s": 243723.07027027028,
+          "L_s": 28759322.291891895,
+          "threshold": 704.776668
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 44,
+          "T_s": 640481.5567567567,
+          "L_s": 28181188.497297294,
+          "threshold": 175.333784
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 44,
+          "T_s": 640481.5567567567,
+          "L_s": 28181188.497297294,
+          "threshold": 396.434935
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 28804666.11891892,
+          "L_s": 28804666.11891892,
+          "threshold": 103.286912
+        }
+      ],
+      "plan_wall_s": 0.572
+    },
+    {
+      "budget": "1e4 core-hours",
+      "device": "cpu",
+      "shape": "mtf",
+      "depth_cert": 60.75,
+      "false_alarm_bound": 0.009999042206319,
+      "cost_core_s": 29358003.136666667,
+      "gpu_s_est": null,
+      "cost_b_incl": 1.7614801882e+17,
+      "ram_gib": 53.082228515297174,
+      "n_tiles": 537472,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 512,
+          "T_s": 45343.82702702703,
+          "L_s": 23216039.43783784,
+          "threshold": 2310.836514
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 695,
+          "T_s": 45343.82702702703,
+          "L_s": 31513959.783783786,
+          "threshold": 3227.674306
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 158,
+          "T_s": 198379.24324324325,
+          "L_s": 31343920.432432435,
+          "threshold": 922.280693
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 47,
+          "T_s": 657485.4918918919,
+          "L_s": 30901818.11891892,
+          "threshold": 299.626862
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 11,
+          "T_s": 2629941.9675675677,
+          "L_s": 28929361.643243246,
+          "threshold": 166.103569
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 6,
+          "T_s": 5254215.956756757,
+          "L_s": 31525295.74054054,
+          "threshold": 62.315264
+        },
+        {
+          "k": 6,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 31530963.71891892,
+          "L_s": 31530963.71891892,
+          "threshold": 116.95299973692738
+        }
+      ],
+      "plan_wall_s": 0.81
+    },
+    {
+      "budget": "1e5 core-hours",
+      "device": "cpu",
+      "shape": "sc_bcc",
+      "depth_cert": 76.25,
+      "false_alarm_bound": 0.0099990497194,
+      "cost_core_s": 348162495.06666666,
+      "gpu_s_est": null,
+      "cost_b_incl": 2.0889749704e+18,
+      "ram_gib": 50.213294797576964,
+      "n_tiles": 131856,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 70,
+          "T_s": 136752.3139177061,
+          "L_s": 9572661.974239428,
+          "threshold": 374.168094
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 48,
+          "T_s": 273504.6278354122,
+          "L_s": 13128222.136099786,
+          "threshold": 297.5646
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 12,
+          "T_s": 1094018.5113416489,
+          "L_s": 13128222.136099786,
+          "threshold": 137.952936
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 13128222.136099786,
+          "L_s": 13128222.136099786,
+          "threshold": 121.44158038160694
+        }
+      ],
+      "plan_wall_s": 2.231
+    },
+    {
+      "budget": "1e6 core-hours",
+      "device": "cpu",
+      "shape": "sc_bcc",
+      "depth_cert": 94.52,
+      "false_alarm_bound": 0.0099990497034,
+      "cost_core_s": 3527524302.6666665,
+      "gpu_s_est": null,
+      "cost_b_incl": 2.1165145816e+19,
+      "ram_gib": 51.53277890663594,
+      "n_tiles": 576192,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 78,
+          "T_s": 230804.1952551862,
+          "L_s": 18002727.229904525,
+          "threshold": 415.611684
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 26,
+          "T_s": 692412.5857655586,
+          "L_s": 18002727.229904525,
+          "threshold": 188.806735
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 12,
+          "T_s": 1846433.5620414896,
+          "L_s": 22157202.744497877,
+          "threshold": 137.989012
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 22157202.744497877,
+          "L_s": 22157202.744497877,
+          "threshold": 128.08267984588943
+        }
+      ],
+      "plan_wall_s": 5.913
+    },
+    {
+      "budget": "1e7 core-hours",
+      "device": "cpu",
+      "shape": "sc_bcc",
+      "depth_cert": 113.41,
+      "false_alarm_bound": 0.0099990496974,
+      "cost_core_s": 32999593496.666668,
+      "gpu_s_est": null,
+      "cost_b_incl": 1.9799756098e+20,
+      "ram_gib": 44.69412883743644,
+      "n_tiles": 2620288,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 124,
+          "T_s": 219000.0,
+          "L_s": 27156000.0,
+          "threshold": 611.633347
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 72,
+          "T_s": 438000.0,
+          "L_s": 31536000.0,
+          "threshold": 409.622268
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 24,
+          "T_s": 1314000.0,
+          "L_s": 31536000.0,
+          "threshold": 205.385303
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 31536000.0,
+          "L_s": 31536000.0,
+          "threshold": 130.66801516956423
+        }
+      ],
+      "plan_wall_s": 5.77
+    },
+    {
+      "budget": "1e8 core-hours",
+      "device": "cpu",
+      "shape": "sc_bcc",
+      "depth_cert": 127.26,
+      "false_alarm_bound": 0.0099990496985,
+      "cost_core_s": 357561310933.3333,
+      "gpu_s_est": null,
+      "cost_b_incl": 2.1453678656e+21,
+      "ram_gib": 39.495570602826774,
+      "n_tiles": 23533056,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 67,
+          "T_s": 465378.8870059023,
+          "L_s": 31180385.429395456,
+          "threshold": 354.835681
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 19,
+          "T_s": 1628826.104520658,
+          "L_s": 30947695.985892504,
+          "threshold": 145.384428
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 12,
+          "T_s": 2559583.8785324628,
+          "L_s": 30715006.542389553,
+          "threshold": 129.978459
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 31413074.872898407,
+          "L_s": 31413074.872898407,
+          "threshold": 130.03012153426715
+        }
+      ],
+      "plan_wall_s": 6.031
+    },
+    {
+      "budget": "1e9 core-hours",
+      "device": "cpu",
+      "shape": "sc_bcc",
+      "depth_cert": 133.2,
+      "false_alarm_bound": 0.00931,
+      "cost_core_s": 2962968769666.6665,
+      "gpu_s_est": null,
+      "cost_b_incl": 1.7777812618e+22,
+      "ram_gib": 40.92807494290173,
+      "n_tiles": 442490880,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 38,
+          "T_s": 814370.8874207041,
+          "L_s": 30946093.721986756,
+          "threshold": 221.06872925812735
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 15,
+          "T_s": 2035927.2185517603,
+          "L_s": 30538908.278276406,
+          "threshold": 121.15623642719326
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 8,
+          "T_s": 3868261.7152483445,
+          "L_s": 30946093.721986756,
+          "threshold": 96.84096404094247
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 31353279.16569711,
+          "L_s": 31353279.16569711,
+          "threshold": 131.24990733225252
+        }
+      ],
+      "plan_wall_s": 10.073
+    }
+  ],
+  "gpu": [
+    {
+      "budget": "1 gpu-s",
+      "device": "gpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 8.54,
+      "false_alarm_bound": 0.0012010847469,
+      "cost_core_s": 21.630306,
+      "gpu_s_est": 0.8652122400000001,
+      "cost_b_incl": 129781836000.0,
+      "ram_gib": 0.2435888946056366,
+      "n_tiles": 148,
+      "n_stages": 5,
+      "ladder_codes": "Is It Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "fdmt",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 2833.9891891891893,
+          "L_s": 90687.65405405406,
+          "threshold": 172.957469
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 2833.9891891891893,
+          "L_s": 90687.65405405406,
+          "threshold": 193.671025
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 4,
+          "T_s": 22671.913513513515,
+          "L_s": 90687.65405405406,
+          "threshold": 48.474379
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 90687.65405405406,
+          "L_s": 90687.65405405406,
+          "threshold": 28.473255
+        },
+        {
+          "k": 4,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 272062.9621621622,
+          "L_s": 272062.9621621622,
+          "threshold": 74.679241
+        }
+      ],
+      "plan_wall_s": 0.664
+    },
+    {
+      "budget": "10 gpu-s",
+      "device": "gpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 15.37,
+      "false_alarm_bound": 0.000982854160476,
+      "cost_core_s": 165.30299919166666,
+      "gpu_s_est": 6.612119967666667,
+      "cost_b_incl": 991817995150.0,
+      "ram_gib": 0.8808121234178543,
+      "n_tiles": 148,
+      "n_stages": 7,
+      "ladder_codes": "Is It It Ct Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "fdmt",
+          "lattice": "fftgrid",
+          "N": 128,
+          "T_s": 4250.983783783784,
+          "L_s": 544125.9243243244,
+          "threshold": 600.944954
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 128,
+          "T_s": 4250.983783783784,
+          "L_s": 544125.9243243244,
+          "threshold": 594.974705
+        },
+        {
+          "k": 2,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 128,
+          "T_s": 4250.983783783784,
+          "L_s": 544125.9243243244,
+          "threshold": 587.572255
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 17003.935135135136,
+          "L_s": 544125.9243243244,
+          "threshold": 201.080456
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 4,
+          "T_s": 136031.4810810811,
+          "L_s": 544125.9243243244,
+          "threshold": 55.533021
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 544125.9243243244,
+          "L_s": 544125.9243243244,
+          "threshold": 36.435078
+        },
+        {
+          "k": 6,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 6529511.091891892,
+          "L_s": 6529511.091891892,
+          "threshold": 94.201185
+        }
+      ],
+      "plan_wall_s": 0.99
+    },
+    {
+      "budget": "1 gpu-min",
+      "device": "gpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 22.13,
+      "false_alarm_bound": 0.00962594081389357,
+      "cost_core_s": 1225.8599466333333,
+      "gpu_s_est": 49.03439786533333,
+      "cost_b_incl": 7355159679800.0,
+      "ram_gib": 2.0831269305199385,
+      "n_tiles": 740,
+      "n_stages": 6,
+      "ladder_codes": "Is It Ct Ct Ct Cs",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 512,
+          "T_s": 5667.978378378379,
+          "L_s": 2902004.92972973,
+          "threshold": 2276.115931
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 512,
+          "T_s": 5667.978378378379,
+          "L_s": 2902004.92972973,
+          "threshold": 2321.527753
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 64,
+          "T_s": 45343.82702702703,
+          "L_s": 2902004.92972973,
+          "threshold": 342.249064
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 8,
+          "T_s": 362750.61621621624,
+          "L_s": 2902004.92972973,
+          "threshold": 78.0942
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 2902004.92972973,
+          "L_s": 2902004.92972973,
+          "threshold": 33.376842
+        },
+        {
+          "k": 5,
+          "code": "Cs",
+          "combine": "COH_DIRECT",
+          "variant": "zoom",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 3627506.1621621624,
+          "L_s": 3627506.1621621624,
+          "threshold": 90.85792847615612
+        }
+      ],
+      "plan_wall_s": 0.925
+    },
+    {
+      "budget": "10 gpu-min",
+      "device": "gpu",
+      "shape": "fdmt_subcoh_zoom",
+      "depth_cert": 28.17,
+      "false_alarm_bound": 0.00960392075398688,
+      "cost_core_s": 11747.964051666666,
+      "gpu_s_est": 469.91856206666665,
+      "cost_b_incl": 70487784310000.0,
+      "ram_gib": 8.385385861620307,
+      "n_tiles": 740,
+      "n_stages": 6,
+      "ladder_codes": "Is It Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 2048,
+          "T_s": 5667.978378378379,
+          "L_s": 11608019.71891892,
+          "threshold": 8715.739403
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 2144,
+          "T_s": 5667.978378378379,
+          "L_s": 12152145.643243244,
+          "threshold": 9124.5535
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 268,
+          "T_s": 45343.82702702703,
+          "L_s": 12152145.643243244,
+          "threshold": 1264.421781
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 32,
+          "T_s": 379754.5513513514,
+          "L_s": 12152145.643243244,
+          "threshold": 204.54787
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 4,
+          "T_s": 3038036.410810811,
+          "L_s": 12152145.643243244,
+          "threshold": 50.371614
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 12152145.643243244,
+          "L_s": 12152145.643243244,
+          "threshold": 103.36703637239683
+        }
+      ],
+      "plan_wall_s": 0.807
+    },
+    {
+      "budget": "1 gpu-hour",
+      "device": "gpu",
+      "shape": "mtf",
+      "depth_cert": 32.9,
+      "false_alarm_bound": 0.004032154227351,
+      "cost_core_s": 53114.101675,
+      "gpu_s_est": 2124.564067,
+      "cost_b_incl": 318684610050000.0,
+      "ram_gib": 4.778128526173532,
+      "n_tiles": 20720,
+      "n_stages": 8,
+      "ladder_codes": "Is It It Ct Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 17003.935135135136,
+          "L_s": 4353007.394594595,
+          "threshold": 1161.89169
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 372,
+          "T_s": 17003.935135135136,
+          "L_s": 6325463.870270271,
+          "threshold": 1676.295635
+        },
+        {
+          "k": 2,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 398,
+          "T_s": 17003.935135135136,
+          "L_s": 6767566.1837837845,
+          "threshold": 1894.590399
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 110,
+          "T_s": 61639.26486486487,
+          "L_s": 6780319.135135136,
+          "threshold": 693.428853
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 24,
+          "T_s": 308196.3243243243,
+          "L_s": 7396711.783783784,
+          "threshold": 102.75538
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 8,
+          "T_s": 985165.4918918919,
+          "L_s": 7881323.935135135,
+          "threshold": 89.464463
+        },
+        {
+          "k": 6,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 3,
+          "T_s": 1971393.72972973,
+          "L_s": 5914181.18918919,
+          "threshold": 94.43949
+        },
+        {
+          "k": 7,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 7883449.427027027,
+          "L_s": 7883449.427027027,
+          "threshold": 95.355644
+        }
+      ],
+      "plan_wall_s": 0.515
+    },
+    {
+      "budget": "10 gpu-hours",
+      "device": "gpu",
+      "shape": "mtf",
+      "depth_cert": 41.8,
+      "false_alarm_bound": 0.009999033045698,
+      "cost_core_s": 524824.6655833333,
+      "gpu_s_est": 20992.986623333334,
+      "cost_b_incl": 3148947993500000.0,
+      "ram_gib": 7.628007856197655,
+      "n_tiles": 70300,
+      "n_stages": 8,
+      "ladder_codes": "Is It It Ct Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 34007.87027027027,
+          "L_s": 8706014.78918919,
+          "threshold": 1200.554528
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 326,
+          "T_s": 34007.87027027027,
+          "L_s": 11086565.708108108,
+          "threshold": 1616.157943
+        },
+        {
+          "k": 2,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 342,
+          "T_s": 34007.87027027027,
+          "L_s": 11630691.632432433,
+          "threshold": 1496.173076
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 171,
+          "T_s": 68015.74054054054,
+          "L_s": 11630691.632432433,
+          "threshold": 683.333449
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "xfft",
+          "lattice": "fftgrid",
+          "N": 171,
+          "T_s": 68015.74054054054,
+          "L_s": 11630691.632432433,
+          "threshold": 971.196513
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 33,
+          "T_s": 352831.65405405406,
+          "L_s": 11643444.583783783,
+          "threshold": 306.767363
+        },
+        {
+          "k": 6,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 16,
+          "T_s": 809812.4108108109,
+          "L_s": 12956998.572972974,
+          "threshold": 125.25922
+        },
+        {
+          "k": 7,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 12959124.064864866,
+          "L_s": 12959124.064864866,
+          "threshold": 101.38810572528187
+        }
+      ],
+      "plan_wall_s": 0.791
+    },
+    {
+      "budget": "100 gpu-hours",
+      "device": "gpu",
+      "shape": "mtf",
+      "depth_cert": 53.4,
+      "false_alarm_bound": 0.009999024910055,
+      "cost_core_s": 5235977.25,
+      "gpu_s_est": 209439.09,
+      "cost_b_incl": 3.14158635e+16,
+      "ram_gib": 17.918238346464932,
+      "n_tiles": 173160,
+      "n_stages": 6,
+      "ladder_codes": "Is It Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 512,
+          "T_s": 34007.87027027027,
+          "L_s": 17412029.57837838,
+          "threshold": 2301.676326
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 927,
+          "T_s": 34007.87027027027,
+          "L_s": 31525295.74054054,
+          "threshold": 4206.51495
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 139,
+          "T_s": 225302.14054054057,
+          "L_s": 31316997.53513514,
+          "threshold": 807.248269
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 48,
+          "T_s": 654651.5027027028,
+          "L_s": 31423272.129729733,
+          "threshold": 257.307214
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 34,
+          "T_s": 926714.464864865,
+          "L_s": 31508291.80540541,
+          "threshold": 326.484412
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 31533797.70810811,
+          "L_s": 31533797.70810811,
+          "threshold": 112.7479551465373
+        }
+      ],
+      "plan_wall_s": 0.921
+    },
+    {
+      "budget": "1000 gpu-hours",
+      "device": "gpu",
+      "shape": "mtf",
+      "depth_cert": 65.21,
+      "false_alarm_bound": 0.009999036702487,
+      "cost_core_s": 52095871.245,
+      "gpu_s_est": 2083834.8498,
+      "cost_b_incl": 3.1257522747e+17,
+      "ram_gib": 34.16959743667394,
+      "n_tiles": 734080,
+      "n_stages": 7,
+      "ladder_codes": "Is It Ct Ct Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "Is",
+          "combine": "INCOH_TREE",
+          "variant": "cs_fdmt",
+          "lattice": "fftgrid",
+          "N": 256,
+          "T_s": 68015.74054054054,
+          "L_s": 17412029.57837838,
+          "threshold": 1191.403326
+        },
+        {
+          "k": 1,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "child_batch",
+          "lattice": "fftgrid",
+          "N": 463,
+          "T_s": 68015.74054054054,
+          "L_s": 31491287.87027027,
+          "threshold": 2194.469795
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 255,
+          "T_s": 123278.52972972974,
+          "L_s": 31436025.08108108,
+          "threshold": 1336.948086
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 127,
+          "T_s": 246557.05945945947,
+          "L_s": 31312746.551351354,
+          "threshold": 807.230306
+        },
+        {
+          "k": 4,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 47,
+          "T_s": 658902.4864864865,
+          "L_s": 30968416.864864867,
+          "threshold": 232.389968
+        },
+        {
+          "k": 5,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 8,
+          "T_s": 3940661.9675675677,
+          "L_s": 31525295.74054054,
+          "threshold": 110.30715
+        },
+        {
+          "k": 6,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "fftgrid",
+          "N": 1,
+          "T_s": 31533797.70810811,
+          "L_s": 31533797.70810811,
+          "threshold": 109.78116782891814
+        }
+      ],
+      "plan_wall_s": 1.576
+    },
+    {
+      "budget": "1e4 gpu-hours",
+      "device": "gpu",
+      "shape": "sc_bcc",
+      "depth_cert": 80.89,
+      "false_alarm_bound": 0.0099990497184,
+      "cost_core_s": 877546031.3666666,
+      "gpu_s_est": 35101841.25466666,
+      "cost_b_incl": 5.2652761882e+18,
+      "ram_gib": 49.89720182772726,
+      "n_tiles": 133472,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 96,
+          "T_s": 135601.94856017033,
+          "L_s": 13017787.061776351,
+          "threshold": 483.021575
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 32,
+          "T_s": 406805.845680511,
+          "L_s": 13017787.061776351,
+          "threshold": 216.316815
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 8,
+          "T_s": 1627223.382722044,
+          "L_s": 13017787.061776351,
+          "threshold": 108.393755
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 13017787.061776351,
+          "L_s": 13017787.061776351,
+          "threshold": 121.89225244495181
+        }
+      ],
+      "plan_wall_s": 5.064
+    },
+    {
+      "budget": "1e5 gpu-hours",
+      "device": "gpu",
+      "shape": "sc_bcc",
+      "depth_cert": 101.33,
+      "false_alarm_bound": 0.0099990497024,
+      "cost_core_s": 8073682138.333333,
+      "gpu_s_est": 322947285.5333333,
+      "cost_b_incl": 4.844209283e+19,
+      "ram_gib": 42.56909097637981,
+      "n_tiles": 1035200,
+      "n_stages": 4,
+      "ladder_codes": "It Ct Ct Ct",
+      "stages": [
+        {
+          "k": 0,
+          "code": "It",
+          "combine": "INCOH_DIRECT",
+          "variant": "bcc",
+          "lattice": "a3star",
+          "N": 120,
+          "T_s": 185493.85253787495,
+          "L_s": 22259262.304544993,
+          "threshold": 590.532532
+        },
+        {
+          "k": 1,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 40,
+          "T_s": 556481.5576136248,
+          "L_s": 22259262.304544993,
+          "threshold": 260.377193
+        },
+        {
+          "k": 2,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 20,
+          "T_s": 1112963.1152272497,
+          "L_s": 22259262.304544993,
+          "threshold": 190.186735
+        },
+        {
+          "k": 3,
+          "code": "Ct",
+          "combine": "COH_SEGCOMB",
+          "variant": "rec",
+          "lattice": "a3star",
+          "N": 1,
+          "T_s": 22259262.304544993,
+          "L_s": 22259262.304544993,
+          "threshold": 128.43247694290548
+        }
+      ],
+      "plan_wall_s": 5.176
+    }
+  ],
+  "measured_cpu_gpu_ref": [
+    {
+      "label": "D90=17",
+      "depth_meas": 17.0,
+      "cpu_core_s": 43.0,
+      "a100_s": 5.0
+    },
+    {
+      "label": "D90=37.2",
+      "depth_meas": 37.2,
+      "cpu_core_s": 14040.0,
+      "a100_s": 900.0
+    },
+    {
+      "label": "D90=49.1",
+      "depth_meas": 49.1,
+      "cpu_core_s": 331200.0,
+      "a100_s": 10800.0
+    },
+    {
+      "label": "D90=81.2",
+      "depth_meas": 81.2,
+      "cpu_core_s": 27720000.0,
+      "a100_s": 468000.0
+    },
+    {
+      "label": "D90=135.5",
+      "depth_meas": 135.5,
+      "cpu_core_s": 29880000000.0,
+      "a100_s": 720000000.0
+    }
+  ]
+}

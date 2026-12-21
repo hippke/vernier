@@ -14,6 +14,7 @@ dependencies = ["numpy", "scipy", "jsonschema>=4.18", "cffi", "python-flint>=0.9
 dev = ["pytest>=8.0", "pytest-xdist>=3.5", "pytest-timeout>=2.3", "coverage>=7.0"]
 pandas = ["pandas>=1.5"]
 lal = ["lalsuite>=7.0"]
+gwosc = ["requests>=2.28", "h5py>=3.8"]
 
 [project.scripts]
 vernier = "vernier.cli:main"

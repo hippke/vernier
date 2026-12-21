@@ -3,7 +3,7 @@
 
 High-level Python interface
 ---------------------------
-- Data loading: :func:`load_sfts`, :class:`Data`, :class:`LineMask`
+- Data loading: :func:`load_sfts`, :class:`Data`, :class:`LineMask`, :mod:`gwosc`
 - Target specification: :class:`Target`
 - Planning & certification: :func:`plan_search`, :class:`Design`, :class:`Certificate`
 - Results & I/O: :class:`SearchResult`, :class:`Candidates`
@@ -28,6 +28,7 @@ _LAZY_EXPORTS = {
     "atlas": ("._atlas", "atlas"),
     "Data": ("._data", "Data"),
     "LineMask": ("._data", "LineMask"),
+    "gwosc": (".gwosc", None),
     "load_sfts": ("._data", "load_sfts"),
     "Certificate": ("._design", "Certificate"),
     "Design": ("._design", "Design"),
@@ -50,7 +51,7 @@ def __getattr__(name):
     if target is not None:
         mod_name, attr = target
         mod = _importlib.import_module(mod_name, __name__)
-        val = getattr(mod, attr)
+        val = mod if attr is None else getattr(mod, attr)
         globals()[name] = val
         return val
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -77,6 +78,7 @@ __all__ = [
     "Target",
     "UpperLimit",
     "atlas",
+    "gwosc",
     "inject",
     "load_sfts",
     "plan_search",

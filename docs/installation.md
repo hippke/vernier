@@ -37,6 +37,7 @@ sudo apt-get install build-essential libfftw3-dev pkg-config
 | CUDA GPU execution | NVIDIA CUDA Toolkit (`nvcc`, `libcudart`, `libcufft`) + CUDA-capable GPU | build with `make GPU=1` |
 | DataFrame export (`to_dataframe()`) | `pandas >= 1.5` | `pip install -e ".[pandas]"` |
 | Real-data LAL ephemeris timing (`timing="lal"`) | `lalsuite >= 7.0` (`lalpulsar`) | `pip install -e ".[lal]"` |
+| Public GWOSC strain download & SFT building (`vernier.gwosc`) | `requests >= 2.28`, `h5py >= 3.8` | `pip install -e ".[gwosc]"` |
 | Running the full test suite | `pytest >= 8.0`, `pytest-xdist >= 3.5`, `pytest-timeout >= 2.3`, `coverage >= 7.0` | `pip install -e ".[dev]"` |
 | Machine-checked Lean 4 proofs & certificate checking | `elan` (Lean 4 `v4.37.0-rc1` + Mathlib + Tau Ceti) | `make lean-build` (first full build compiles imported Tau Ceti modules unless cached: ~2–4 min on 15 cores, up to ~55 min on fewer cores; `lake build GwReach` takes ~15 s; see [Lean proofs](lean.md)) |
 

@@ -157,6 +157,25 @@ and line masks.
 
 ## Real-data GWOSC / O4a workflow
 
+To download public GWOSC strain data directly and build narrow-band 1800-s SFTs with science-segment selection
+(`CW_CAT1`), glitch self-gating, and public instrumental line masks, install the optional `[gwosc]` extra
+(`pip install -e ".[gwosc]"`) and call `vernier.gwosc.fetch(...)`:
+
+```python
+import vernier
+
+data = vernier.gwosc.fetch(
+    ("H1", "L1"),
+    gps_start=1368979913,
+    gps_end=1369000000,
+    band=(108.0, 110.0),
+    run="O4a",
+)
+print(data.summary())
+```
+
+Downloads are streamed, resumable, and cached under `~/.cache/vernier/gwosc` (or `$VERNIER_CACHE/gwosc`).
+
 [`examples/real_data.py`](../examples/real_data.py) provides a complete template for a directed search on public LIGO
 O4a SFTs (targeting the supernova remnant Vela Jr. / G266.2–1.2 with line masks, per-band checkpointing, and optional
 empirical 95 % upper limits):

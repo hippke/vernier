@@ -42,7 +42,7 @@ print(sens.at(200.0))
 
 | Category | Functions | Classes |
 |---|---|---|
-| Data loading | [`load_sfts`](#load_sfts) | [`Data`](#data), [`LineMask`](#linemask) |
+| Data loading | [`load_sfts`](#load_sfts), [`gwosc.fetch`](#gwoscfetch) | [`Data`](#data), [`LineMask`](#linemask) |
 | Target description | — | [`Target`](#target) |
 | Planning & certification | [`plan_search`](#plan_search) | [`Design`](#design), [`Certificate`](#certificate) |
 | Execution & results I/O | — | [`SearchResult`](#searchresult), [`Candidates`](#candidates) |
@@ -128,6 +128,46 @@ vernier.LineMask(detector, f_lo, f_hi, t_lo=0.0, t_hi=0.0)
 
 Frozen dataclass representing a detector-frame frequency line veto. Setting `t_lo = t_hi = 0.0` masks `[f_lo, f_hi]` Hz
 across the full observation span; passing positive GPS times masks only SFTs overlapping `[t_lo, t_hi]`.
+
+### `gwosc.fetch`
+
+```python
+vernier.gwosc.fetch(
+    detectors,
+    gps_start,
+    gps_end,
+    band,
+    *,
+    run="O4a",
+    sample_rate=4096,
+    dq_flag=None,
+    T_sft=1800.0,
+    pad_hz=None,
+    tukey_alpha=0.001,
+    gate=True,
+    gate_sigma=10.0,
+    max_gated_frac=0.10,
+    line_masks=True,
+    timing=None,
+    cache=None,
+    out_sfts=None,
+    timeout=120.0,
+) -> Data
+```
+
+Fetch public gravitational-wave strain data from [GWOSC](https://gwosc.org), select science segments (`CW_CAT1` with
+automatic fallback to `DATA`), download only the needed HDF5 files (streaming, resumable via HTTP `Range`, and cached
+outside the repository under `~/.cache/vernier/gwosc` or `$VERNIER_CACHE/gwosc`), apply Tukey windowing and optional
+glitch self-gating, build narrow-band LAL-normalised SFTs, and attach public instrumental line masks.
+
+Requires the optional `[gwosc]` extra (`pip install -e ".[gwosc]"`). Pass `out_sfts="path/to/dir"` to persist merged
+LAL SFT v3 files and return `Data.from_sfts(...)`. Helper functions in `vernier.gwosc`:
+
+- `fetch_segments(detector, gps_start, gps_end, *, run="O4a", sample_rate=4096, flag=None, cache=None)`
+- `find_strain_files(detector, gps_start, gps_end, *, run="O4a", sample_rate=4096, cache=None)`
+- `fetch_line_masks(detectors, *, run="O4a", band=None, gps_range=None, cache=None)`
+- `fetch_hardware_injections(run="O4a", *, cache=None)`
+- `make_sft_from_strain(strain, fs, k0, n_bins, *, tukey_alpha=0.001, gate=True, gate_sigma=10.0)`
 
 ---
 

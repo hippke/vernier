@@ -29,6 +29,12 @@ or CUDA.
 - [`examples/quickstart.py`](../examples/quickstart.py): self-contained synthetic search, checkpoint/resume, injection
   recovery, and atlas browsing (runs in seconds with no external data or LAL ephemerides).
 - [`examples/quickstart.ipynb`](../examples/quickstart.ipynb): the same quickstart as a Jupyter notebook with output.
+- [`examples/budget_tradeoff.ipynb`](../examples/budget_tradeoff.ipynb): certified sensitivity depth vs. CPU/GPU compute
+  budget, stage-structure evolution (`Is`/`It`/`Ct`/`Cs`), and when a GPU pays off.
+- [`examples/atlas.ipynb`](../examples/atlas.ipynb): browsing the 733 certified designs, plotting the Pareto frontier,
+  filtering by family/memory/span, and converting atlas rows into runnable designs.
+- [`examples/certificate_lean.ipynb`](../examples/certificate_lean.ipynb): reading a `vernier-cert/1` certificate,
+  machine-checking it with Lean 4 (`vernier lean-emit --check`), and testing fail-closed rejection on a tampered `alpha`.
 - [`examples/sun2019_dual_harmonic.ipynb`](../examples/sun2019_dual_harmonic.ipynb): Jupyter notebook reproducing Figs. 3–4
   of Sun, Melatos & Lasky (2019) (dual-harmonic spin-wandering tracking with `MAXPLUS_TRACK`; loads saved Monte Carlo
   results from `examples/sun2019/data/` by default).
