@@ -106,7 +106,7 @@ $D_{90} \approx 16\,\mathrm{Hz}^{-1/2}$ upward (e.g., $D_{90} = 17$ in 5 s, $37.
 | [Documentation index](docs/index.md) | full map of user and reference guides |
 | [Installation](docs/installation.md) | compilers, FFTW3f, CUDA, Python extras, environment variables |
 | [Quickstart](docs/quickstart.md) | step-by-step walkthrough of `examples/quickstart.py` with output |
-| [Tutorial notebooks](examples/) | Jupyter notebooks, starting with the [quickstart](examples/quickstart.ipynb): synthetic data, plan, run, injection, atlas |
+| [Tutorial notebooks](examples/) | Jupyter notebooks: [quickstart](examples/quickstart.ipynb) (synthetic data, plan, run, injection, atlas) and [dual-harmonic spin-wandering tracking](examples/sun2019_dual_harmonic.ipynb) (Sun, Melatos & Lasky 2019 Fig. 4 reproduction) |
 | [Python API reference](docs/api.md) | `load_sfts`, `Target`, `plan_search`, `Design`, `Certificate`, `inject`, `upper_limit`, `atlas` |
 | [Method & certificates](docs/method.md) | stage ladder, budget regimes, planner, interval-arithmetic certificates |
 | [Data & SFTs](docs/data.md) | SFT v2/v3 input, line masks, timing tables, real-data O4a workflow |

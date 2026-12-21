@@ -28,7 +28,10 @@ or CUDA.
 
 - [`examples/quickstart.py`](../examples/quickstart.py): self-contained synthetic search, checkpoint/resume, injection
   recovery, and atlas browsing (runs in seconds with no external data or LAL ephemerides).
-- [`examples/quickstart.ipynb`](../examples/quickstart.ipynb): the same quickstart as a Jupyter notebook with output
+- [`examples/quickstart.ipynb`](../examples/quickstart.ipynb): the same quickstart as a Jupyter notebook with output.
+- [`examples/sun2019_dual_harmonic.ipynb`](../examples/sun2019_dual_harmonic.ipynb): Jupyter notebook reproducing Figs. 3–4
+  of Sun, Melatos & Lasky (2019) (dual-harmonic spin-wandering tracking with `MAXPLUS_TRACK`; loads saved Monte Carlo
+  results from `examples/sun2019/data/` by default).
 - [`examples/real_data.py`](../examples/real_data.py): directed search template for public LIGO O4a SFTs (Vela Jr.)
   with line masks, per-band checkpointing, and optional injection upper limits.
 - [`examples/plans/i100_s24a.plan.json`](../examples/plans/i100_s24a.plan.json): example `vernier-plan/1` JSON plan.
