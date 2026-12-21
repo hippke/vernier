@@ -35,6 +35,13 @@ or CUDA.
   filtering by family/memory/span, and converting atlas rows into runnable designs.
 - [`examples/certificate_lean.ipynb`](../examples/certificate_lean.ipynb): reading a `vernier-cert/1` certificate,
   machine-checking it with Lean 4 (`vernier lean-emit --check`), and testing fail-closed rejection on a tampered `alpha`.
+- [`examples/upper_limits.ipynb`](../examples/upper_limits.ipynb): per-sub-band `upper_limit()` injection studies,
+  measured vs. certified $D_{90}$, strain $h_0^{90\%}$, ellipticity $\varepsilon$, $r$-mode amplitude $\alpha$, and
+  age-based spin-down limits.
+- [`examples/gwosc_data.ipynb`](../examples/gwosc_data.ipynb): fetching public LIGO O4a strain with `vernier.gwosc.fetch`,
+  running-median ASD, LVK line masks, and `vernier-timing/1` barycentring tables.
+- [`examples/hardware_injection.ipynb`](../examples/hardware_injection.ipynb): recovering LIGO O4a CW hardware
+  injections (Pulsar 3 and Pulsar 5) in public data and comparing recovered vs. catalog parameters.
 - [`examples/sun2019_dual_harmonic.ipynb`](../examples/sun2019_dual_harmonic.ipynb): Jupyter notebook reproducing Figs. 3–4
   of Sun, Melatos & Lasky (2019) (dual-harmonic spin-wandering tracking with `MAXPLUS_TRACK`; loads saved Monte Carlo
   results from `examples/sun2019/data/` by default).
