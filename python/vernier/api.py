@@ -3,11 +3,9 @@
 
 The low-level layer is vernier.lowlevel (cffi, API mode with an ABI-mode fallback; one function per entry point of
 include/vernier.h). load_library() keeps a ctypes handle for callers that need direct ABI access.
-The library is found via $VERNIER_LIB, then build/libvernier.so next to the source tree.
+The library is found via $VERNIER_LIB, build/libvernier.so next to the source tree, then the copy bundled in a wheel.
 """
 import ctypes
-import os
-from pathlib import Path
 
 _LIB = None
 
@@ -19,10 +17,8 @@ class _BuildInfo(ctypes.Structure):
 
 
 def library_path():
-    p = os.environ.get("VERNIER_LIB")
-    if p:
-        return Path(p)
-    return Path(__file__).resolve().parents[2] / "build" / "libvernier.so"
+    from .lowlevel import library_path as _library_path
+    return _library_path()
 
 
 def load_library(path=None):

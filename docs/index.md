@@ -11,7 +11,7 @@ or CUDA.
 
 | Page | Contents |
 |---|---|
-| [Installation](installation.md) | System dependencies, building `libvernier.so` (CPU and optional CUDA), Python installation and extras, environment variables, and troubleshooting |
+| [Installation](installation.md) | `pip install vernier-gw`, system dependencies, building `libvernier.so` (CPU and optional CUDA), Python installation and extras, environment variables, and troubleshooting |
 | [Quickstart](quickstart.md) | End-to-end walkthrough of `examples/quickstart.py` with real output: synthetic SFTs, planning, certification, checkpointed execution, sensitivity, injection recovery, and the atlas |
 | [Python API reference](api.md) | Complete reference for top-level functions and classes (`load_sfts`, `Data`, `Target`, `plan_search`, `Design`, `Certificate`, `SearchResult`, `Candidates`, `sensitivity`, `inject`, `upper_limit`, `atlas`), CLI commands, and lower-level modules |
 | [Method and certificates](method.md) | Stage ladder (`Is`/`It`/`Cs`/`Ct` and max-plus tracking), the four budget regimes, planner optimisation, interval-arithmetic certificates, run conformance, and assumptions |

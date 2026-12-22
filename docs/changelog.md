@@ -6,6 +6,8 @@ First public release of Vernier at [github.com/hippke/vernier](https://github.co
 
 ### Highlights
 
+- **Binary wheel on PyPI**: `pip install vernier-gw` (Linux x86-64, AVX2/FMA; bundles `libvernier.so`, FFTW3f and
+  OpenMP; the package is imported as `vernier`).
 - **Unified C17 search engine (`libvernier.so`)**:
   - Native LAL SFT v2/v3 reader with fp64 ingress rescaling, running-median or known PSD normalisation, detector-frame
     line masks, and deterministic barycentring/de-chirping pass.

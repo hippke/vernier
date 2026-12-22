@@ -24,22 +24,31 @@ distributed searches.
 Known searches such as StackSlide, Weave and Viterbi tracking are members of the same family; a step tolerance
 $\delta$ per stage admits frequency wandering.
 
+[![Sensitivity depth versus computing cost](https://raw.githubusercontent.com/hippke/vernier/main/docs/vernier_sensitivity_speed.png)](https://github.com/hippke/vernier/blob/main/docs/vernier_sensitivity_speed.pdf)
+
+*Sensitivity depth $D_{90}$ versus computing cost and wall-clock time: Vernier on one CPU core and on three GPUs
+(solid curves) compared with published searches. [PDF](https://github.com/hippke/vernier/blob/main/docs/vernier_sensitivity_speed.pdf)*
+
 ## Install
 
-Build the C shared library (requires a C17 compiler with OpenMP, FFTW3f, and Python $\ge 3.10$) and install the Python
-package from source:
+```bash
+pip install vernier-gw
+```
+
+This installs the Python package `vernier` (`import vernier`) and the `vernier` command. The binary wheel (Linux x86_64,
+Python $\ge 3.10$) bundles the compiled C library with FFTW3f and OpenMP and needs a CPU with AVX2 and FMA. Optional
+extras (`pandas` for DataFrame export, `lal` for LAL ephemerides, `gwosc` for public GWOSC data):
+
+```bash
+pip install "vernier-gw[pandas,lal,gwosc]"
+```
+
+For the CUDA GPU backend, other platforms, or development, build from source (a C17 compiler with OpenMP and FFTW3f):
 
 ```bash
 git clone https://github.com/hippke/vernier
 cd vernier
-make && pip install -e .
-```
-
-Optional CUDA GPU support and optional Python extras (`pandas` for DataFrame export, `lalsuite` for LAL ephemerides):
-
-```bash
-make GPU=1 && pip install -e .        # CUDA GPU backend (auto-detects local GPU arch)
-pip install -e ".[pandas,lal]"        # optional DataFrame and LAL ephemeris extras
+make GPU=1 && pip install -e .        # drop GPU=1 for a CPU-only build
 ```
 
 See [Installation](docs/installation.md) for system packages, `FFTW_PREFIX`, `CUDA_ARCH`, `VERNIER_LIB`,

@@ -1,7 +1,18 @@
 # Installation
 
 Vernier consists of a compiled C17 shared library (`libvernier.so`, with optional CUDA support) and a Python control
-plane (`vernier`). It is currently installed from source.
+plane (`vernier`). The quickest way to install it is the binary wheel from PyPI:
+
+```bash
+pip install vernier-gw                        # import vernier; command-line tool `vernier`
+pip install "vernier-gw[pandas,lal,gwosc]"    # with optional extras
+```
+
+The PyPI distribution is named `vernier-gw` (the name `vernier` belongs to an unrelated project); the package is
+imported as `vernier`. The wheel (Linux x86-64, Python $\ge 3.10$, CPU with AVX2 and FMA) bundles `libvernier.so`
+together with FFTW3f and the OpenMP runtime, so no compiler or system libraries are needed. It is a CPU build; for the
+CUDA GPU backend, other platforms, or development, build from source as described below. Check the installation with
+`vernier info` or `python -c "import vernier; print(vernier.build_info())"`.
 
 ## Requirements
 
@@ -35,14 +46,15 @@ sudo apt-get install build-essential libfftw3-dev pkg-config
 | Feature | Requirement | Install extra / setup |
 |---|---|---|
 | CUDA GPU execution | NVIDIA CUDA Toolkit (`nvcc`, `libcudart`, `libcufft`) + CUDA-capable GPU | build with `make GPU=1` |
-| DataFrame export (`to_dataframe()`) | `pandas >= 1.5` | `pip install -e ".[pandas]"` |
-| Real-data LAL ephemeris timing (`timing="lal"`) | `lalsuite >= 7.0` (`lalpulsar`) | `pip install -e ".[lal]"` |
-| Public GWOSC strain download & SFT building (`vernier.gwosc`) | `requests >= 2.28`, `h5py >= 3.8` | `pip install -e ".[gwosc]"` |
+| DataFrame export (`to_dataframe()`) | `pandas >= 1.5` | `pip install "vernier-gw[pandas]"` |
+| Real-data LAL ephemeris timing (`timing="lal"`) | `lalsuite >= 7.0` (`lalpulsar`) | `pip install "vernier-gw[lal]"` |
+| Public GWOSC strain download & SFT building (`vernier.gwosc`) | `requests >= 2.28`, `h5py >= 3.8` | `pip install "vernier-gw[gwosc]"` |
 | Running the full test suite | `pytest >= 8.0`, `pytest-xdist >= 3.5`, `pytest-timeout >= 2.3`, `coverage >= 7.0` | `pip install -e ".[dev]"` |
 | Machine-checked Lean 4 proofs & certificate checking | `elan` (Lean 4 `v4.37.0-rc1` + Mathlib + Tau Ceti) | `make lean-build` (first full build compiles imported Tau Ceti modules unless cached: ~2–4 min on 15 cores, up to ~55 min on fewer cores; `lake build GwReach` takes ~15 s; see [Lean proofs](lean.md)) |
 
 ## Build and install from source
 
+The requirements below apply to source builds only; `pip install vernier-gw` needs none of them.
 ```bash
 git clone https://github.com/hippke/vernier
 cd vernier
@@ -60,11 +72,12 @@ To install optional Python extras at the same time:
 pip install -e ".[pandas,lal,dev]"
 ```
 
-A standard non-editable install (`pip install .`) also works: the certified design atlas
+A standard non-editable install (`pip install .`) also works: it runs `make build/libvernier.so` and bundles the
+library in the installed package (make variables such as `FFTW_PREFIX`, `GPU=1` or `CUDA_ARCH` are read from the
+environment or `local.mk`; `VERNIER_MAKE_ARGS` passes further arguments). The certified design atlas
 (`python/vernier/data/frontier.jsonl`), JSON schemas, and built-in price tables are bundled as package data
 (`VERNIER_ATLAS` overrides the bundled atlas). Top-level exports in `vernier` are loaded lazily, so `import vernier`
-completes in under 1 ms without eagerly importing NumPy or SciPy. When running outside the source tree, set
-`VERNIER_LIB` to the path of `libvernier.so` (see below).
+completes in under 1 ms without eagerly importing NumPy or SciPy. `VERNIER_LIB` overrides the library path (see below).
 
 ### Machine-local build settings (`local.mk`) and FFTW3f
 
@@ -96,6 +109,19 @@ make GPU=1 CUDA_ARCH="sm_80 sm_89"     # multiple architectures
 ```
 
 See [GPU execution](gpu.md) for runtime options and VRAM configuration.
+
+### Building the PyPI wheel (maintainers)
+
+The `manylinux2014` wheel is built from the sdist with a glibc 2.17 toolchain (e.g. conda-forge `gcc_linux-64` with
+`sysroot_linux-64=2.17`, or a manylinux container) against an FFTW 3.3.10 built by the same compiler with
+`scripts/vendor_fftw.sh` options, then repaired with `auditwheel`, which bundles FFTW3f and `libgomp`:
+
+```bash
+python -m build --sdist
+FFTW_PREFIX=/path/to/fftw CC=x86_64-conda-linux-gnu-gcc pip wheel --no-deps dist/vernier_gw-*.tar.gz -w raw/
+auditwheel repair raw/*.whl -w dist/
+twine upload dist/*
+```
 
 ## Makefile targets
 
@@ -155,7 +181,7 @@ python examples/quickstart.py
 | `FFTW_PREFIX` | Build-time override for the FFTW3f installation prefix (if not found via `pkg-config`, `/usr`, `third_party/fftw/install`, or active `CONDA_PREFIX`) |
 | `CUDA_ARCH` | Build-time CUDA architecture(s) for `make GPU=1` (e.g. `sm_80`, `sm_120`, or `native`) |
 | `CUDA_HOME` | Build-time CUDA toolkit prefix if `nvcc` is not on `PATH` |
-| `VERNIER_LIB` | Runtime path to `libvernier.so` (defaults to `<source-tree>/build/libvernier.so`) |
+| `VERNIER_LIB` | Runtime path to `libvernier.so` (defaults to `<source-tree>/build/libvernier.so` if built, else the copy bundled in the wheel) |
 | `VERNIER_ATLAS` | Runtime path to an alternative `frontier.jsonl` atlas (defaults to the bundled package data) |
 | `VERNIER_CFFI` | CFFI binding mode: `auto` (default: compiled API mode if available, else ABI), `api`, or `abi` |
 | `VERNIER_FFTW_MODE` | FFTW planning mode: `adaptive` (default), `estimate`, `eager`, or `wisdom` (strict deterministic mode with a wisdom file) |

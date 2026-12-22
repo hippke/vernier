@@ -50,7 +50,7 @@ Data(sft_files): detectors=['H1', 'L1'], SFTs=(H1:242, L1:242), T_sft=1800 s, sp
 ```
 
 For real LIGO/Virgo/KAGRA data, omit `sqrt_sn` to use running-median PSD estimation and set `timing="lal"` (requires
-`pip install -e ".[lal]"`) or point `timing` at a precomputed `vernier-timing/1` `.npz` file; see [Data & SFTs](data.md).
+`pip install "vernier-gw[lal]"`) or point `timing` at a precomputed `vernier-timing/1` `.npz` file; see [Data & SFTs](data.md).
 
 ## 2. Specify the target
 

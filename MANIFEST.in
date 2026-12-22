@@ -1,0 +1,7 @@
+include README.md LICENSE Makefile setup.py pyproject.toml
+include scripts/vendor_fftw.sh
+graft include
+graft src
+graft python/vernier/schemas
+graft python/vernier/data
+global-exclude __pycache__ *.py[co] *.o *.so

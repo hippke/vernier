@@ -8,7 +8,8 @@ Modes (env VERNIER_CFFI = auto | api | abi):
        against the library; the C compiler checks every struct layout of the cdef against the real header;
   abi  cffi ABI mode (ffi.dlopen): no compiler needed, layouts computed by cffi from the cdef;
   auto api if a compiled module exists or can be built, else abi.
-The library is found via the argument, $VERNIER_LIB, then build/libvernier.so next to the source tree.
+The library is found via the argument, $VERNIER_LIB, build/libvernier.so next to the source tree, then the copy bundled
+in a binary wheel (vernier/_lib/libvernier.so, loaded in ABI mode under auto).
 Internal test hooks of the executor (vn_x_*; not in the frozen ABI) are declared as well.
 """
 import ast
@@ -126,9 +127,18 @@ class VernierError(RuntimeError):
         super().__init__(message)
 
 
+PKG = Path(__file__).resolve().parent
+BUNDLED_LIB = PKG / "_lib" / "libvernier.so"      # shipped in binary wheels (pip install vernier-gw)
+BUNDLED_INCLUDE = PKG / "_include"
+
+
 def include_dir():
     p = os.environ.get("VERNIER_INCLUDE")
-    return Path(p) if p else ROOT / "include"
+    if p:
+        return Path(p)
+    if (ROOT / "include" / "vernier.h").is_file() or not (BUNDLED_INCLUDE / "vernier.h").is_file():
+        return ROOT / "include"
+    return BUNDLED_INCLUDE
 
 
 def library_path(path=None):
@@ -137,7 +147,10 @@ def library_path(path=None):
     p = os.environ.get("VERNIER_LIB")
     if p:
         return Path(p)
-    return ROOT / "build" / "libvernier.so"
+    src = ROOT / "build" / "libvernier.so"
+    if src.is_file() or not BUNDLED_LIB.is_file():
+        return src
+    return BUNDLED_LIB
 
 
 # ---- cdef generation -------------------------------------------------------------------------------------------
@@ -399,6 +412,8 @@ def load(path=None, mode=None):
         return _CACHE[key]
     cdef, consts = make_cdef()
     ll = None
+    if mode == "auto" and path.resolve() == BUNDLED_LIB.resolve():
+        mode = "abi"   # wheel install: no compiler or source headers needed, site-packages may be read-only
     if mode in ("auto", "api"):
         try:
             ll = _load_api(cdef, consts, path)
