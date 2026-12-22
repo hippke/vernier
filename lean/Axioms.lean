@@ -165,3 +165,12 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms GwExponent.exponent_twelve_seeded
 #print axioms GwExponent.exponent_twelve_gw_footprint
 #print axioms GwExponent.exponent_twelve_robust
+
+-- GwExponent.Streaming: streaming lower bound for the Boolean chirp problem (Appendix C)
+#print axioms GwExponent.Streaming.pinsker_fin
+#print axioms GwExponent.Streaming.weak_block
+#print axioms GwExponent.Streaming.stream_transcript
+#print axioms GwExponent.Streaming.large_sieve
+#print axioms GwExponent.Streaming.chirp_lambda
+#print axioms GwExponent.Streaming.streaming_bound
+#print axioms GwExponent.Streaming.streaming_bound_seeded
