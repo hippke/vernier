@@ -4,7 +4,7 @@ Vernier ships a pre-computed **certified design atlas** bundled as package data 
 contains **733 certified designs** (out of 1364 total rows) spanning the one-year directed search cost–sensitivity
 frontier:
 
-- **Certified sensitivity depth**: $D_{90} \in [0.30, 138.07]\,\mathrm{Hz}^{-1/2}$ ($\alpha = 0.01$, $p_{\mathrm{det}} = 0.90$,
+- **Certified sensitivity depth**: $D_{90} \in [0.30, 138.05]\,\mathrm{Hz}^{-1/2}$ ($\alpha = 0.01$, $p_{\mathrm{det}} = 0.90$,
   reference one-year directed box $f \in [20, 1500]\,\mathrm{Hz}$, $\tau = 330\,\mathrm{yr}$).
 - **Inclusive operation count**: $C_{\mathrm{incl}} \in [8.57 \times 10^7, 1.79 \times 10^{26}]$ elementary
   operations (`b`, including the 202 ops/sample barycentring pass).

@@ -83,13 +83,13 @@ For a guided tour with output, open the [quickstart notebook](examples/quickstar
   bounds on the box false-alarm probability ($\le \alpha$), detection probability ($\ge p_{\mathrm{det}}$ at depth
   $D_P$), and per-stage survivor counts under stationary Gaussian noise; the executor enforces plan/data hashes and
   declared survivor caps at run time.
-- **Machine-checked proofs**: `lean/` ships 12 Lean 4 libraries (118 axiom-checked results in `lean/Axioms.lean`,
+- **Machine-checked proofs**: `lean/` ships 12 Lean 4 libraries (121 axiom-checked results in `lean/Axioms.lean`,
   standard axioms only, no `sorry` or `native_decide`) covering the paper's theoretical bounds and
   `GwReach.design_guarantee`, which proves that the size, power, and cost bounds follow from the certificate's
   hypotheses; `vernier lean-emit --check` checks the size and cost arithmetic of each certificate (`vernier certify`,
   `vernier plan`, and every certified atlas row, `--row ID`) against the proof (see [Lean proofs](docs/lean.md) for what
   is proved, what is checked, and what is assumed).
-- **Shipped certified design atlas**: 733 certified frontier designs spanning $D_{90} \in [0.30, 138.07]\,\mathrm{Hz}^{-1/2}$
+- **Shipped certified design atlas**: 733 certified frontier designs spanning $D_{90} \in [0.30, 138.05]\,\mathrm{Hz}^{-1/2}$
   and $8.6 \times 10^7$ to $1.8 \times 10^{26}$ operations are bundled as package data and accessible via
   `vernier.atlas()`.
 
@@ -122,7 +122,7 @@ $D_{90} \approx 16\,\mathrm{Hz}^{-1/2}$ upward (e.g., $D_{90} = 17$ in 5 s, $37.
 | [GPU execution](docs/gpu.md) | `make GPU=1`, VRAM budgets, device-resident executor, CPU/GPU parity |
 | [Certified design atlas](docs/atlas.md) | browsing the 733 certified designs and turning rows into runnable plans |
 | [Performance](docs/performance.md) | measured CPU (EPYC 4565P) and GPU (RTX 5060, A100) benchmarks and host calibration |
-| [Lean 4 proofs](docs/lean.md) | 12 Lean 4 libraries (118 axiom-checked results), `GwReach.design_guarantee`, setup, and licences |
+| [Lean 4 proofs](docs/lean.md) | 12 Lean 4 libraries (121 axiom-checked results), `GwReach.design_guarantee`, setup, and licences |
 | [Testing](docs/testing.md) | `make test`, `make test-full`, GPU/Lean/sanitizer suites |
 | [Citing](docs/citing.md) | paper citation and foundational references |
 | [Changelog](docs/changelog.md) | release history |

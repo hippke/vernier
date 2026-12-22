@@ -37,7 +37,8 @@ def _retained(stage, t, rng, cls=0):
     if desc.startswith("lattice a3star"):
         parts = dict(p.split("=") for p in desc.split()[2:])
         mu, sig = float(parts["mu"]), float(parts["sigma"])
-        return np.clip(1.0 - (np.sqrt(mu * t) + sig) ** 2, 0.0, None)
+        from . import retained as _ret
+        return _ret.retained(mu, t, sig, amp=float(parts.get("gap_amp", 1.0)), law=parts.get("law", _ret.LINEAR))
     if lw.mode == "tail_bound":
         r, p, cw = lw.tail_classes()
         ci = cls if r.shape[0] > 1 else 0

@@ -374,10 +374,38 @@ def stale_certified_rows(rows=None):
     return [r for r in rows if r.get("certified") and r.get("cert_rule") != CERT_RULE]
 
 
+def _row_for_law(row, law):
+    """COS2: a row certified under cos2/1 read under linear/1 falls back to its linear/1 depth and certificate
+    (recert.D_main_linear / recert_linear), so linear/1 certificates reproduce exactly. A linear/1 row stays valid
+    under cos2/1 (1 - m <= cos^2(sqrt m)); it is used as stored. Rows lowered to their own re-derivation keep the
+    0.1.0 values (recert.D_v010, cert_v010) for the linear/1 legacy reproduction mode only."""
+    from . import retained as _ret
+    rl = (row.get("recert") or {}).get("law", _ret.LINEAR)
+    if law == _ret.LINEAR and "D_v010" in (row.get("recert") or {}):
+        # legacy 0.1.0 reproduction (not a certified mode): the depth / certificate stored by 0.1.0, which lay above
+        # the row's own re-derivation (recert.D_main) and were lowered to it on 2026-12-22
+        out = dict(row, D=float(row["recert"]["D_v010"]))
+        if "cert_v010" in row:
+            out["cert"] = row["cert_v010"]
+        out.pop("cert_v010", None)
+        return out
+    if law != _ret.LINEAR or rl == _ret.LINEAR:
+        return row
+    rec = row["recert"]
+    out = dict(row, D=float(rec["D_before"]), recert=row.get("recert_linear"))
+    out.pop("recert_linear", None)
+    if "cert_linear" in row:
+        out["cert"] = row["cert_linear"]
+    out.pop("cert_linear", None)
+    return out
+
+
 def load_atlas(path=None):
-    """Load frontier.jsonl into memory (cached by resolved path; honours $VERNIER_ATLAS)."""
+    """Load frontier.jsonl into memory (cached by resolved path and retained-power law; honours $VERNIER_ATLAS)."""
+    from . import retained as _ret
     p = Path(path) if path else default_atlas_path()
-    key = str(p.resolve())
+    law = _ret.current()
+    key = (str(p.resolve()), law)
     if key in _ATLAS_CACHE:
         return _ATLAS_CACHE[key]
     if not p.is_file():
@@ -386,7 +414,7 @@ def load_atlas(path=None):
     with open(p) as f:
         for line in f:
             if line.strip():
-                rows.append(json.loads(line))
+                rows.append(_row_for_law(json.loads(line), law))
     _ATLAS_CACHE[key] = rows
     return rows
 

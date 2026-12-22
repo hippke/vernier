@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
+import PruneTree
 import GwReach
 import GwQ1
 import GwQ2
@@ -19,6 +20,9 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms PruneTree.r_detection
 #print axioms PruneTree.r_chain_survives
 #print axioms PruneTree.markov_cost
+#print axioms PruneTree.phase_loss_cos
+#print axioms PruneTree.phase_loss_cos_groups
+#print axioms PruneTree.phase_loss_cos_sqrt
 
 -- GwReach: search, size, detection, random shifts, cost, guarantee, planner & concrete two-stage instance
 #print axioms GwReach.rsurv_iff

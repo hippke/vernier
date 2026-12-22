@@ -202,7 +202,7 @@ print("Best at <= 1e15 ops:", a.best(max_cost=1e15).summary())
 Output:
 
 ```text
-Atlas(733 entries, 733 certified): shapes=['azf_zoom', 'coherent_prefix', 'fdmt_subcoh_zoom', 'h', 'mtf', 'sc_bcc', 'ss_chain'], D90=[0.30, 138.07], C_incl=[8.57e+07, 1.79e+26]
+Atlas(733 entries, 733 certified): shapes=['azf_zoom', 'coherent_prefix', 'fdmt_subcoh_zoom', 'h', 'mtf', 'sc_bcc', 'ss_chain'], D90=[0.30, 138.05], C_incl=[8.57e+07, 1.79e+26]
 Best at <= 1e15 ops: sj-n3-e1500-r0-n3_k6_fex1_st4 [mtf, certified]: D90=37.08, C_incl=9.944e+14, 6 stages, T_read=136.5 d, RAM=12.77 GiB
 ```
 

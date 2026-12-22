@@ -13,8 +13,17 @@ $$\phi_\lambda(t) = 2\pi \left( f t + \frac{1}{2}\dot{f} t^2 + \frac{1}{6}\ddot{
 
 relative to a reference epoch $t_{\mathrm{ref}}$. On a coherent segment $I$ of length $T$, the multi-detector
 $\mathcal{F}$-statistic (Jaranowski, Królak & Schutz 1998) satisfies $2\mathcal{F}_I \sim \chi^2_4$ in stationary
-Gaussian noise and non-central $\chi^2_4(\nu)$ when a signal is present, with non-centrality $\nu = \rho^2 (1 - m)$
-reduced by the template mismatch $m$.
+Gaussian noise and non-central $\chi^2_4(\nu)$ when a signal is present, with non-centrality reduced by the template
+mismatch $m$ (the weighted mean-square phase error). Certificates bound it from below by
+$\nu \ge \rho^2 \cos^2\!\sqrt{m}$ for $m \le (\pi/2)^2$ (Lean `PruneTree.phase_loss_cos_sqrt`; certificate tag
+`retained_power_law = cos2/1`), which is tighter than the quadratic $\nu \ge \rho^2 (1 - m)$ of certificates written
+before it (`linear/1`, Lean `PruneTree.phase_loss`).
+
+`VERNIER_RETAINED_LAW=linear/1` (or `vernier.retained.use("linear/1")`) is a **legacy reproduction mode, not a certified
+mode**: it reproduces the certificates and atlas depths stored by Vernier 0.1.0 byte for byte, including the 0.1.0
+atlas depths that lay up to 0.5 % above their own re-derivation and were lowered to it in the current atlas (the row
+keeps the old value in `recert.D_v010` / `cert_v010` for this mode only). Certified depths are those of the default
+law; the atlas never stores a depth above its own re-derivation (`recert.D_main`).
 
 Sensitivity is measured by the **sensitivity depth** (Behnke et al. 2015; Dreissigacker et al. 2018):
 

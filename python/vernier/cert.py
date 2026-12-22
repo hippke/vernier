@@ -33,6 +33,7 @@ import numpy as np
 
 from . import plan as _plan
 from . import prices as _prices
+from . import retained as _retained
 class _LazyTwins:
     """twins (scipy.stats, ~0.5-0.8 s to import) loaded on first use: a run only needs check_against_plan and
     sha256_file_bytes, which do not touch it."""
@@ -623,7 +624,10 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
                   "guarantee": "per_source" if model.population == "per_source" else "location_averaged",
                   # PASS-1: resampler power-loss bound, already applied to the snr_rate of the miss laws
                   "resampler": plan.get("prep", {}).get("resampler", {}).get("kind", "sinc_ref"),
-                  "pass_mismatch": float(getattr(model, "pass_mismatch", 0.0))},
+                  "pass_mismatch": float(getattr(model, "pass_mismatch", 0.0)),
+                  # COS2: retained-power law of the lattice laws (absent = linear/1, the pre-COS2 certificates)
+                  **({} if _retained.of_model(model) == _retained.LINEAR
+                     else {"retained_power_law": _retained.of_model(model)})},
         "alpha": alpha,
         "p_det": p_det,
         "size": {"terms": terms, "total": {"lo": _fmt(total_lo), "hi": _fmt(total_hi)}},

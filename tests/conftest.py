@@ -153,7 +153,11 @@ def n4_cert_shared(stored_designs):
         if x["family"] == "N4"
         and x["plan"]["meta"]["model"].get("final", {}).get("rule", "union") == "union"
     ][0]
-    return d, C.certify(d["plan"], price_table=d["price_table"])
+    from vernier import retained as R
+
+    # stored designs are linear/1 (pre-COS2) certificates: reproduce them under their own law
+    with R.use(R.LINEAR):
+        return d, C.certify(d["plan"], price_table=d["price_table"])
 
 # ---- gpu_mem(gib): GPU tests sized for a 4 GB budget skip when the device has less free memory
 # (desktop GPUs may reserve several GiB for the display server). VERNIER_GPU_MEM_SKIP=0 runs them anyway;

@@ -91,6 +91,13 @@
       "per_source",
       "location_averaged"
      ]
+    },
+    "retained_power_law": {
+     "description": "COS2: retained-power law of the lattice mismatch laws (vernier.retained); absent = linear/1 (1 - m)",
+     "enum": [
+      "linear/1",
+      "cos2/1"
+     ]
     }
    }
   },

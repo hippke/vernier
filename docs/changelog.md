@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Certificates use the cos²(√m) retained-power law (`retained_power_law = cos2/1`, Lean `PruneTree.phase_loss_cos`);
+  224 N4 atlas rows re-certified (+0.03 to +2.13 % in D).
+- Atlas soundness fix: 88 rows of the 0.1.0 atlas stored a certified depth up to 0.48 % above their own re-derivation
+  on the current certifier; they now store the re-derived value (40 planner certificates regenerated), and a test keeps
+  every stored depth at or below its re-derivation. The atlas depth range is now $D_{90} \in [0.30, 138.05]$.
+  `VERNIER_RETAINED_LAW=linear/1` reproduces the 0.1.0 values as a legacy, non-certified mode.
+
 ## v0.1.0 (first public release)
 
 First public release of Vernier at [github.com/hippke/vernier](https://github.com/hippke/vernier).

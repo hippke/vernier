@@ -187,6 +187,7 @@ python examples/quickstart.py
 | `VERNIER_FFTW_MODE` | FFTW planning mode: `adaptive` (default), `estimate`, `eager`, or `wisdom` (strict deterministic mode with a wisdom file) |
 | `VERNIER_FFTW_WISDOM` | Path to an FFTW3f wisdom file, or `none` to disable loading wisdom |
 | `VERNIER_AVX512` | Set to `0` to disable runtime AVX-512 dispatch on AVX-512-capable CPUs |
+| `VERNIER_RETAINED_LAW` | Retained-power law of the certifier: `cos2/1` (default) or `linear/1`. `linear/1` is a legacy mode that reproduces the 0.1.0 certificates and atlas depths byte for byte (including depths above their own re-derivation); it is not a certified mode (see [Method](method.md)) |
 | `VERNIER_GPU_BUDGET_MB` | Cap CUDA device VRAM usage in MiB (see [GPU execution](gpu.md)) |
 | `VERNIER_GPU_EXEC` | GPU executor mode: `2` (default, device-resident whole-tile), `1` (single-tile resident), `0` (kernel-by-kernel) |
 | `VERNIER_PLAN_MAX_RAM_GB` | Override the default per-process working-set memory limit used by the planner |

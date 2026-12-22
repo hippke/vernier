@@ -249,10 +249,19 @@ def plan_gap_factors(plan, layout, guard=EDGE_GUARD_S):
 
 
 def amplify_law(law, amp):
-    """StageLaw with retained power r -> max(0, 1 - amp (1 - r)) (twins.StageLaw, atoms or tail_bound)."""
+    """StageLaw with the mismatch amplified by amp: a lattice law under a non-linear retained-power law (cos2/1)
+    is re-evaluated at m -> amp m (vernier.retained); every other law (and the linear law) maps retained power
+    r -> max(0, 1 - amp (1 - r)) (twins.StageLaw, atoms or tail_bound)."""
     from . import twins as _tw
+    from . import retained as _ret
     if amp <= 1.0:
         return law
+    lp = getattr(law, "lattice_params", None)
+    if lp and lp.get("law", _ret.LINEAR) != _ret.LINEAR:
+        r = _ret.retained(lp["mu"], lp["t"], lp["sigma"], amp=amp, law=lp["law"])
+        return _tw.StageLaw(r=r, w=law.w, lemma=law.lemma + f" + gap mismatch x{amp:.4g}", offset_law=law.offset_law,
+                            describe=law.describe + f" gap_amp={amp:.6g}", mode=law.mode, p=law.p,
+                            lattice_params=dict(lp, amp=float(amp)))
     r = np.clip(1.0 - amp * (1.0 - np.asarray(law.r, dtype=float)), 0.0, None)
     return _tw.StageLaw(r=r, w=law.w, lemma=law.lemma + f" + gap mismatch x{amp:.4g}", offset_law=law.offset_law,
                         describe=law.describe + f" gap_amp={amp:.6g}", mode=law.mode, p=law.p)

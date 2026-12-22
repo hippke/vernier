@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import special, stats
 
+from . import retained as _retained
+
 FTAB_RATIO = 1.0005       # float search tables: geometric lambda grid
 SNR_RATE = 0.24          # per second; lambda = SNR_RATE * L * g(c) / D^2 (2 detectors, duty 0.75)
 THRESH_GUARD = 1.0e-6    # prec.h VN_THRESH_GUARD: the kernel passes stat >= x (1 - guard)
@@ -190,6 +192,7 @@ class StageLaw:
     describe: str = ""
     mode: str = "atoms"
     p: np.ndarray = None               # tail_bound only: same shape as r
+    lattice_params: dict = None        # law_lattice only: mu, sigma, offsets t and retained-power law (gap amplification)
 
     def classes(self):
         r = np.atleast_2d(self.r)
@@ -208,13 +211,18 @@ class StageLaw:
         return r, p, w
 
 
-def law_lattice(mu, sigma=0.0, lattice="a3star", n=400, lemma="SC-BCC (N4) / R2 lattice mismatch"):
-    """Lattice mismatch law: retained = max(0, 1 - (sqrt(mu t) + sigma)^2), t ~ offset_law(lattice) (N4 Lemma SC-BCC,
-    R2/AUDIT_R2 with sigma = 0, R13 with R5 Lemma S2's sigma_e)."""
+def law_lattice(mu, sigma=0.0, lattice="a3star", n=400, lemma="SC-BCC (N4) / R2 lattice mismatch", law=None):
+    """Lattice mismatch law: retained >= R(m), m = (sqrt(mu t) + sigma)^2, t ~ offset_law(lattice) (N4 Lemma SC-BCC,
+    R2/AUDIT_R2 with sigma = 0, R13 with R5 Lemma S2's sigma_e). R is the retained-power law in force
+    (vernier.retained: linear/1 = max(0, 1 - m), cos2/1 = cos^2(sqrt m) for m <= (pi/2)^2, else 0)."""
+    law = _retained.check(law or _retained.current())
     t, w = offset_law(lattice, n)
-    r = np.clip(1.0 - (np.sqrt(mu * t) + sigma) ** 2, 0.0, None)
-    return StageLaw(r=r, w=w, lemma=lemma, offset_law=f"Q14.3a {lattice}",
-                    describe=f"lattice {lattice} mu={mu} sigma={sigma} n={n}")
+    r = _retained.retained(mu, t, sigma, law=law)
+    describe = f"lattice {lattice} mu={mu} sigma={sigma} n={n}"
+    if law != _retained.LINEAR:
+        describe += f" law={law}"
+    return StageLaw(r=r, w=w, lemma=lemma, offset_law=f"Q14.3a {lattice}", describe=describe,
+                    lattice_params={"mu": float(mu), "sigma": float(sigma), "t": t, "law": law})
 
 
 def law_atoms(r, w, lemma="atoms", offset_law="Q14.3a"):

@@ -81,3 +81,41 @@ def test_two_main_rows_rederive_on_main(rows):
         res = AR.recert_row(before, 59 * (1 << 30))
         assert not res.get("fail"), (r["id"], res.get("fail"))
         assert abs(res["D_main"] / float(rec(r)["D_main"]) - 1.0) < 1e-6, (r["id"], res["D_main"], rec(r)["D_main"])
+
+
+# Rows whose stored D (from the original family certifier) lies above main's own re-derivation by at most 0.5 %.
+# ATLAS-2 kept such values inside its symmetric REL_TOL; tools/atlas_recert.py is now one-sided (a lower
+# re-derivation always replaces the stored D). Frozen: this list may only shrink (empty since the 2026-12-22 fix).
+LEGACY_D_ABOVE_REDERIVATION = frozenset()
+
+
+def test_stored_depth_not_above_own_rederivation(rows):
+    """No certified row stores a depth above its own re-derivation on main (recert.D_main), legacy rows excepted."""
+    over = {}
+    for r in rows:
+        if not r.get("certified"):
+            continue
+        h = r.get("recert") or {}
+        assert h.get("D_main") is not None, f"certified row without a re-derivation record: {r['id']}"
+        if float(r["D"]) > float(h["D_main"]) * (1.0 + 1e-12):
+            over[r["id"]] = float(r["D"]) / float(h["D_main"]) - 1.0
+    new = sorted(set(over) - LEGACY_D_ABOVE_REDERIVATION)
+    assert not new, f"stored D above main's re-derivation (new rows): {new[:5]}"
+    fixed = sorted(LEGACY_D_ABOVE_REDERIVATION - set(over))
+    assert not fixed, f"legacy rows are no longer above their re-derivation; drop them from the list: {fixed[:5]}"
+    assert max(over.values(), default=0.0) <= 0.005 + 1e-9
+
+
+def test_lowered_rows_keep_their_010_values_for_the_legacy_mode(rows):
+    """Rows lowered to their own re-derivation store D = floor4(recert.D_main) and keep the 0.1.0 depth in
+    recert.D_v010; only the linear/1 legacy reproduction mode reads it back."""
+    import math
+    from vernier import planner_atlas as AT2, retained
+    lowered = [r for r in rows if "D_v010" in (r.get("recert") or {})]
+    assert lowered
+    for r in lowered:
+        assert float(r["D"]) == math.floor(float(r["recert"]["D_main"]) * 1e4) / 1e4, r["id"]
+        assert float(r["recert"]["D_v010"]) > float(r["D"]), r["id"]
+        legacy = AT2._row_for_law(r, retained.LINEAR)
+        assert float(legacy["D"]) == float(r["recert"]["D_v010"]) and legacy["cert"] == r.get("cert_v010", r["cert"])
+        assert AT2._row_for_law(r, "cos2/1")["D"] == r["D"]

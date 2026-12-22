@@ -23,6 +23,10 @@ things:
 The supporting files hold these proofs:
 - `PruneTree/Basic.lean` and `PruneTree/Random.lean`: the search with outcome-dependent banks (`RSearch`), the
   union bound, the lineage detection bound and the capped-cost Markov bound (`markov_cost`).
+- `PruneTree/PhaseCos.lean`: the cos² retained-power law of certificates with `retained_power_law = cos2/1`
+  (`phase_loss_cos`, semicoherent form `phase_loss_cos_groups`, certifier form `phase_loss_cos_sqrt`): a weighted mean
+  square phase error `m ≤ (π/2)²` (averaged over the segment groups) leaves at least `cos²(√m)` of the power; it
+  replaces the `1 - m` of `phase_loss`. Certificates without the tag (`linear/1`) keep the `1 - m` law.
 - `GwReach/Search.lean`: size for every shift (`size_every_shift`), detection (`detection_prod`), linearity of the
   expected cost (`expected_opCost`) and the per-stage first-moment bounds.
 - `GwReach/Shift.lean`: for a lattice shifted uniformly over a cell, the offset of any fixed source is uniform on the
@@ -37,11 +41,11 @@ The supporting files hold these proofs:
   chain of survivors, `rsurv_anc`, `rsurv_chain`), and the size
   terms `P0(declare | u) <= E0[#surv_K | u]` and cap Markov (`alarm_le_surv_u`, `cap_le_u`).
 
-Axioms: `lean/Axioms.lean` prints the axioms of 118 main results across all 12 libraries (including `design_guarantee`,
+Axioms: `lean/Axioms.lean` prints the axioms of 143 main results across all 13 libraries (including `design_guarantee`,
 every planner witness lemma, and every theorem cited in the accompanying paper). Each one depends only on Lean's three
 standard axioms: `propext`, `Classical.choice` and `Quot.sound`. There are no custom axioms, and no `sorry` or
-`native_decide` anywhere. The full `lean/` project spans 91 library files (28,533 lines, 1,557 theorems and lemmas); the
-certificate core (`PruneTree` + `GwReach`) is 8 files (1,942 lines, 104 theorems and lemmas).
+`native_decide` anywhere. The full `lean/` project spans 92 library files (28,760 lines, 1,567 theorems and lemmas); the
+certificate core (`PruneTree` + `GwReach`) is 9 files (2,169 lines, 114 theorems and lemmas).
 
 ## What Lean checks for one certificate
 
@@ -137,7 +141,7 @@ all check.
 
 Alongside Vernier's certificate proofs (`PruneTree` and `GwReach`), `lean/` ships every Lean 4 library cited in the
 accompanying paper (Sections 3–5 and Appendix A, Table 1), consolidated into one Lake project under Lean `v4.37.0-rc1`,
-Mathlib `31ce06ea` and Tau Ceti `d513b846`. All 140 results checked by `lean/Axioms.lean` use only Lean's standard
+Mathlib `31ce06ea` and Tau Ceti `d513b846`. All 143 results checked by `lean/Axioms.lean` use only Lean's standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), with zero `sorry` and zero `native_decide`.
 
 | Paper statement / section | Lean name | File | Proved in Lean vs assumed / model input |
@@ -160,7 +164,7 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`), with zero `sorry` and zero
 | Sixth-moment footprint of the cubic phase (Appendix C) | `GwExponent.pairResponse_sixth`, `GwExponent.gw_footprint`, `GwExponent.exponent_twelve_gw_footprint` | `lean/GwExponent/Footprint/` | **Proved:** $\int_{\mathbb{R}^3}|R_K|^6 \le 32\pi^2\|K\|_2^6$ for every integrable, square-integrable pair kernel, and the gate footprint $\int\nu^6 \le 8\kappa^6 C_T D^{-12}$ of the sampled chirp family. **Assumed (hypotheses):** the sampled pair transform obeys the sixth-moment bound with a constant $C_T$ (continuous-to-sampled transfer, paper proof). |
 | Depth exponent 12 for numerically robust programs with arbitrary control flow (Appendix C) | `GwExponent.exponent_twelve_robust` (via `GwExponent.simulate`, `GwExponent.robust_power_work`) | `lean/GwExponent/Simulation.lean`, `lean/GwExponent/RobustBound.lean`, `lean/GwExponent/Program.lean` | **Proved:** fifth-order jet simulation; programs with subpolynomial wire derivatives and robust power need expected work $\ge D^{12-\epsilon}$. **Assumed (hypotheses):** $k$-linear footprints $\mathbb{E}|T[s^{\otimes k}]|^{12/k} \le D^{-12+o(1)}\|T\|_F^{12/k}$ for $k \le 5$ (Fourier extension estimates, paper proof). |
 | Streaming lower bound for arbitrary bit-level computation (Appendix C) | `GwExponent.Streaming.streaming_bound` (and `streaming_bound_seeded`; ingredients `weak_block`, `stream_transcript`, `large_sieve`, `chirp_lambda`, `pinsker_fin`) | `lean/GwExponent/Streaming/` | **Proved:** on the Boolean chirp problem ($n = m^3$ times, two sign bits per time with means $(h/\sqrt n)(\cos\phi, \sin\phi)$, $n^2$ hidden labels), every deterministic or public-coin $p$-pass streaming machine with $S$ bits of state and acceptance gap $\Delta$ has $pS \ge c_\Delta\, n/h^{10}$ whenever $h^4 \le c_\Delta n$; via a weak-block communication bound for rectangle transcripts. **Assumed (hypotheses):** none beyond the model (fixed duplicate-free scan order per pass). |
-| Coherent pruning tree false-alarm, survival and cost bounds (Table 1) | `PruneTree.r_detection`, `PruneTree.r_chain_survives`, `PruneTree.markov_cost` (and `PruneTree.Basic`) | `lean/PruneTree/Basic.lean`, `lean/PruneTree/Random.lean` | **Proved:** union-bound false alarm, lineage survival/detection, true phase-loss mismatch inequality (`phase_loss`), and capped-cost Markov inequality for outcome-dependent banks (`RSearch`). **Assumed (hypotheses):** lattice covering counts, stage tails, and per-stage miss enclosures. |
+| Coherent pruning tree false-alarm, survival and cost bounds (Table 1) | `PruneTree.r_detection`, `PruneTree.r_chain_survives`, `PruneTree.markov_cost` (and `PruneTree.Basic`) | `lean/PruneTree/Basic.lean`, `lean/PruneTree/Random.lean`, `lean/PruneTree/PhaseCos.lean` | **Proved:** union-bound false alarm, lineage survival/detection, true phase-loss mismatch inequality (`phase_loss`) and its cos² form (`phase_loss_cos_groups`), and capped-cost Markov inequality for outcome-dependent banks (`RSearch`). **Assumed (hypotheses):** lattice covering counts, stage tails, and per-stage miss enclosures. |
 
 ### Lean module and namespace notes
 

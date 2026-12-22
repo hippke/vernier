@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 
 from vernier import cert as C
+from vernier import retained as R
 
 DATA = Path(__file__).resolve().parent / "test_cert_data" / "stored_designs.json"
 DESIGNS = json.loads(DATA.read_text())
@@ -45,7 +46,8 @@ def test_recertify_stored_design(i, n4_cert_shared):
     if i == _N4_IDX:
         _, c = n4_cert_shared
     else:
-        c = C.certify(d["plan"], price_table=d["price_table"])
+        with R.use(R.LINEAR):        # stored designs are linear/1 (pre-COS2) certificates
+            c = C.certify(d["plan"], price_table=d["price_table"])
     e = d["expected"]
     assert C.check_against_plan(c, d["plan"]) == []
     assert float(c["size"]["total"]["hi"]) <= 0.01

@@ -11,14 +11,16 @@ C-2  sigma_e of the fine (complex) segment providers uses the EXECUTED fd-column
 C-3  (signal rate from the data layout) is NOT applied (user: keep 0.24 for the figures); `snr_rate` stays an option.
 
 The law (R5 / N4, scbcc.SCBCCDesign.pdet): per source class c (left Riemann grid, n points), stage k misses with
-beta_k = E_t[ F_ncx2(x_k; 4 N_k, lambda_k) ], lambda_k = 0.24 YEAR / D^2 g(c) (L_k / YEAR) (1 - (sqrt(mu_k t) +
-sigma_k)^2)_+, t from the certified A3* (BCC) offset law; P_det = E_c[(1 - sum_k beta_k)_+] (union bound).
+beta_k = E_t[ F_ncx2(x_k; 4 N_k, lambda_k) ], lambda_k = 0.24 YEAR / D^2 g(c) (L_k / YEAR) R((sqrt(mu_k t) +
+sigma_k)^2), R the retained-power law in force (vernier.retained: linear/1 R(m) = (1 - m)_+, cos2/1 R(m) = cos^2(sqrt m)), t from the certified A3* (BCC) offset law; P_det = E_c[(1 - sum_k beta_k)_+] (union bound).
 Certification mode: 400-point grids, max(chndtr, ncx2.cdf), D floored to 0.01 and re-checked.
 """
 import math
 
 import numpy as np
 from scipy import special, stats
+
+from . import retained as _retained
 
 YEAR = 365.0 * 86400.0
 SNR_RATE = 0.24
@@ -106,7 +108,8 @@ def ladder_pdet(stages, D, nc=400, nq=400, conservative=True, snr_rate=SNR_RATE)
     miss = np.zeros_like(g)
     for st in stages:
         # gap-aware law (gap_law.apply_to_ladder): mismatch amplification amp >= 1 on the whole loss
-        keep = np.clip(1.0 - float(st.get("amp", 1.0)) * (np.sqrt(st["mu"] * mt) + st["sigma"]) ** 2, 0.0, None)
+        # retained-power law in force (vernier.retained: linear/1 bit-identical to the pre-COS2 formula, cos2/1)
+        keep = _retained.retained(st["mu"], mt, st["sigma"], amp=float(st.get("amp", 1.0)))
         lam = (lam_yr * st["L"])[:, None] * keep[None, :]
         lg, tab, v0 = _cdf_table(st["x"], st["dof"], conservative)
         with np.errstate(divide="ignore"):

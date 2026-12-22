@@ -74,7 +74,9 @@ def test_stored_atlas_certificate_is_reproduced(row_cert):
     code = ("import json, sys; from vernier import lean_record as LR, lean_emit as LE; "
             f"row = [r for r in map(json.loads, open({str(ATLAS)!r})) if r['id'] == {ROW!r}][0]; "
             "json.dump(LR.atlas_row_certificate(row), sys.stdout)")
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "python") + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    from vernier import retained as R
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "python") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+               VERNIER_RETAINED_LAW=R.of_cert(row_cert))     # reproduce under the certificate's own law (COS2)
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=600)
     assert r.returncode == 0, r.stderr[-2000:]
     a, b = json.loads(r.stdout), json.loads(json.dumps(row_cert))

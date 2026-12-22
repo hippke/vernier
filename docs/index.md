@@ -19,7 +19,7 @@ or CUDA.
 | [GPU execution](gpu.md) | Building with `make GPU=1`, VRAM budgets, the device-resident whole-tile executor, CPU/GPU parity, and GPU performance |
 | [Certified design atlas](atlas.md) | The 733 bundled certified designs, schema fields, filtering and selecting designs, and converting atlas rows into runnable `Design` objects |
 | [Performance](performance.md) | Measured CPU (AMD EPYC 4565P) and GPU (RTX 5060, A100) sensitivity-versus-time benchmarks, speed-ups over published pipelines, host calibration, and FFTW wisdom |
-| [Lean 4 proofs](lean.md) | The 12 Lean 4 libraries (118 axiom-checked results), `GwReach.design_guarantee`, what `vernier lean-emit --check` verifies per certificate, setup, and licences |
+| [Lean 4 proofs](lean.md) | The 12 Lean 4 libraries (121 axiom-checked results), `GwReach.design_guarantee`, what `vernier lean-emit --check` verifies per certificate, setup, and licences |
 | [Testing](testing.md) | Test targets (`make test`, `make test-full`, `make test-gpu`, `make test-lean`, `make test-asan`), pytest markers, fixtures, and memory-limit notes |
 | [Citing](citing.md) | Citation details for the accompanying paper and foundational references |
 | [Changelog](changelog.md) | Release history |

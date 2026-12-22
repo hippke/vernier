@@ -236,6 +236,14 @@ def _cert_objective_cost(wp6_cert, plan_doc, table, objective):
 FINAL_SIZE_CHECK = True   # Final size term always checked from x_fin (fail closed; no env override)
 
 
+def _retained_tag():
+    """Certificate tag of the retained-power law in force (absent for the pre-COS2 linear law: such certificates
+    stay byte-identical to the old certifier's)."""
+    from . import retained as _ret
+    law = _ret.current()
+    return {} if law == _ret.LINEAR else {"retained_power_law": law}
+
+
 def _build_certificate(
     plan_doc,
     data_layout,
@@ -428,6 +436,7 @@ def _build_certificate(
             "timing": "exact_timing_tables",
             "population": {"cos_iota": "uniform[-1,1]", "psi": "uniform", "phi0": "uniform"},
             "guarantee": "per_source",
+            **_retained_tag(),
         },
         "alpha": float(alpha),
         "p_det": float(p_det),
@@ -774,9 +783,13 @@ _CERT_PARAM_CACHE = {}
 
 def _lookup_certified_atlas_params(shape, spec, table_name):
     """If `spec` is bit-identical to a certified parameterised row in atlas/frontier.jsonl, return (D_cert, C_excl)."""
+    from . import retained as _ret
     if table_name not in ("paper-V2", "paper-M2") and not str(table_name).startswith("local-"):
         return None
-    if not _CERT_PARAM_CACHE:
+    if _CERT_PARAM_CACHE.get(("_law", "")) != _ret.current():
+        _CERT_PARAM_CACHE.clear()
+        _CERT_PARAM_CACHE[("_law", "")] = _ret.current()
+    if len(_CERT_PARAM_CACHE) <= 1:
         from . import planner_atlas as _atlas
         try:
             rows = _atlas.load_atlas()
@@ -785,10 +798,12 @@ def _lookup_certified_atlas_params(shape, spec, table_name):
         for r in rows:
             # only rows certified under the current certifier rule are reused as certified values; older rows
             # (planner_atlas.stale_certified_rows) go through cert.py again
-            if _atlas.row_cert_current(r) and isinstance(r.get("params"), dict):
+            # COS2: and only rows certified under the retained-power law in force (row recert.law, absent = linear/1)
+            if (_atlas.row_cert_current(r) and isinstance(r.get("params"), dict)
+                    and (r.get("recert") or {}).get("law", _ret.LINEAR) == _ret.current()):
                 key = (r["shape"], json.dumps(r["params"], sort_keys=True, separators=(",", ":")))
                 _CERT_PARAM_CACHE[key] = (float(r["D"]), float(r["C_excl"]))
-        if not _CERT_PARAM_CACHE:
+        if len(_CERT_PARAM_CACHE) <= 1:
             _CERT_PARAM_CACHE[("_empty", "")] = None
     key = (shape, json.dumps(spec, sort_keys=True, separators=(",", ":")))
     return _CERT_PARAM_CACHE.get(key)
