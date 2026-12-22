@@ -103,35 +103,59 @@ class AtlasEntry:
         certify: bool = False,
         device: str = "cpu",
     ) -> Design:
-        """Convert this atlas entry's embedded ``vernier-plan/1`` plan into a :class:`Design`.
+        """Return the certified reference-box design of this atlas entry as a :class:`Design`.
+
+        The row's embedded ``plan`` is a design template: the planner conforms it (child windows, final threshold,
+        caps, tile fit to the 59 GiB reference RAM) before certifying, and the row's certificate and depth belong
+        to that conformed plan, not to the template. This method rebuilds the conformed plan with the planner's own
+        path (reference box, paper-V2 prices) and attaches the stored certificate when its plan hash matches.
 
         Parameters
         ----------
         data : Data, optional
-            Optional dataset used when ``certify=True``.
+            Dataset used when ``certify=True`` (certifies against its layout instead of the reference layout).
         alpha : float, default 0.01
-            False-alarm probability used when ``certify=True``.
+            False-alarm probability the plan is conformed to.
         p_det : float, default 0.9
-            Detection probability used when ``certify=True``.
+            Detection probability of the certified depth.
         certify : bool, default False
-            If ``True``, runs :meth:`Design.certify` on the design before returning.
+            If ``True`` and the stored certificate does not apply (other ``alpha`` / ``p_det``), certify the
+            conformed plan (with :meth:`Design.certify` when ``data`` is given, else with the planner's certifier).
         device : {"cpu", "gpu"}, default "cpu"
             Target execution device for the returned :class:`Design`.
         """
+        from . import plan as _plan
+        from . import planner_adapters as _pa
         from . import planner_shapes as _shapes
-        plan_doc = copy.deepcopy(self.raw.get("plan"))
-        if not isinstance(plan_doc, dict):
+        from . import prices as _prices
+        if not isinstance(self.raw.get("plan"), dict):
             raise ValueError(f"atlas entry {self.id!r} does not carry an embedded plan")
+        row = {k: v for k, v in self.raw.items() if k not in ("cert", "cert_linear", "cert_v010")}
+        tab = _prices.resolve_table("paper-V2")
+        ad = _pa.AtlasShapeAdapter(row["shape"])
+        ev = ad.evaluate({"atlas_row": row}, 1e40, _shapes.REF_BOX, _shapes.REF_DATA_LAYOUT, tab, objective="b_incl",
+                         alpha=alpha, p_det=p_det, max_ram_bytes=int(59.0 * (1 << 30)))
+        if not ev or not ev.get("feas"):
+            raise ValueError(f"atlas entry {self.id!r}: the planner cannot conform its plan at the reference box")
+        plan_doc = ev["plan"]
+        stored = self.raw.get("cert")
+        cert = None
+        if (isinstance(stored, dict) and stored.get("plan_sha256") == _plan.sha256(plan_doc)
+                and float(stored.get("alpha", -1)) == float(alpha) and float(stored.get("p_det", -1)) == float(p_det)):
+            cert = stored
+        elif certify and data is None:
+            _, _, cert = ad.certify({"atlas_row": row}, plan_doc, _shapes.REF_BOX, _shapes.REF_DATA_LAYOUT, tab,
+                                    objective="b_incl", alpha=alpha, p_det=p_det)
         report = {
             "shape": self.shape,
-            "D_cert": self.depth,
+            "D_cert": float(cert["power"]["D_P"]) if cert else None,
             "cost_incl_b": self.cost_incl,
             "cost_excl_b": self.cost_excl,
-            "ram_bytes": int(self.ram_gib * (1 << 30)) if self.ram_gib is not None else _shapes.estimate_ram_bytes(plan_doc),
+            "ram_bytes": int(ev.get("ram_bytes") or _shapes.estimate_ram_bytes(plan_doc)),
             "atlas_id": self.id,
         }
-        d = Design(plan_doc, certificate=None, report=report, device=device)
-        if certify:
+        d = Design(plan_doc, certificate=cert, report=report, device=device)
+        if certify and cert is None and data is not None:
             d = d.certify(data, alpha=alpha, p_det=p_det)
         return d
 

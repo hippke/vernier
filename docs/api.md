@@ -507,7 +507,9 @@ indexing by integer, slice, or entry ID string.
 Attributes: `id`, `shape`, `family`, `certified`, `depth`, `cost_incl`, `cost_excl`, `T_read`, `T_0`, `T_K`, `delta`,
 `n_stages`, `ladder`, `label`, `ram_gib`, `raw`.
 
-Methods: `to_design(data=None, *, alpha=0.01, p_det=0.9, certify=False, device="cpu") -> Design`, `summary() -> str`.
+Methods: `to_design(data=None, *, alpha=0.01, p_det=0.9, certify=False, device="cpu") -> Design` (the conformed,
+certified reference-box plan of the entry with its stored certificate attached; the row's embedded `plan` is a template
+and is not certified as stored), `summary() -> str`.
 
 ---
 

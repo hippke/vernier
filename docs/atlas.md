@@ -84,8 +84,11 @@ Each row in the atlas is exposed as an immutable `vernier.AtlasEntry`:
 
 ## Converting an atlas entry into a `Design`
 
-Every certified atlas entry embeds a complete `vernier-plan/1` JSON plan. Call `entry.to_design()` to wrap it as a
-`vernier.Design` for inspection, saving, or execution:
+Every certified atlas entry embeds a `vernier-plan/1` plan. That plan is a **design template**: the planner conforms
+it (child windows, final threshold, caps, tile fit to the 59 GiB reference RAM) before certifying, and the entry's
+certificate and depth belong to the conformed plan, not to the template, which may not meet the false-alarm target as
+stored. `entry.to_design()` rebuilds the conformed plan with the planner's own path (reference box) and returns it as a
+`vernier.Design` with the stored certificate attached (checked by plan hash), ready for inspection, saving, or execution:
 
 ```python
 import vernier

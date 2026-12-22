@@ -119,3 +119,44 @@ def test_lowered_rows_keep_their_010_values_for_the_legacy_mode(rows):
         legacy = AT2._row_for_law(r, retained.LINEAR)
         assert float(legacy["D"]) == float(r["recert"]["D_v010"]) and legacy["cert"] == r.get("cert_v010", r["cert"])
         assert AT2._row_for_law(r, "cos2/1")["D"] == r["D"]
+
+
+def test_certified_row_certificates_meet_the_false_alarm_target(rows):
+    """Every certified row's certificate: final-stage size term <= (1 - CAP_SIZE_SHARE) alpha and total <= alpha.
+    (The row's embedded `plan` is a template; the certificate belongs to the planner-conformed plan.)"""
+    from vernier import planner_shapes as ps
+    final_kinds = ("final_union", "theoremF_pairs", "delta_tracks")
+    for r in rows:
+        if not r.get("certified"):
+            continue
+        c = r["cert"]
+        a = float(c["alpha"])
+        fin = [t for t in c["size"]["terms"] if t.get("kind") in final_kinds]
+        assert fin, r["id"]
+        assert all(float(t["value"]["hi"]) <= (1.0 - ps.CAP_SIZE_SHARE) * a * (1.0 + 1e-9) for t in fin), r["id"]
+        assert float(c["size"]["total"]["hi"]) <= a, r["id"]
+
+
+def _check_to_design(rid):
+    import vernier
+    from vernier import plan as P, planner_shapes as ps
+    e = vernier.atlas()[rid]
+    d = e.to_design()
+    assert d.certificate is not None and d.certified, rid
+    assert P.sha256(d.raw_plan) == e.raw["cert"]["plan_sha256"], rid
+    assert float(ps.final_size_bound(d.raw_plan)[0]) <= (1.0 - ps.CAP_SIZE_SHARE) * 0.01 * (1.0 + 1e-9), rid
+    assert float(d.depth) <= float(e.depth) + 1e-12, rid
+
+
+@pytest.mark.parametrize("rid", ["n4-cert-022", "ss-scbcc-e2250", "unify-0000"])
+def test_to_design_returns_the_certified_conformant_plan(rid):
+    """AtlasEntry.to_design() returns the conformed plan its certificate belongs to (meets the false-alarm target),
+    also for rows whose template plan does not (n4-cert-022: template final_size_bound ~4e3)."""
+    _check_to_design(rid)
+
+
+@pytest.mark.slow
+def test_to_design_is_certified_and_conformant_for_every_certified_row(rows):
+    for r in rows:
+        if r.get("certified"):
+            _check_to_design(r["id"])

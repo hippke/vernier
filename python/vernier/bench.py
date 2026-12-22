@@ -197,9 +197,11 @@ def build_panel(plans_dir=None, out=None, anchors=True):
         rep_f = plans_dir / f"{pid}.report.json"
         rep = json.loads(rep_f.read_text()) if rep_f.is_file() else {}
         groups, summ = _bc.kernel_calls(plan, ref=str(pf.relative_to(ROOT)), band_hz=_bc.tile_band_hz(plan))
+        legacy = _legacy_fa(plan)
         points.append({"id": pid, "kind": "panel", "budget_b": rep.get("budget"), "shape": rep.get("shape"),
                        "b_twin": _twin_b(plan),
-                       "D_cert": rep.get("D_cert"), "b_incl": rep.get("cost_incl_b"), "b_excl": rep.get("cost_excl_b"),
+                       "D_cert": None if legacy else rep.get("D_cert"), "b_incl": rep.get("cost_incl_b"),
+                       "b_excl": rep.get("cost_excl_b"), **(legacy and {"D_legacy": rep.get("D_cert"), "legacy_note": legacy} or {}),
                        "plan": str(pf.relative_to(ROOT)), "plan_sha256": _plan_sha(plan), "tiling": summ,
                        "calls": groups})
     points.sort(key=lambda p: (p["budget_b"] or 0.0, p["id"]))
@@ -228,6 +230,18 @@ def build_panel(plans_dir=None, out=None, anchors=True):
     out = Path(out or PANEL_DIR / "frontier.json")
     out.write_text(json.dumps(doc, indent=1, default=float) + "\n")
     return doc
+
+
+def _legacy_fa(plan):
+    """None if the plan meets the false-alarm target as stored (final_size_bound <= (1 - CAP_SIZE_SHARE) alpha), else a
+    note: such panel plans and their certificate files predate the current size rule and are not certified."""
+    from . import planner_shapes as _shapes
+    alpha = float(plan["stages"][-1]["select"].get("alpha", 0.01))
+    fsb = float(_shapes.final_size_bound(plan)[0])
+    if fsb <= (1.0 - _shapes.CAP_SIZE_SHARE) * alpha * (1.0 + 1e-9):
+        return None
+    return (f"legacy, not certified: final_size_bound {fsb:.3g} > {(1.0 - _shapes.CAP_SIZE_SHARE) * alpha:.4g} "
+            "(certificate predates the current size rule)")
 
 
 def _twin_b(plan):

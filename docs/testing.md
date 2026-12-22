@@ -55,7 +55,7 @@ Markers are registered in `pyproject.toml` (`[tool.pytest.ini_options]`):
 
 ## Fixtures and test data
 
-- `tests/data/plans/`: self-contained reference plans and certificates across the budget frontier.
+- `tests/data/plans/`: self-contained reference plans and certificates across the budget frontier. The certificates of b1e14, b1e18, b1e20, b1e22 and b1e25 are legacy and not valid (see `tests/data/plans/README.md`); the plans serve as executor fixtures only.
 - `tests/data/prices/`: reference price and baseline tables for planner and pricing tests.
 - `tests/t0/test_t0_fixture.py`: self-contained synthetic SFT v3 fixture exercising SFT reading, layout hashing,
   injection recovery, and checkpointing without external archives.
