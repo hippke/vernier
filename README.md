@@ -26,8 +26,8 @@ $\delta$ per stage admits frequency wandering.
 
 [![Sensitivity depth versus computing cost](https://raw.githubusercontent.com/hippke/vernier/main/docs/vernier_sensitivity_speed.png)](https://github.com/hippke/vernier/blob/main/docs/vernier_sensitivity_speed.pdf)
 
-*Sensitivity depth $D_{90}$ versus computing cost and wall-clock time: Vernier on one CPU core and on three GPUs
-(solid curves) compared with published searches. [PDF](https://github.com/hippke/vernier/blob/main/docs/vernier_sensitivity_speed.pdf)*
+*Sensitivity depth D<sub>90</sub> versus computing cost and wall-clock time: Vernier on one CPU core and on three GPUs
+(solid curves) compared with published searches.*
 
 ## Install
 
