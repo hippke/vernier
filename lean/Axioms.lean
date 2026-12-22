@@ -10,6 +10,7 @@ import GwQ8
 import GwQ9
 import GWCeiling
 import Hitting
+import GwExponent
 
 /-! Prints the axioms each main result depends on. Run: `lake env lean Axioms.lean`.
 Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Lean's standard axioms; no `sorryAx`). -/
@@ -147,3 +148,20 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms PhaseCollapse.MTree.tree_recovers
 #print axioms PhaseCollapse.MTree.collapse
 #print axioms PhaseCollapse.MTree.prefix_collapse
+
+-- GwExponent: the depth exponent 12 (Appendix C): footprint, search and jet theorems
+#print axioms GwExponent.triple_density
+#print axioms GwExponent.pairResponse_sixth
+#print axioms GwExponent.gw_footprint
+#print axioms GwExponent.search_bound
+#print axioms GwExponent.small_window
+#print axioms GwExponent.sphere_fiber_card
+#print axioms GwExponent.arc_bound
+#print axioms GwExponent.stability_quant
+#print axioms GwExponent.stability
+#print axioms GwExponent.simulate
+#print axioms GwExponent.robust_power_work
+#print axioms GwExponent.exponent_twelve
+#print axioms GwExponent.exponent_twelve_seeded
+#print axioms GwExponent.exponent_twelve_gw_footprint
+#print axioms GwExponent.exponent_twelve_robust

@@ -1,6 +1,6 @@
 # Lean 4 formalisations for Vernier and the accompanying paper
 
-This Lake project consolidates all 12 Lean 4 libraries cited in the accompanying paper together with Vernier's
+This Lake project consolidates all 13 Lean 4 libraries cited in the accompanying paper together with Vernier's
 runtime certificate proofs under one toolchain (`leanprover/lean4:v4.37.0-rc1`), one Mathlib revision
 (`31ce06eaadf4a200c0e1407c5f10953cf606b8f8`), and one Tau Ceti revision
 (`d513b84650dd984e737934ea693f6f6a360479be`). See [docs/lean.md](../docs/lean.md) for the statement-by-statement
@@ -20,7 +20,8 @@ table of what is proved versus what remains a hypothesis or model input.
 | `GwQ9` | 11 | kernel-checked adaptive oracle impossibility numbers at $10^8, 10^9, 10^{10}$ samples (`impossible_lt_nine_tenths`) |
 | `GWCeiling` | 19 | capped second-moment ceiling, frame steps, 1-D Gaussian Poincaré, Theorem P, monotonicity, shell-dual Theorem S2, lazy RAM operations ($1.5\times$), straight-line programs ($2\times$), Morgenstern / Bürgisser–Lotz linear-circuit bounds |
 | `Hitting` | 7 | deterministic, randomised, measure-theoretic and pathwise adaptive hitting lemmas (`hitProbG_le_tail`), and correlated-field phase-retrieval collapse (`PhaseCollapse.MTree.prefix_collapse`) |
-| `Axioms.lean` | 1 | `#print axioms` audit of 118 main results across all 12 libraries (all strictly $\subseteq$ `{propext, Classical.choice, Quot.sound}`) |
+| `GwExponent` | 31 | depth exponent 12 (paper Appendix C): sixth-moment footprint `pairResponse_sixth` ($\int\|R_K\|^6 \le 32\pi^2\|K\|^6$), GW gate footprint `gw_footprint`, search theorem `exponent_twelve` (adaptive positive quadratic searches need $c_\epsilon D^{12-\epsilon}$ work), robust jet theorem `exponent_twelve_robust`; headline statements in `GwExponent/Theorems.lean` |
+| `Axioms.lean` | 1 | `#print axioms` audit of 118 main results across all 13 libraries (all strictly $\subseteq$ `{propext, Classical.choice, Quot.sound}`) |
 
 No `sorry`, no `native_decide`, no custom axioms.
 

@@ -137,7 +137,7 @@ all check.
 
 Alongside Vernier's certificate proofs (`PruneTree` and `GwReach`), `lean/` ships every Lean 4 library cited in the
 accompanying paper (Sections 3–5 and Appendix A, Table 1), consolidated into one Lake project under Lean `v4.37.0-rc1`,
-Mathlib `31ce06ea` and Tau Ceti `d513b846`. All 118 results checked by `lean/Axioms.lean` use only Lean's standard
+Mathlib `31ce06ea` and Tau Ceti `d513b846`. All 133 results checked by `lean/Axioms.lean` use only Lean's standard
 axioms (`propext`, `Classical.choice`, `Quot.sound`), with zero `sorry` and zero `native_decide`.
 
 | Paper statement / section | Lean name | File | Proved in Lean vs assumed / model input |
@@ -156,6 +156,9 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`), with zero `sorry` and zero
 | Certified ladder guarantees for false alarm, detection and expected cost (Sect. 1, 3.3, 5, Table 1) | `GwReach.design_guarantee`, `GwReach.r8_S2_1e16_full` | `lean/GwReach/Design.lean`, `lean/GwReach/R8Full.lean`, `lean/GwReach/R8Shifts.lean`, `lean/GwReach/Planner.lean` | **Proved:** per-shift false-alarm bound, per-source lineage detection bound, expected operation-count recursion, and (in `r8_S2_1e16_full` via `r8_hmap`) uniform independent shift offsets and rational cost arithmetic for the two-stage $10^{16}$ StackSlide instance. **Assumed (hypotheses):** bank counts, null tails, conditional misses, child bounds, and kernel prices (arb / model). |
 | Collapse of uncharged-decision template-amplitude programs (Sect. 4.2, Appendix B, Table 1) | `PhaseCollapse.MTree.prefix_collapse` (and `PhaseCollapse.MTree.collapse`, `tree_recovers`) | `lean/Hitting/PhaseCollapse.lean` | **Proved:** the $2n - 1$ node powers of a single-template binary merge or prefix tree determine the real data vector up to a global sign, hence every sign-invariant statistic. **Assumed (hypotheses):** `Generic` non-degeneracy (nonzero samples/weights and non-quadrature merges; holds almost surely for continuous Gaussian data). |
 | Randomised measure-theoretic adaptive hitting lemma (Appendix B, Table 1) | `Hitting.hitProbG_le_tail` (plus `Hitting.hitProbG_rand_le_tail`, `Hitting.hitProbM_le_tail`, `Hitting.hit_le_tail_rn`, `Pathwise.pathwise_hit`) | `lean/Hitting/General.lean`, `lean/Hitting/Randomized.lean`, `lean/Hitting/Measure.lean`, `lean/Hitting/Pathwise.lean` | **Proved:** adaptive hitting probability and test advantage are bounded by the tail plus $C l / N$ for deterministic, randomised, general-measure, and pathwise probers. **Assumed (hypotheses):** conditional independence of non-signal cells (`HCI`, independent-cell surrogate model). |
+| Depth exponent 12 for adaptive positive quadratic searches (Appendix C) | `GwExponent.exponent_twelve` (and `exponent_twelve_seeded`; ingredients `GwExponent.search_bound`, `GwExponent.stability`, `GwExponent.small_window`, `GwExponent.sphere_fiber_card`, `GwExponent.arc_bound`) | `lean/GwExponent/Theorems.lean`, `lean/GwExponent/SearchBound.lean`, `lean/GwExponent/Stability/` | **Proved:** any adaptive search over at most $D^a$ positive quadratic gates $x^\mathsf{T}A_ix - \mathrm{tr}A_i \ge b_i$ ($A_i \succeq 0$, $\|A_i\|_F = 1$, $b_i \ge 0$) with positive activation and alarm events of at most $D^a$ clauses of width $(\log D)^c$, null alarm probability $\le \alpha$ and power $\ge \pi > \alpha$, needs expected work $\ge c_\epsilon D^{12-\epsilon}$ against any signal family with gate footprint $\int \nu^6 \le C_0 D^{-12}$. **Assumed (hypotheses):** the footprint bound (supplied for the GW family by the next row). |
+| Sixth-moment footprint of the cubic phase (Appendix C) | `GwExponent.pairResponse_sixth`, `GwExponent.gw_footprint`, `GwExponent.exponent_twelve_gw_footprint` | `lean/GwExponent/Footprint/` | **Proved:** $\int_{\mathbb{R}^3}|R_K|^6 \le 32\pi^2\|K\|_2^6$ for every integrable, square-integrable pair kernel, and the gate footprint $\int\nu^6 \le 8\kappa^6 C_T D^{-12}$ of the sampled chirp family. **Assumed (hypotheses):** the sampled pair transform obeys the sixth-moment bound with a constant $C_T$ (continuous-to-sampled transfer, paper proof). |
+| Depth exponent 12 for numerically robust programs with arbitrary control flow (Appendix C) | `GwExponent.exponent_twelve_robust` (via `GwExponent.simulate`, `GwExponent.robust_power_work`) | `lean/GwExponent/Simulation.lean`, `lean/GwExponent/RobustBound.lean`, `lean/GwExponent/Program.lean` | **Proved:** fifth-order jet simulation; programs with subpolynomial wire derivatives and robust power need expected work $\ge D^{12-\epsilon}$. **Assumed (hypotheses):** $k$-linear footprints $\mathbb{E}|T[s^{\otimes k}]|^{12/k} \le D^{-12+o(1)}\|T\|_F^{12/k}$ for $k \le 5$ (Fourier extension estimates, paper proof). |
 | Coherent pruning tree false-alarm, survival and cost bounds (Table 1) | `PruneTree.r_detection`, `PruneTree.r_chain_survives`, `PruneTree.markov_cost` (and `PruneTree.Basic`) | `lean/PruneTree/Basic.lean`, `lean/PruneTree/Random.lean` | **Proved:** union-bound false alarm, lineage survival/detection, true phase-loss mismatch inequality (`phase_loss`), and capped-cost Markov inequality for outcome-dependent banks (`RSearch`). **Assumed (hypotheses):** lattice covering counts, stage tails, and per-stage miss enclosures. |
 
 ### Lean module and namespace notes
@@ -185,12 +188,12 @@ You need [elan](https://github.com/leanprover/elan). The toolchain is pinned in 
 cd lean
 lake exe cache get      # prebuilt Mathlib (~1-2 min; 7.8 GB on disk)
 lake build GwReach      # fast build for Vernier certificate checking (~15 s on 5 cores)
-lake build              # all 12 paper libraries (first build compiles 198 imported TauCeti modules unless cached)
+lake build              # all 13 paper libraries (first build compiles 198 imported TauCeti modules unless cached)
 lake env lean Axioms.lean
 ```
 
 **First-build time**: `lake build GwReach` (sufficient for `vernier lean-emit --check`) takes ~15 s once Mathlib's
-cache is fetched. Building all 12 paper libraries with `lake build` compiles 198 imported modules of the `TauCeti`
+cache is fetched. Building all 13 paper libraries with `lake build` compiles 198 imported modules of the `TauCeti`
 dependency on the first checkout unless Tau Ceti's prebuilt cache is fetched first — taking ~2–4 min on a 15-core
 workstation and up to ~55 min on fewer cores or slower hosts; subsequent project rebuilds take a few minutes. Running
 `bash .lake/packages/TauCeti/scripts/lake-cache-get.sh .` after `lake exe cache get` fetches Tau Ceti's prebuilt

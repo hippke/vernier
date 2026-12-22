@@ -12,6 +12,7 @@ defaultTargets = [
   "GwQ9",
   "GWCeiling",
   "Hitting",
+  "GwExponent",
 ]
 
 [[require]]
@@ -59,3 +60,6 @@ name = "GWCeiling"
 
 [[lean_lib]]
 name = "Hitting"
+
+[[lean_lib]]
+name = "GwExponent"
