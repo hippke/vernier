@@ -63,3 +63,4 @@ name = "Hitting"
 
 [[lean_lib]]
 name = "GwExponent"
+allowNonModules = true
