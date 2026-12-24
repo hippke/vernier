@@ -22,6 +22,7 @@ table of what is proved versus what remains a hypothesis or model input.
 | `Hitting` | 7 | deterministic, randomised, measure-theoretic and pathwise adaptive hitting lemmas (`hitProbG_le_tail`), and correlated-field phase-retrieval collapse (`PhaseCollapse.MTree.prefix_collapse`) |
 | `GwExponent` | 42 | depth exponent 12 (paper Appendix C): sixth-moment footprint `pairResponse_sixth` ($\int\|R_K\|^6 \le 32\pi^2\|K\|^6$), GW gate footprint `gw_footprint`, search theorem `exponent_twelve` (adaptive positive quadratic searches need $c_\epsilon D^{12-\epsilon}$ work), robust jet theorem `exponent_twelve_robust`; streaming lower bound `Streaming.streaming_bound` ($pS = \Omega(n/h^{10})$ for $p$-pass, $S$-bit streaming detectors of the Boolean chirp problem); headline statements in `GwExponent/Theorems.lean` and `GwExponent/Streaming/Main.lean` |
 | `GwExponent/Algebra` | 1352 | classes of algorithms for which the exponent 12 is proved, and the remaining hypotheses of `GwExponent` discharged (paper Appendix C): exactness for the sampled chirp family with no footprint hypothesis `za_exponent_exact`, sampled transfer `yt_transfer_uniform`, robust programs with proved $k$-linear footprints `za_twelve_robust_uniform`, tests that are functions of segment powers `za_twelve_segment_powers`, threshold tests of arbitrary symmetric quadratic forms `za_twelve_symmetric`, sign-bit reduction `yo_main_chirp_equiv`, one-tape machines and layouts, statistical-query algorithms, explicit-feature schemes, structured circuits, determinant barrier; overview in [`GwExponent/Algebra/README.md`](GwExponent/Algebra/README.md); built with `lake build GwExponent.Algebra.All` (not a default target), audit `AxiomsAlgebra.lean` |
+| `GwPaper` | 1267 | the paper's mathematical statements and numbers: correlated ceiling `141.0 ≤ D90 < 143.0` (`Cr.ceiling_upper`, `Cr.ck_reach_141`), independent-cell ceiling `< 145.8` (`Ik.if_capped_headline`) and maximum test `≥ 145.40` (`Ik.ig_maxTest_14540_global`), Theorem S2 at $10^8, 10^9, 10^{10}$ samples and the knee (`Sg.s2_gw_*`, kernel-checked dual LP certificates) with operations per read, phase metric and template counts (`Pm.*`), max-plus tracking (`Mx.*`), Grover exponents 7 and 9 (`Qg.*`), physical limits (`Ph.*`), TAM surrogate floor (`Tm.*`), sign-bit reduction (`Yw.*`, `Yx.*`), class membership of real pipelines (`Lc.*`), model lemmas of Vernier's certificates (`Ta*`-`Tg*`); overview in [`GwPaper/README.md`](GwPaper/README.md); built with `lake build GwPaper` (not a default target), audit `AxiomsPaper.lean` |
 | `Axioms.lean` | 1 | `#print axioms` audit of 143 main results across all 13 libraries (all strictly $\subseteq$ `{propext, Classical.choice, Quot.sound}`) |
 
 No `sorry`, no `native_decide`, no custom axioms.
@@ -36,6 +37,8 @@ lake build              # all 12 libraries (first build also compiles 198 TauCet
 lake env lean Axioms.lean
 lake build GwExponent.Algebra.All   # optional: the 1352 files of GwExponent/Algebra (several minutes on 20 cores)
 lake env lean AxiomsAlgebra.lean
+lake build GwPaper                  # optional: the 1267 files of GwPaper (paper statements)
+lake env lean AxiomsPaper.lean
 ```
 
 Optional: fetching Tau Ceti's prebuilt cache (`bash .lake/packages/TauCeti/scripts/lake-cache-get.sh .` after

@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+import GwPaper.IcDefs
+
+/-!
+# Ic: kernel blocks of the detection sum `lo_D50` (8 blocks of 1000 nodes, `K = 8000`, `J = 150`)
+
+Package `IcDetLoD50Parts`. Node function `icLoD50` (`IcDefs.lean`); left nodes `k = 0 … K-1`, lower bounds (`icBndNode`).
+`icDetLoD50Part i` is the exact sum of block `i`.
+
+## Proof plan
+* Block theorems: `decide +kernel` (measured: 1000 detection nodes with `J = 150` take about 10 s CPU and
+  0.5 GB above the import footprint).
+* `icDetLoD50_parts_ok`: `intro i hi; match i, hi with | 0, _ => exact icDetLoD50_blk0 | … | n + 8, h => absurd h (by omega)`
+  (pattern `GwQ5.parts_ok`, GwQ5/Parts.lean).
+* `icDetLoD50_sum_ge`: pattern `GwQ5.nodes_ge` (GwQ5/Main.lean): `GwQ5.sum_blocks (fun k => (icLoD50 k : ℝ)) 1000 8`,
+  `Finset.sum_le_sum`, `Nat.le_of_ble_eq_true`, `GwQ5.sumR_eq` (`1000 * i + k`),
+  `exact_mod_cast`; the total: `simp only [Finset.sum_range_succ, Finset.sum_range_zero, icDetLoD50Part]; norm_num`.
+-/
+
+namespace GwPaper.Ik
+
+/-- Exact sums of the 8 blocks of `lo_D50` (lower bounds for the kernel checks). -/
+def icDetLoD50Part : ℕ → ℕ
+  | 0 => 2403196747947759241674184479390511783252739783002728918307784030027587288208147477772872522868363486526878797058411813054853364856026005703885943285076495812870386564631908048955715985441641411707983
+  | 1 => 32795682549631800040827013809343998326004859154277702413591497708610386613824107588525200092109646753622519076743831856191295619775288836671755032904581794788656845622020765689913121971467790336380283
+  | 2 => 982311211221784921244424546362907655630646935193484176910291056515270671074688063933696674829247664512090657745902751946075392775843841367988294837912346052591899744312543221894181331555442039131343875
+  | 3 => 13777864780085946243643841212275101002862861361647083670305016651909263702392736433298602715473795258884130994871435916543181486861857366490397198175289744072724877917886508182998688005871570453658639031
+  | 4 => 48426373542078158327877803729570903029494555207370016299596913773272722770781376987000461098619865340928877984462725202155628795438220918141733832077797330758872219398096909660737735660327858384748211026
+  | 5 => 62140538786333136304131686714218049392107797442012937565266500581728925554200313542744047256345370264843315731792755430292138182763264613837638076245238983543742751195394306592372126108727379884196456935
+  | 6 => 62628379671080911450151914452317913540794134138475751595680125525015676423320423248693865457411428158457472914714422531330013733341489900605622846010291644810935204523095031805165618281400526018395269457
+  | 7 => 62628947390529442504692093036062833228955692574513575839167678071405334041953415880595024533767326558096100230881971592019197708835831118291712852868129882335379072021908486740920827642830683194812642671
+  | _ => 0
+
+theorem icDetLoD50_blk0 : Nat.ble (icDetLoD50Part 0) (GwQ5.sumR icLoD50 (1000 * 0) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk1 : Nat.ble (icDetLoD50Part 1) (GwQ5.sumR icLoD50 (1000 * 1) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk2 : Nat.ble (icDetLoD50Part 2) (GwQ5.sumR icLoD50 (1000 * 2) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk3 : Nat.ble (icDetLoD50Part 3) (GwQ5.sumR icLoD50 (1000 * 3) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk4 : Nat.ble (icDetLoD50Part 4) (GwQ5.sumR icLoD50 (1000 * 4) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk5 : Nat.ble (icDetLoD50Part 5) (GwQ5.sumR icLoD50 (1000 * 5) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk6 : Nat.ble (icDetLoD50Part 6) (GwQ5.sumR icLoD50 (1000 * 6) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_blk7 : Nat.ble (icDetLoD50Part 7) (GwQ5.sumR icLoD50 (1000 * 7) 1000) = true := by
+  decide +kernel
+
+theorem icDetLoD50_parts_ok : ∀ i < 8, Nat.ble (icDetLoD50Part i) (GwQ5.sumR icLoD50 (1000 * i) 1000) = true := by
+  intro i hi
+  interval_cases i
+  · exact icDetLoD50_blk0
+  · exact icDetLoD50_blk1
+  · exact icDetLoD50_blk2
+  · exact icDetLoD50_blk3
+  · exact icDetLoD50_blk4
+  · exact icDetLoD50_blk5
+  · exact icDetLoD50_blk6
+  · exact icDetLoD50_blk7
+
+theorem icDetLoD50_sum_ge : (250619614260626959311024264889096442359954945258150129578258424941585831137624986411331995809062011255962137912343015667955481449001139073577468741190849589864847552032880438877828045868670369406690651261 : ℝ) ≤ ∑ k ∈ Finset.range 8000, (icLoD50 k : ℝ) := by
+  have hb := GwQ5.sum_blocks (fun k => (icLoD50 k : ℝ)) 1000 8
+  rw [show 1000 * 8 = 8000 from rfl] at hb
+  have hN : (250619614260626959311024264889096442359954945258150129578258424941585831137624986411331995809062011255962137912343015667955481449001139073577468741190849589864847552032880438877828045868670369406690651261 : ℝ)
+      = ∑ i ∈ Finset.range 8, (icDetLoD50Part i : ℝ) := by
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, icDetLoD50Part]
+    norm_num
+  rw [hN, hb]
+  refine Finset.sum_le_sum fun i hi => ?_
+  have h := Nat.le_of_ble_eq_true (icDetLoD50_parts_ok i (Finset.mem_range.1 hi))
+  rw [GwQ5.sumR_eq] at h
+  exact_mod_cast h
+
+end GwPaper.Ik
