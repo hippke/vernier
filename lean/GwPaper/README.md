@@ -4,7 +4,7 @@ This library proves in Lean 4 the mathematical statements and numbers of the acc
 as theorems: the correlated and independent-cell ceilings, Theorem S2 at the paper's sample budgets, the phase metric
 and template counts, max-plus tracking, the Grover exponents, the physical limits, the TAM surrogate floor, the
 sign-bit reduction of Appendix C, class membership of real pipelines, and the model lemmas behind Vernier's
-certificates. It contains 1267 Lean files. Every theorem depends only on Lean's three standard axioms (`propext`,
+certificates. It contains 1434 Lean files. Every theorem depends only on Lean's three standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`); there is no `sorry`, no `axiom`/`opaque`, no `native_decide` and no
 `implemented_by`. Numeric facts are proved by `norm_num`, Taylor bounds, or `decide +kernel` on exact rational and
 integer checkers with proved soundness lemmas (no floating-point constants and no external interval arithmetic).
@@ -13,7 +13,7 @@ All declarations live in namespaces `GwPaper.*`.
 ```bash
 cd lean
 lake build GwPaper                # not part of the default targets
-lake env lean AxiomsPaper.lean    # axiom audit of the 319 theorems of the 47 headline modules
+lake env lean AxiomsPaper.lean    # axiom audit of the 328 theorems of the 48 headline modules
 ```
 
 Every assumption is a visible model hypothesis (for example the field model `IsMIQField` or the certificate
@@ -38,13 +38,12 @@ predicate `S2CertAt`); no named hypothesis stands in for a proof.
 | Class membership of FDMT, Hough, cross-correlation pipelines; survivor caps | `GwPaper.Lc.lc_main_*` (`LcMain`) |
 | Model lemmas of Vernier's certificates (lattices, windows, retained-power laws, stage statistics) | `ta_*`, `tb_*`, `tc_*`, `td_*`, `tf_*`, `tg_*` (`TaMain` to `TgMain`, `TfInstance`) |
 | Physical orientation prior | `GwPaper.Op.*` (statements about 2F fields transfer exactly: `op_transfer_radial`; `OpMain`) |
+| Theorem S2 under the physical orientation prior: D <= 10.7 / 31.3 / 92.6 at 1e8 / 1e9 / 1e10 samples, > 2.47e10 samples at 142.37 | `GwPaper.Sp.sp_s2_phys_1e8`, `sp_s2_phys_1e9`, `sp_s2_phys_1e10`, `sp_s2_phys_kneeC` (`SpMain`) |
 | Verified numeric toolkit | `GwPaper.Nv.*` (`NvMain`) |
 
 ## Not proved here
 
 - The independent-cell upper bound 145.43 stays with `GwQ6.q2_D90_lt_dft` (Lean 4 with interval-arithmetic inputs).
-- Theorem S2 under the physical orientation prior: the reduction is proved (`op_s2_phys_of_cert`), but no
-  certificate for that prior is included; the S2 numbers above are for the isotropic prior.
 - Out of scope: measured timings and depths, fits to data, Monte Carlo values, hardware and literature statements.
 
 ## Reading the files
@@ -55,4 +54,4 @@ The header comment of a file states the mathematics and the proof plan. Comments
 statements were taken by name (for example U5 PROOFS, R8 PROOFS, UNIFY2 THEORY, the physical-limits notes), the
 design notes of each part, and the scripts that generated certificate data (for example the S2 certificate
 generator and verifier); these are not part of this repository, and the Lean statements do not depend on them.
-Generated data files (`Sd*`, `Tf*`, `Cj*`, `Cm*`, ...) are untrusted inputs: the kernel checks them.
+Generated data files (`Sd*`, `Sp*` data, `Tf*`, `Cj*`, `Cm*`, ...) are untrusted inputs: the kernel checks them.

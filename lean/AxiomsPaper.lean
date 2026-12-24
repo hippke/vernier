@@ -35,6 +35,8 @@ import GwPaper.SdMain
 import GwPaper.SfMain
 import GwPaper.ShMain
 import GwPaper.SjMain
+import GwPaper.SpKernelDemo
+import GwPaper.SpMain
 import GwPaper.TaHeadline
 import GwPaper.TaMain
 import GwPaper.TbMain
@@ -47,8 +49,8 @@ import GwPaper.TmMain
 import GwPaper.YwMain
 import GwPaper.YxMain
 
-/-! Prints the axioms of the 319 theorems and aliases stated in the 47 headline modules of `GwPaper`
-(the `*Main`, `TaHeadline` and `TfInstance` files). Build first with `lake build GwPaper`, then run
+/-! Prints the axioms of the 328 theorems and aliases stated in the 48 headline modules of `GwPaper`
+(the `*Main`, `TaHeadline` and `TfInstance` files, plus `SpKernelDemo`). Build first with `lake build GwPaper`, then run
 `lake env lean AxiomsPaper.lean`. Expected for every line: subset of `[propext, Classical.choice, Quot.sound]`
 (Lean's standard axioms; no `sorryAx`). -/
 
@@ -359,6 +361,17 @@ import GwPaper.YxMain
 #print axioms GwPaper.Sg.cops_hyps_satisfiable
 #print axioms GwPaper.Sg.cboth_example
 #print axioms GwPaper.Sg.csparse_example
+
+-- SpMain: Sp: Theorem S2 under the physical orientation prior (certificates at 10.7, 31.3, 92.6 and the knee)
+#print axioms GwPaper.Sp.sp_phys_1e8
+#print axioms GwPaper.Sp.sp_phys_1e9
+#print axioms GwPaper.Sp.sp_phys_1e10
+#print axioms GwPaper.Sp.sp_phys_kneeC
+#print axioms GwPaper.Sp.sp_s2_phys_1e8
+#print axioms GwPaper.Sp.sp_s2_phys_1e9
+#print axioms GwPaper.Sp.sp_s2_phys_1e10
+#print axioms GwPaper.Sp.sp_s2_phys_kneeC
+#print axioms GwPaper.Sp.demo_edge_valid
 
 -- TaHeadline: Ta package `TaHeadline`: retained power of the cubic phase (headline of Ta)
 #print axioms GwPaper.Ct.ta_latMis_eq
