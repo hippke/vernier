@@ -26,8 +26,10 @@ $\delta$ per stage admits frequency wandering.
 
 [![Sensitivity depth versus computing cost](https://raw.githubusercontent.com/hippke/vernier/main/docs/vernier_sensitivity_speed.png)](https://github.com/hippke/vernier/blob/main/docs/vernier_sensitivity_speed.pdf)
 
-*Sensitivity depth D<sub>90</sub> versus computing cost and wall-clock time: Vernier on one CPU core and on three GPUs
-(solid curves) compared with published searches.*
+*Sensitivity depth D<sub>90</sub> of a one-year directed search versus wall-clock time and computing cost: Vernier on one
+CPU core (red, a smooth fit to depths measured with injections, faint points) and on one GPU (RTX 5060 and A100 measured,
+B200 estimated, dashed), compared with published searches (markers; open markers: public codes of the Kaggle G2Net
+continuous-wave competition).*
 
 ## Install
 
