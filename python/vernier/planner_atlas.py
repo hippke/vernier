@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Frontier atlas (python/vernier/data/frontier.jsonl): certified rows and search designs as Vernier plans."""
 import importlib.resources
+import copy
 import json
 import math
 import os
@@ -38,7 +39,7 @@ REF_B = _shapes.REF_B
 
 
 def _coerce_ladder(row):
-    """Extract a clean [(T_k, L_k), ...] ladder from a UNIFY map.json row."""
+    """Extract a clean [(T_k, L_k), ...] ladder from an atlas map.json row."""
     raw = row.get("ladder") or []
     tr = float(row.get("T_read") or 0.0)
     t0 = float(row.get("T0") or 0.0)
@@ -64,6 +65,96 @@ def _coerce_ladder(row):
     if t0 < tr * 0.99:
         return [(t0, tr), (tr, tr)], tr
     return [(tr, tr)], tr
+
+
+# An atlas row's embedded `plan` is a design TEMPLATE. The planner conforms it before
+# certifying (AtlasShapeAdapter._plan_from_row_impl: conform_dechirp_cell + conform_plan -- the inter-segment drift
+# lattice and sc_R = 0 of ss_chain StackSlide stages, the MTF de-chirp cell prep.tile.dfd, child windows covering the
+# decoded parent cells, the final threshold sized to alpha, caps), and the row's certificate and depth belong to that
+# conformed plan (AtlasEntry.to_design). Run as-is, a template can deliver nothing near its D: injection runs of the raw
+# templates of unify-0370 / unify-0388 (ss_chain, sc_a cols.fd 2 / 20: stage-0 bank anchored on the 2 provider columns,
+# 1.3e-3 / 2.5e-3 of the drift lattice, noise-free stage 0 retains 0 of lambda) and sj-n3-e1500-r0-n3_k6_fex1_st4
+# (mtf: no de-chirp cell, child windows [1,1,1] instead of [1,2,3], x_fin 97.8 instead of the certified 106.5)
+# measured 0-1 detections at D_cert. Fail closed: refuse_atlas_template() stops injection harnesses and measured-only
+# runs from executing a template whose plan hash is not its certificate's plan hash.
+_TEMPLATE_INDEX = {}
+
+
+def _template_index():
+    """{sha256(template plan): (row id, certificate plan_sha256 or None)} over the shipped atlas files (cached)."""
+    from . import plan as _plan
+    paths = [default_atlas_path()]
+    for extra in ("frontier_scafix.jsonl", "frontier_twodof.jsonl"):
+        p = paths[0].parent / extra
+        if p.is_file():
+            paths.append(p)
+    key = tuple(str(p.resolve()) for p in paths if p.is_file())
+    if key in _TEMPLATE_INDEX:
+        return _TEMPLATE_INDEX[key]
+    # building costs ~4 s (parse + hash ~1500 plans); a small on-disk copy keyed by the files' size and mtime makes it
+    # ~10 ms for later processes (injection workers fork one child per run)
+    import hashlib
+    stamp = hashlib.sha256(json.dumps([[k, os.stat(k).st_size, os.stat(k).st_mtime_ns] for k in key]).encode()).hexdigest()
+    cdir = Path(os.environ.get("VERNIER_CACHE_DIR") or (Path.home() / ".cache" / "vernier"))
+    cfile = cdir / f"atlas_template_index_{stamp[:20]}.json"
+    try:
+        with open(cfile) as f:
+            idx = {k: tuple(v) for k, v in json.load(f).items()}
+        _TEMPLATE_INDEX[key] = idx
+        return idx
+    except (OSError, ValueError):
+        pass
+    idx = {}
+    for p in paths:
+        if not p.is_file():
+            continue
+        with open(p) as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                r = json.loads(line)
+                pl = r.get("plan")
+                if not isinstance(pl, dict):
+                    continue
+                c = r.get("cert")
+                idx[_plan.sha256(pl)] = (str(r.get("id")), c.get("plan_sha256") if isinstance(c, dict) else None)
+    _TEMPLATE_INDEX[key] = idx
+    try:
+        cdir.mkdir(parents=True, exist_ok=True)
+        tmp = cfile.with_suffix(f".tmp{os.getpid()}")
+        with open(tmp, "w") as f:
+            json.dump(idx, f)
+        os.replace(tmp, cfile)
+    except OSError:
+        pass
+    return idx
+
+
+def atlas_template_row(plan_doc):
+    """Id of the atlas row whose embedded design template is byte-identical (canonical plan sha256) to plan_doc while
+    the row's certificate belongs to another plan (the conformed one) or the row has none; else None."""
+    from . import plan as _plan
+    try:
+        sha = _plan.sha256(plan_doc)
+    except (TypeError, ValueError):
+        return None
+    hit = _template_index().get(sha)
+    if hit is None or hit[1] == sha:
+        return None
+    return hit[0]
+
+
+def refuse_atlas_template(plan_doc, what="run"):
+    """Raise ValueError when plan_doc is an atlas row's unconformed design template (atlas_template_row). Override for
+    deliberate template studies: VERNIER_ALLOW_ATLAS_TEMPLATE=1."""
+    if os.environ.get("VERNIER_ALLOW_ATLAS_TEMPLATE") == "1":
+        return
+    rid = atlas_template_row(plan_doc)
+    if rid is not None:
+        raise ValueError(
+            f"{what}: this plan is the embedded design template of atlas row {rid!r}, not its certified plan; the row's "
+            f"depth and certificate belong to the conformed plan (vernier.atlas() entry .to_design(), or the planner). "
+            f"Set VERNIER_ALLOW_ATLAS_TEMPLATE=1 to run the template deliberately.")
 
 
 def atlas_row_truncated(row):
@@ -167,7 +258,7 @@ def n4_label_mismatch(row):
 
 
 def _parse_unify_label(label, shape):
-    """Extract explicit spectra oversampling, tree, mismatch, and per-stage p metadata from UNIFY label strings."""
+    """Extract explicit spectra oversampling, tree, mismatch, and per-stage p metadata from atlas row label strings."""
     s = str(label or "")
     out = {}
     m = re.search(r"\bS_sub[ =]+(\d+)", s)
@@ -312,7 +403,7 @@ def _row_plan_from_unify(row):
         shape,
         lad,
         tr,
-        box=_shapes.REF_BOX,
+        box=_shapes.ATLAS_BOX,
         data_layout=_shapes.REF_DATA_LAYOUT,
         price_set="paper-V2",
         objective="b_incl",
@@ -375,7 +466,7 @@ def stale_certified_rows(rows=None):
 
 
 def _row_for_law(row, law):
-    """COS2: a row certified under cos2/1 read under linear/1 falls back to its linear/1 depth and certificate
+    """A row certified under cos2/1 read under linear/1 falls back to its linear/1 depth and certificate
     (recert.D_main_linear / recert_linear), so linear/1 certificates reproduce exactly. A linear/1 row stays valid
     under cos2/1 (1 - m <= cos^2(sqrt m)); it is used as stored. Rows lowered to their own re-derivation keep the
     0.1.0 values (recert.D_v010, cert_v010) for the linear/1 legacy reproduction mode only."""
@@ -383,11 +474,19 @@ def _row_for_law(row, law):
     rl = (row.get("recert") or {}).get("law", _ret.LINEAR)
     if law == _ret.LINEAR and "D_v010" in (row.get("recert") or {}):
         # legacy 0.1.0 reproduction (not a certified mode): the depth / certificate stored by 0.1.0, which lay above
-        # the row's own re-derivation (recert.D_main) and were lowered to it on 2026-12-22
+        # the row's own re-derivation (recert.D_main) and were lowered to it
         out = dict(row, D=float(row["recert"]["D_v010"]))
         if "cert_v010" in row:
             out["cert"] = row["cert_v010"]
         out.pop("cert_v010", None)
+        if isinstance(row.get("params"), dict) and row["params"].get("strip_shift"):
+            # strip-shift rows (bank shift "strip", residue-averaged certificate): 0.1.0 ran stage 0 with "per_segment"
+            out["params"] = {k: v for k, v in row["params"].items() if k != "strip_shift"}
+            if isinstance(row.get("plan"), dict):
+                plan = copy.deepcopy(row["plan"])
+                if plan["stages"][0]["bank"].get("shift") == "strip":
+                    plan["stages"][0]["bank"]["shift"] = "per_segment"
+                out["plan"] = plan
         return out
     if law != _ret.LINEAR or rl == _ret.LINEAR:
         return row
@@ -400,14 +499,55 @@ def _row_for_law(row, law):
     return out
 
 
-def load_atlas(path=None):
-    """Load frontier.jsonl into memory (cached by resolved path and retained-power law; honours $VERNIER_ATLAS)."""
+def row_uses_antenna_ab(r):
+    """The row's design uses dominant-response (antenna 'ab', 2-dof) coarse stages."""
+    par = r.get("params")
+    if isinstance(par, dict) and par.get("ab"):
+        return True
+    for sp in (r.get("plan") or {}).get("spectra", []):
+        if sp.get("antenna", "per_detector") == "ab":
+            return True
+    return False
+
+
+def row_uses_antenna_f(r):
+    """The row's design uses antenna 'f' (4-dof F-statistic sc_a) coarse stages."""
+    if r.get("antenna_f"):
+        return True
+    for sp in (r.get("plan") or {}).get("spectra", []):
+        if sp.get("antenna", "per_detector") == "f":
+            return True
+    return False
+
+
+def _scafix_rows():
+    """Certified antenna 'f' variants of the long-segment sc_a designs (N3 / MTF / SS-chain), shipped next to
+    the default atlas in data/frontier_scafix.jsonl. Loaded with the default atlas unless antenna_f=False."""
+    if "_scafix" not in _ATLAS_CACHE:
+        rows = []
+        try:
+            p = Path(str(importlib.resources.files("vernier").joinpath("data", "frontier_scafix.jsonl")))
+            if p.is_file():
+                from . import retained as _ret
+                with open(p) as f:
+                    rows = [_row_for_law(json.loads(line), _ret.current()) for line in f if line.strip()]
+        except (ModuleNotFoundError, FileNotFoundError):
+            rows = []
+        _ATLAS_CACHE["_scafix"] = rows
+    return _ATLAS_CACHE["_scafix"]
+
+
+def load_atlas(path=None, antenna_ab=False, antenna_f=None, keep_mask=False):
+    """Load frontier.jsonl into memory (cached by resolved path and retained-power law; honours $VERNIER_ATLAS). Rows
+    whose design uses antenna 'ab' (2-dof) stages are returned only with antenna_ab=True (planner knob `antenna_ab`,
+    CPU only)."""
     from . import retained as _ret
     p = Path(path) if path else default_atlas_path()
     law = _ret.current()
     key = (str(p.resolve()), law)
     if key in _ATLAS_CACHE:
-        return _ATLAS_CACHE[key]
+        rows = _ATLAS_CACHE[key]
+        return _with_options(rows, path, antenna_ab, antenna_f, keep_mask)
     if not p.is_file():
         raise FileNotFoundError(f"atlas file not found: {p}")
     rows = []
@@ -416,7 +556,63 @@ def load_atlas(path=None):
             if line.strip():
                 rows.append(_row_for_law(json.loads(line), law))
     _ATLAS_CACHE[key] = rows
-    return rows
+    return _with_options(rows, path, antenna_ab, antenna_f, keep_mask)
+
+
+def _with_options(rows, path, antenna_ab, antenna_f, keep_mask=False):
+    """Option rows of the default atlas: 2-dof rows (antenna_ab, default off) and antenna 'f' rows
+    (antenna_f: default on, i.e. None = $VERNIER_ANTENNA_F != "0")."""
+    if antenna_f is None:
+        antenna_f = os.environ.get("VERNIER_ANTENNA_F", "1") != "0"
+    out = [r for r in rows if (antenna_ab or not row_uses_antenna_ab(r)) and (antenna_f or not row_uses_antenna_f(r))]
+    if path is None:
+        if antenna_ab:
+            out = out + _twodof_rows()
+        if antenna_f and not os.environ.get("VERNIER_ATLAS"):   # a custom atlas ($VERNIER_ATLAS) is taken as is
+            out = out + _scafix_rows()
+        if keep_mask and not os.environ.get("VERNIER_ATLAS"):
+            out = out + _keep_rows()
+    return out
+
+
+def _keep_rows():
+    """Certified keep-mask designs (N2 family certifier with the keep override: dof 2 x kept, keep thresholds,
+    kept-term capture), shipped in data/frontier_keep.jsonl; reference box only (rows carry the keep plan and no
+    params); used only with the planner knob keep_mask."""
+    if "_keep" not in _ATLAS_CACHE:
+        rows = []
+        try:
+            p = Path(str(importlib.resources.files("vernier").joinpath("data", "frontier_keep.jsonl")))
+            if p.is_file():
+                with open(p) as f:
+                    rows = [json.loads(line) for line in f if line.strip()]
+        except (ModuleNotFoundError, FileNotFoundError):
+            rows = []
+        _ATLAS_CACHE["_keep"] = rows
+    return _ATLAS_CACHE["_keep"]
+
+
+def _twodof_rows():
+    """Certified designs with dominant-response (2-dof) coarse stages, shipped next to the default atlas in
+    data/frontier_twodof.jsonl (family N2 law with the antenna_ab retained factor); used only with antenna_ab=True."""
+    if "_twodof" not in _ATLAS_CACHE:
+        rows = []
+        try:
+            p = Path(str(importlib.resources.files("vernier").joinpath("data", "frontier_twodof.jsonl")))
+            if p.is_file():
+                with open(p) as f:
+                    rows = [json.loads(line) for line in f if line.strip()]
+        except (ModuleNotFoundError, FileNotFoundError):
+            rows = []
+        _ATLAS_CACHE["_twodof"] = rows
+    return _ATLAS_CACHE["_twodof"]
+
+
+def row_executable(r):
+    """False for atlas rows flagged certified-but-not-executable ("executable": false): the conformed reference plan
+    exceeds the executor's int32 children-bank reach (bank.c region_cbox, twins_bank.children_reach). The row keeps
+    its D and certificate; the planner never picks it."""
+    return r.get("executable", True) is not False
 
 
 def nearest_seeds(
@@ -435,11 +631,15 @@ def nearest_seeds(
         pool = [r for r in pool if r.get("params") is not None]
     if certified_only:
         pool = [r for r in pool if r.get("certified")]
+    # rows flagged not executable (the executor's int32 children reach, twins_bank.children_reach) are never seeds
+    pool = [r for r in pool if row_executable(r)]
     if not pool:
         return []
 
-    # P5: seed directly in measured wall-clock time when time_costs is available
-    if time_costs and objective in ("core_s", "wall_s", "wall_1t", "wall_8t"):
+    # P5: seed directly in measured wall-clock time when time_costs is available (also on degenerate boxes,
+    # whose time_costs are the rows' prices on the box in the objective's units)
+    if time_costs and (objective in ("core_s", "wall_s", "wall_1t", "wall_8t") or
+                       (box is not None and _shapes.box_is_degenerate(box))):
         timed_pool = [r for r in pool if r["id"] in time_costs]
         if timed_pool:
             bud = max(1e-12, float(budget))

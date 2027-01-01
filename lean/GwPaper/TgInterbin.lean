@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: interbinning residual and type (R8 sect. 4)
 
 Sub-part Tg (group Ct), package `TgInterbin`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS sect. 4: "the residual R'_s = X_s - u_s - m_s is uniform on [-1/4, 1/4], the type of m_s (integer or half-integer) is an independent fair coin"; R9 Lemma FDMT-0.
+Source: the R8 segment-law notes, sect. 4: "the residual R'_s = X_s - u_s - m_s is uniform on [-1/4, 1/4], the type of m_s (integer or half-integer) is an independent fair coin"; R9 Lemma FDMT-0.
 
 ## Statement
 For `u ~ U[0,1)` and any fixed `X`, the residual of `X - u` to the nearest point of the half-integer grid `(1/2)ℤ`

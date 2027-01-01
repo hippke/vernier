@@ -4,7 +4,7 @@ import GwExponent.Footprint.Defs
 /-!
 # Group Ye: shared definitions (the five-order extension estimate and the k-linear footprints)
 
-Architect: Ye (r54_arch, 2026-12-23). Sub-parts Ya, Yb, Yc, Yd, Yf, Yg, Yh import this file.
+Sub-parts Ya, Yb, Yc, Yd, Yf, Yg, Yh import this file.
 Source: `EXTENSION.md` (sect. A-D), `THEOREM.md`,
 `THEOREM.md` sect. 1-2. Map of the proof: the design report.
 

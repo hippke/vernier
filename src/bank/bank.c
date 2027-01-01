@@ -62,6 +62,20 @@ vn_status vn__box_bounds(const vn_box *box, double lo[3], double hi[3]) {
                     l = fmin(l, v);
                     h = fmax(h, v);
                 }
+        if (box->fdd_k_hi > 0) { /* age cap of the wedge (tiles.c box_bounds, same operations) */
+            double tf = tau_fdd(box);
+            double cap = box->fdd_k_hi * box->f[1] / (tf * tf);
+            l = fmin(l, cap);
+            h = fmin(h, cap);
+        }
+        /* Age-consistent cap of the bounding rectangle (tiles.c box_bounds, same operations). With an age cap
+         * k_hi the rectangle stays the age box's (lattice anchor O and tiling of the per-tile age box design, so the
+         * region's lattice is the age box's and its templates a subset of them); per-tile cells are capped either way. */
+        if (box->fdd_age_tau_s > 0 && !(box->fdd_k_hi > 0)) {
+            double cap = vn__agecons_cap(box->fdd_age_tau_s, lo[1], hi[1], box->f[0]);
+            l = fmin(l, cap);
+            h = fmin(h, cap);
+        }
         lo[2] = l;
         hi[2] = h;
     } else {
@@ -71,6 +85,24 @@ vn_status vn__box_bounds(const vn_box *box, double lo[3], double hi[3]) {
 }
 
 /* ---------------------------------------------------------------------------------------------- covering geometry */
+/* [111]-oriented A3* (vn_bank_spec.orient = 1). M = R S in units of a/2: S maps the parity lattice
+ * {n0 = n1 = n2 mod 2} onto itself with S (2,0,0) = (1,1,1) (S e0 = (1,1,1)/2, S e1 = e1, S e2 = (-3,3,1)/2, det 1),
+ * R the rotation with rows (1,1,1)/sqrt3, (-1,2,-1)/sqrt6, (-1,0,1)/sqrt2 (sign of row 2 chosen so M22 > 0).
+ * M is upper triangular, so gen = U^-1 M (a/2) keeps a pure-f column 0 and the back-substitution enumeration.
+ * The covering ball of radius sqrt(5)/2 (in a/2 units) is {c : c^T M^T M c <= 5/4} in c space: C^-1 = 5/4 (M^T M)^-1. */
+const double VN_A3_M111[3][3] = {
+    {0.86602540378443864676, 0.57735026918962576451, 0.28867513459481288225},
+    {0.0, 0.81649658092772603273, 1.63299316185545206546},
+    {0.0, 0.0, 1.41421356237309504880}};
+
+static void cinv_m111(double C[3][3]) {
+    /* 5/4 (M^T M)^-1 = 5/4 M^-1 M^-T, M^-1 upper triangular */
+    double Mi[3][3];
+    vn__inv_upper(VN_A3_M111, 3, Mi);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) C[i][j] = 1.25 * (Mi[i][0] * Mi[j][0] + Mi[i][1] * Mi[j][1] + Mi[i][2] * Mi[j][2]);
+}
+
 static void cinv_diag(const vn_bank_tile *b, double ci[3]) {
     int nd = vn__bank_ndim(b);
     for (int d = 0; d < 3; d++) ci[d] = 0.0;
@@ -86,7 +118,21 @@ static void cinv_diag(const vn_bank_tile *b, double ci[3]) {
 }
 
 void vn__cover_Q(const vn_bank_tile *b, double Q[3][3]) {
+    if (b->is_pattern) {
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) Q[i][j] = b->pat_cover_Q[i][j];
+        return;
+    }
     double ci[3];
+    if (b->kind == VN_BANK_A3STAR && b->orient == 1) {
+        double C[3][3], T[3][3];
+        cinv_m111(C);
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) T[i][j] = b->gen[i][0] * C[0][j] + b->gen[i][1] * C[1][j] + b->gen[i][2] * C[2][j];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) Q[i][j] = T[i][0] * b->gen[j][0] + T[i][1] * b->gen[j][1] + T[i][2] * b->gen[j][2];
+        return;
+    }
     cinv_diag(b, ci);
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++)
@@ -131,6 +177,32 @@ vn_status vn__region_make(const vn_bank_tile *b, const vn_box *box, const vn_til
     if (s != VN_OK) return s;
     memset(r, 0, sizeof *r);
     for (int d = 0; d < 3; d++) r->O[d] = 0.5 * (lo[d] + hi[d]);
+    /* Per-tile box: replaces the fd / fdd ranges by the tile's own (vn_plan_tile: the box at the tile's
+     * f_hi plus the plans' largest covering f pad, capped at f_max); the lattice origin O stays the global box centre,
+     * so every tile realises the same global lattice and only the region differs. Only the f faces are tile faces. */
+    int per_tile = box->rect_at_fmax == VN_BOX_PER_TILE;
+    if (per_tile) {
+        if (!(tile->fd[0] <= tile->fd[1]) || !(tile->fdd[0] <= tile->fdd[1])) return VN_EINVAL;
+        lo[1] = tile->fd[0];
+        hi[1] = tile->fd[1];
+        lo[2] = tile->fdd[0];
+        hi[2] = tile->fdd[1];
+        /* a dimension the bank does not resolve (gen[d][d] = 0: one row at O[d]) keeps its row at the centre of the
+         * tile's own range, as the rectangle does (there O[d] is the centre of every tile's range) */
+        for (int d = 1; d < 3; d++)
+            if (!is_active(b, d)) r->O[d] = 0.5 * (lo[d] + hi[d]);
+    }
+    /* per-f box (rect_at_fmax false): the region is the age polytope, so an unresolved dimension's one row at the
+     * global box centre can lie outside a low-f tile's part of it (fd: -f_max / (2 tau) < -f_tile / tau); put it at the
+     * centre of the tile's per-f range, as the rectangle and the per-tile box do */
+    if (!box->rect_at_fmax) {
+        double ft = fmin(tile->f[1], hi[0]);
+        if (!is_active(b, 1) && box->fd_rule == VN_FD_AGE) r->O[1] = -0.5 * ft / box->tau_s;
+        if (!is_active(b, 2) && box->fdd_rule == VN_FDD_AGE) {
+            double tf = tau_fdd(box);
+            r->O[2] = 0.5 * box->fdd_k_hi * ft / (tf * tf);
+        }
+    }
     r->tc[0] = tile->f_c;
     r->tc[1] = tile->fd_c;
     r->tc[2] = tile->fdd_c;
@@ -176,9 +248,80 @@ vn_status vn__region_make(const vn_bank_tile *b, const vn_box *box, const vn_til
         r->blo[2] = lo[2] - pm[2];
         r->bhi[2] = hi[2] + pp[2];
     }
+    /* Per-tile braking region n_lo fd^2 / f <= fdd <= n_hi fd^2 / f inside the tile's (cell's) fd range
+     * [fd_lo, fd_hi] (fd_hi <= 0) as a convex polytope in (fd, fdd) of halfspaces only, so that every membership path
+     * (CPU and GPU) stays exact:
+     *  - upper: the chord of c_hi fd^2 over [fd_lo, fd_hi]; the region lies below c_hi fd^2, which lies below its chord
+     *    on that interval (the sources a cell must cover have fd in it);
+     *  - lower: tangents of c_lo fd^2 at fd_lo (1, 3/4, 1/2, 1/4); the region lies above the convex parabola.
+     * The sources of an f tile have f in [f_tile_lo - delta, f_tile_hi + delta] (tiles.c); with the tile width W >= delta:
+     * c_hi = n_hi / max(f_min, f_tile_lo - W) >= n_hi / f and c_lo = n_lo / min(f_max, f_tile_hi + W) <= n_lo / f, valid
+     * for every fd / fdd cell of the tile; 1e-12 outward margins for rounding. */
+    /* Unresolved dimensions (curved region and braking polytope): a dimension the bank does not resolve (gen[d][d] = 0)
+     * has one row at the tile's centre O[d] that stands for the tile's whole range [lo[d], hi[d]] (the stage tolerates
+     * it by design), so a face with a component along it is moved out by |n_d| times the half range ext[d] (the row
+     * covers every source within ext[d] of it in that dimension); without this the braking faces cut sources whose fdd
+     * (fd) differs from the row's. ext = 0 for resolved dimensions (unchanged). */
+    double ext[3] = {0.0, 0.0, 0.0};
+    if (per_tile)
+        for (int d = 1; d < 3; d++)
+            if (!is_active(b, d)) ext[d] = 0.5 * (hi[d] - lo[d]);
+    if (per_tile && box->fdd_rule == VN_FDD_BRAKING && tile->fd[1] <= 0.0 && tile->fd[0] < tile->fd[1] &&
+        box->fdd_n[0] >= 0.0 && box->fdd_n[1] > box->fdd_n[0]) {
+        double a = tile->fd[0], bq = tile->fd[1];
+        double W = tile->f[1] - tile->f[0];
+        double fl = tile->f[0] - W, fh = tile->f[1] + W;
+        if (fl < box->f[0]) fl = box->f[0];
+        if (fh > box->f[1]) fh = box->f[1];
+        double c_hi = box->fdd_n[1] / fl * (1.0 + 1e-12);
+        double c_lo = box->fdd_n[0] / fh * (1.0 - 1e-12);
+        double nc[3] = {0.0, -c_hi * (a + bq), 1.0};
+        add_hs(r, nc[0], nc[1], nc[2],
+               -c_hi * a * bq + (pad ? vn__pad(b, nc) : 0.0) + (fabs(nc[1]) * ext[1] + fabs(nc[2]) * ext[2]), 0);
+        if (c_lo > 0.0) {
+            static const double fr[4] = {1.0, 0.75, 0.5, 0.25};
+            for (int i = 0; i < 4; i++) {
+                double t = a * fr[i];
+                double nt[3] = {0.0, 2.0 * c_lo * t, -1.0};
+                add_hs(r, nt[0], nt[1], nt[2],
+                       c_lo * t * t + (pad ? vn__pad(b, nt) : 0.0) + (fabs(nt[1]) * ext[1] + fabs(nt[2]) * ext[2]), 0);
+            }
+        }
+    }
+    /* Age-consistent face. A source with a constant braking index n >= 0 and a true age t >= tau_a obeys
+     * fdd <= |fd| / tau_a + fd^2 / f (docs/method.md: t = f / ((n - 1) |fd|) (1 - (f / f_i)^(n - 1)) < f / ((n - 1) |fd|)
+     * for n > 1, so n < 1 + f / (tau_a |fd|); n <= 1 gives fdd <= fd^2 / f). With fd in the cell's [fd_lo, fd_hi]
+     * (fd_hi <= 0) and f >= fl (as the chord above): |fd| / tau_a + fd^2 / f <= -s fd + c fd^2 <= -s fd + chord of c fd^2,
+     * s = (1 / tau_a)(1 + 1e-12), c = (1 / fl)(1 + 1e-12): one halfspace fdd + (s - c (fd_lo + fd_hi)) fd <= -c fd_lo fd_hi,
+     * padded like the chord (covering support, unresolved dimensions). It is intersected with the braking polytope. */
+    if (per_tile && box->fdd_rule == VN_FDD_BRAKING && box->fdd_age_tau_s > 0 && tile->fd[1] <= 0.0 &&
+        tile->fd[0] < tile->fd[1]) {
+        double a = tile->fd[0], bq = tile->fd[1];
+        double W = tile->f[1] - tile->f[0];
+        double fl = tile->f[0] - W;
+        if (fl < box->f[0]) fl = box->f[0];
+        double c = (1.0 / fl) * (1.0 + 1e-12);
+        double sl = (1.0 / box->fdd_age_tau_s) * (1.0 + 1e-12);
+        double na[3] = {0.0, sl - c * (a + bq), 1.0};
+        add_hs(r, na[0], na[1], na[2],
+               -c * a * bq + (pad ? vn__pad(b, na) : 0.0) + (fabs(na[1]) * ext[1] + fabs(na[2]) * ext[2]), 0);
+    }
+    /* Exact curved braking test (on top of the polytope above, which it refines; vn__curved_fbounds). The
+     * covering set of a lattice point lies in the axis box of half widths w_d = max(pad(+e_d), pad(-e_d)) (the
+     * support of the set in +-e_d), so a point is kept iff that box meets the braking region of the tile's (cell's) fd
+     * range; for a column (fd, fdd) this is one f interval. */
+    if (per_tile && box->fdd_curved && box->fdd_rule == VN_FDD_BRAKING && box->fdd_n[0] >= 0.0 &&
+        box->fdd_n[1] >= box->fdd_n[0]) {
+        r->cv = 1;
+        r->cv_n[0] = box->fdd_n[0];
+        r->cv_n[1] = box->fdd_n[1];
+        for (int d = 0; d < 3; d++) r->cv_w[d] = (pp[d] > pm[d] ? pp[d] : pm[d]) + ext[d];
+        r->cv_fd[0] = tile->fd[0];
+        r->cv_fd[1] = tile->fd[1];
+    }
     if (tile_faces) {
         const double *tl[3] = {tile->f, tile->fd, tile->fdd};
-        for (int d = 0; d < 3; d++) {
+        for (int d = 0; d < (per_tile ? 1 : 3); d++) {
             double tol = 1e-12 * (fabs(lo[d]) + fabs(hi[d]));
             double nl[3] = {0, 0, 0};
             if (tl[d][0] > lo[d] + tol) { /* closed lower face theta_d >= tile lo */
@@ -207,6 +350,41 @@ vn_status vn__region_make(const vn_bank_tile *b, const vn_box *box, const vn_til
 
 static int parity_of(int64_t x) { return (int)(x & 1); }
 
+/* Per-column f interval of the curved braking test. A lattice point p = (f, fd, fdd) is kept iff its covering
+ * box [f +- w0] x [fd +- w1] x [fdd +- w2] meets R = { n_lo fd'^2 / f' <= fdd' <= n_hi fd'^2 / f', fd' in [fd_a, fd_b] }.
+ * With I = [fd - w1, fd + w1] cut to [fd_a, fd_b], q_max = max I^2, q_min = min I^2 (0 if 0 in I), a source x in R
+ * covered by p satisfies fdd - w2 <= n_hi q_max / (f - w0) and fdd + w2 >= n_lo q_min / (f + w0), i.e.
+ *   f <= F_h = w0 + n_hi q_max / (fdd - w2)  (if fdd - w2 > 0; else no upper bound),
+ *   f >= F_l = n_lo q_min / (fdd + w2) - w0  (if n_lo q_min > 0; then fdd + w2 > 0 is required).
+ * Outward margins 1e-12 (relative) on fdd - w2, fdd + w2 and both bounds cover the rounding of every operation. An
+ * empty cut interval I (only by rounding: the fd halfspaces bound fd to [fd_a - w1, fd_b + w1]) uses the nearest
+ * endpoint. Repeated bit for bit by children.c (through this function), python/vernier/twins_bank.py and the GPU. */
+int vn__curved_fbounds(const vn__region *r, double fd, double fdd, double *Fl, double *Fh) {
+    double w0 = r->cv_w[0], w1 = r->cv_w[1], w2 = r->cv_w[2];
+    double a = fd - w1, c = fd + w1;
+    if (a < r->cv_fd[0]) a = r->cv_fd[0];
+    if (c > r->cv_fd[1]) c = r->cv_fd[1];
+    if (a > c) {
+        if (fd > r->cv_fd[1]) a = c;
+        else c = a;
+    }
+    double a2 = a * a, c2 = c * c;
+    double qmax = a2 > c2 ? a2 : c2;
+    double qmin = (a <= 0.0 && c >= 0.0) ? 0.0 : (a2 < c2 ? a2 : c2);
+    double m = 1e-12 * (fabs(fdd) + w2);
+    *Fl = -INFINITY;
+    *Fh = INFINITY;
+    double du = fdd - w2 - m;
+    if (du > 0.0) *Fh = (w0 + r->cv_n[1] * qmax / du) * (1.0 + 1e-12);
+    double nl = r->cv_n[0] * qmin;
+    if (nl > 0.0) {
+        double dl = fdd + w2 + m;
+        if (!(dl > 0.0)) return 0;
+        *Fl = (nl / dl) * (1.0 - 1e-12) - w0 * (1.0 + 1e-12);
+    }
+    return 1;
+}
+
 static int column_range_clamped(const vn_bank_tile *b, const vn__region *r, int64_t N1, int64_t N2, double xl,
                                 double xh, int64_t *lo, int64_t *hi) {
     double x1 = (double)N1 + b->shift[1];
@@ -231,9 +409,21 @@ static int column_range_clamped(const vn_bank_tile *b, const vn__region *r, int6
             if (bound > xl) xl = bound;
         }
     }
+    if (r->cv) { /* the curved braking f interval of this column */
+        double Fl, Fh;
+        if (!vn__curved_fbounds(r, fd, fdd, &Fl, &Fh)) return 0;
+        if (Fh < INFINITY) {
+            double bound = floor((Fh - fb) / b->gen[0][0] - b->shift[0]);
+            if (bound < xh) xh = bound;
+        }
+        if (Fl > -INFINITY) {
+            double bound = ceil((Fl - fb) / b->gen[0][0] - b->shift[0]);
+            if (bound > xl) xl = bound;
+        }
+    }
     if (!(xl <= xh)) return 0;
     int64_t L = (int64_t)xl, H = (int64_t)xh;
-    if (vn__is_parity(b->kind)) {
+    if (vn__is_parity(b->kind) && !b->is_pattern) {
         int p = parity_of(N1);
         if (parity_of(L) != p) L++;
         if (parity_of(H) != p) H--;
@@ -251,9 +441,10 @@ int vn__column_range(const vn_bank_tile *b, const vn__region *r, int64_t N1, int
 }
 
 int vn__region_contains(const vn_bank_tile *b, const vn__region *r, const int64_t N[3]) {
-    if (b->kind == VN_BANK_A3STAR && (parity_of(N[0]) != parity_of(N[1]) || parity_of(N[1]) != parity_of(N[2])))
+    if (b->kind == VN_BANK_A3STAR && !b->is_pattern &&
+        (parity_of(N[0]) != parity_of(N[1]) || parity_of(N[1]) != parity_of(N[2])))
         return 0;
-    if (b->kind == VN_BANK_A2STAR && parity_of(N[0]) != parity_of(N[1])) return 0;
+    if (b->kind == VN_BANK_A2STAR && !b->is_pattern && parity_of(N[0]) != parity_of(N[1])) return 0;
     for (int d = 1; d < 3; d++)
         if (!is_active(b, d) && N[d] != 0) return 0;
     int64_t lo, hi;
@@ -315,7 +506,14 @@ static vn_status region_cbox(const vn_bank_tile *b, const vn__region *r, int32_t
         double fl = saturate->f[0] - w, fh = saturate->f[1] + w;
         double a = (fl - r->O[0]) / b->gen[0][0] - b->shift[0] - (double)r->nt[0];
         double c = (fh - r->O[0]) / b->gen[0][0] - b->shift[0] - (double)r->nt[0];
-        if (!(fabs(a) < 0.5 * VN_CBOX_LIM && fabs(c) < 0.5 * VN_CBOX_LIM)) return VN_ERANGE;
+        if (!(fabs(a) < 0.5 * VN_CBOX_LIM && fabs(c) < 0.5 * VN_CBOX_LIM)) {
+            /* known limit (int32 c box of vn_bank_tile): fail with a reason instead of a bare VN_ERANGE */
+            vn_x_set_error("children bank: tile f range [%.6g, %.6g] Hz plus band %.4g Hz spans more than +-%.4g Hz of "
+                           "this stage's lattice (f step %.3g Hz) around the tile offset, beyond the int32 index range of "
+                           "vn_bank_tile; use narrower f tiles (prep.tile.df_hz) or a coarser child lattice",
+                           saturate->f[0], saturate->f[1], w, 0.5 * VN_CBOX_LIM * fabs(b->gen[0][0]), fabs(b->gen[0][0]));
+            return VN_ERANGE;
+        }
     }
     for (int d = 0; d < 3; d++) {
         double l = Nl[d] - (double)r->nt[d], h = Nh[d] - (double)r->nt[d] + 1.0;
@@ -332,58 +530,124 @@ static vn_status region_cbox(const vn_bank_tile *b, const vn__region *r, int32_t
     return VN_OK;
 }
 
+/* Generator of a metric lattice (A3*, A2*) of a stage, as vn_bank_realise sets it (the same operations in
+ * the same order): U^-1 sc, then the f-axis contraction (integer stride q f_bin or a given factor). gen is zeroed
+ * first; lk is the lattice kind (bank kind, or bank.lattice of a children bank). */
+vn_status vn__lattice_gen(const vn_stage_spec *st, vn_bank_kind lk, double gen[3][3]) {
+    const vn_bank_spec *bs = &st->bank;
+    double t_c = bs->t_centre;
+    memset(gen, 0, 9 * sizeof(double));
+    if (lk != VN_BANK_A3STAR && lk != VN_BANK_A2STAR) return VN_EINVAL;
+    if (!(bs->mu > 0)) return VN_EINVAL;
+    int n = lk == VN_BANK_A3STAR ? 3 : 2;
+    double G[3][3], U[3][3], Ui[3][3];
+    vn_status s = vn__stage_metric(st, bs->metric, t_c, G);
+    if (s != VN_OK) return s;
+    if ((s = vn__chol_upper(G, n, U)) != VN_OK) return s;
+    vn__inv_upper(U, n, Ui);
+    double R = sqrt(bs->mu);
+    double sc[3];
+    if (n == 3) {
+        double a = 4.0 * R / sqrt(5.0);
+        sc[0] = sc[1] = sc[2] = 0.5 * a;
+    } else {
+        double a = sqrt(3.0) * R;
+        sc[0] = 0.5 * a;
+        sc[1] = 0.5 * a * sqrt(3.0);
+        sc[2] = 0.0;
+    }
+    if (n == 3 && bs->orient == 1 && lk == VN_BANK_A3STAR && bs->kind == VN_BANK_A3STAR) {
+        /* orient 1: [111] along f, gen = U^-1 M (a/2); contraction along the whitened f axis = row 0 of M */
+        double W[3][3];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) W[i][j] = VN_A3_M111[i][j] * sc[0];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) gen[i][j] = Ui[i][0] * W[0][j] + Ui[i][1] * W[1][j] + Ui[i][2] * W[2][j];
+        double fbin = bs->f_bin_hz;
+        double kap = 1.0, g00 = 0.0;
+        if (fbin > 0 && (bs->f_stride_q0 > 0 || bs->contraction > 0)) {
+            double step = 2.0 * gen[0][0];
+            double q = bs->f_stride_q0 > 0 ? (double)bs->f_stride_q0 : floor(step / fbin);
+            if (q < 1.0) q = 1.0;
+            if (q * fbin > step * (1.0 + 1e-12)) return VN_EINVAL; /* an expansion would break the covering */
+            g00 = 0.5 * (q * fbin);
+            kap = g00 / gen[0][0];
+        } else if (fbin > 0 && st->combine.kind == VN_COMB_INCOH_DIRECT && st->combine.variant == VN_VAR_BCC) {
+            if (fbin > 2.0 * gen[0][0] * (1.0 + 1e-12)) return VN_EINVAL;
+        } else if (bs->contraction > 0) {
+            if (bs->contraction > 1.0) return VN_EINVAL;
+            kap = bs->contraction;
+            g00 = gen[0][0] * kap;
+        } else if (bs->f_stride_q0 > 0) {
+            return VN_EINVAL;
+        }
+        if (kap != 1.0) {
+            /* gen <- U^-1 diag(kap, 1, 1) W: only row 0 changes, by (kap - 1) Ui00 W[0][j] (Ui column 0 is pure f) */
+            gen[0][1] += (kap - 1.0) * Ui[0][0] * W[0][1];
+            gen[0][2] += (kap - 1.0) * Ui[0][0] * W[0][2];
+            gen[0][0] = g00;
+        }
+        return VN_OK;
+    }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) gen[i][j] = Ui[i][j] * sc[j];
+    /* contraction of the f axis (column 0 is pure f): integer stride q f_bin (Lemma F3) or a given factor */
+    double fbin = bs->f_bin_hz;
+    const vn_combine_spec *cs = &st->combine;
+    int need_fbin = ((cs->kind == VN_COMB_COH_DIRECT && cs->variant != VN_VAR_SPAN_DFT && cs->G <= 1) ||
+                     (cs->kind == VN_COMB_INCOH_DIRECT && cs->variant == VN_VAR_BCC));
+    if (fbin > 0 && (bs->f_stride_q0 > 0 || bs->contraction > 0)) {
+        double step = 2.0 * gen[0][0];
+        double q = bs->f_stride_q0 > 0 ? (double)bs->f_stride_q0 : floor(step / fbin);
+        if (q < 1.0) q = 1.0;
+        if (q * fbin > step * (1.0 + 1e-12)) return VN_EINVAL; /* an expansion would break the covering */
+        gen[0][0] = 0.5 * (q * fbin);
+    } else if (fbin > 0 && need_fbin) {
+        double step = 2.0 * gen[0][0];
+        if (fbin > step * (1.0 + 1e-12)) return VN_EINVAL; /* unrealisable on FFT bins (q >= 1 breaks covering) */
+    } else if (bs->contraction > 0) {
+        if (bs->contraction > 1.0) return VN_EINVAL;
+        gen[0][0] = gen[0][0] * bs->contraction;
+    } else if (bs->f_stride_q0 > 0) {
+        return VN_EINVAL; /* integer stride needs the bin width (vn_bank_spec.f_bin_hz) */
+    }
+    return VN_OK;
+}
+
 /* ---------------------------------------------------------------------------------------------- realise */
 /* ABI 3 (R1): the geometry (f_bin_hz, step, t_centre, nest_cell) comes from st->bank, filled by the plan decoder */
-vn_status vn_bank_realise(const vn_stage_spec *st, const vn_box *box, const vn_tile_geom *tile,
-                          const vn_rng_stream *rng, vn_bank_tile *out) {
-    if (!st || !box || !tile || !out) return VN_EINVAL;
+/* kind and generator of a stage's bank (no shift, no region): the part of vn_bank_realise that does not depend on the
+ * tile. Also used for the covering f pad of a per-tile box (vn__stage_fpad). */
+static vn_status bank_gen(const vn_stage_spec *st, vn_bank_tile *out) {
     const vn_bank_spec *bs = &st->bank;
     vn_bank_kind lk = bs->kind == VN_BANK_CHILDREN ? bs->lattice : bs->kind;
     if (lk < VN_BANK_FFTGRID || lk > VN_BANK_RECT_FMEAN) return VN_EINVAL;
-    if (bs->shift != VN_SHIFT_NONE && !rng) return VN_EINVAL;
     double t_c = bs->t_centre;
     memset(out, 0, sizeof *out);
     out->kind = lk;
     if (lk == VN_BANK_A3STAR || lk == VN_BANK_A2STAR) {
-        if (!(bs->mu > 0)) return VN_EINVAL;
-        int n = lk == VN_BANK_A3STAR ? 3 : 2;
-        double G[3][3], U[3][3], Ui[3][3];
-        vn_status s = vn__stage_metric(st, bs->metric, t_c, G);
+        vn_status s = vn__lattice_gen(st, lk, out->gen);
         if (s != VN_OK) return s;
-        if ((s = vn__chol_upper(G, n, U)) != VN_OK) return s;
-        vn__inv_upper(U, n, Ui);
-        double R = sqrt(bs->mu);
-        double sc[3];
-        if (n == 3) {
-            double a = 4.0 * R / sqrt(5.0);
-            sc[0] = sc[1] = sc[2] = 0.5 * a;
-        } else {
-            double a = sqrt(3.0) * R;
-            sc[0] = 0.5 * a;
-            sc[1] = 0.5 * a * sqrt(3.0);
-            sc[2] = 0.0;
-        }
-        for (int i = 0; i < 3; i++)
-            for (int j = 0; j < 3; j++) out->gen[i][j] = Ui[i][j] * sc[j];
-        /* contraction of the f axis (column 0 is pure f): integer stride q f_bin (Lemma F3) or a given factor */
-        double fbin = bs->f_bin_hz;
-        const vn_combine_spec *cs = &st->combine;
-        int need_fbin = ((cs->kind == VN_COMB_COH_DIRECT && cs->variant != VN_VAR_SPAN_DFT && cs->G <= 1) ||
-                         (cs->kind == VN_COMB_INCOH_DIRECT && cs->variant == VN_VAR_BCC));
-        if (fbin > 0 && (bs->f_stride_q0 > 0 || bs->contraction > 0)) {
-            double step = 2.0 * out->gen[0][0];
-            double q = bs->f_stride_q0 > 0 ? (double)bs->f_stride_q0 : floor(step / fbin);
-            if (q < 1.0) q = 1.0;
-            if (q * fbin > step * (1.0 + 1e-12)) return VN_EINVAL; /* an expansion would break the covering */
-            out->gen[0][0] = 0.5 * (q * fbin);
-        } else if (fbin > 0 && need_fbin) {
-            double step = 2.0 * out->gen[0][0];
-            if (fbin > step * (1.0 + 1e-12)) return VN_EINVAL; /* unrealisable on FFT bins (q >= 1 breaks covering) */
-        } else if (bs->contraction > 0) {
-            if (bs->contraction > 1.0) return VN_EINVAL;
-            out->gen[0][0] = out->gen[0][0] * bs->contraction;
-        } else if (bs->f_stride_q0 > 0) {
-            return VN_EINVAL; /* integer stride needs the bin width (vn_bank_spec.f_bin_hz) */
+        out->orient = (lk == VN_BANK_A3STAR && bs->kind == VN_BANK_A3STAR) ? bs->orient : 0;
+        if (bs->kind == VN_BANK_CHILDREN && bs->enclosure == VN_ENCL_PATTERN) {
+            /* Pattern children live on the refined Z^3 grid gen / M (no A3* parity
+               filter in vn__region_contains) and cover sources within mu * pattern_tmax in the stage metric. */
+            if (!(bs->mu > 0.0) || !(bs->pattern_tmax > 0.0) || bs->pattern_M < 1) return VN_EINVAL;
+            double G[3][3], U[3][3], Ui[3][3];
+            int n = lk == VN_BANK_A3STAR ? 3 : 2;
+            if ((s = vn__stage_metric(st, bs->metric, t_c, G)) != VN_OK) return s;
+            if ((s = vn__chol_upper(G, n, U)) != VN_OK) return s;
+            vn__inv_upper(U, n, Ui);
+            double mu_eff = bs->mu * bs->pattern_tmax;
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    out->pat_cover_Q[i][j] = mu_eff * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2]);
+            out->is_pattern = 1;
+            if (bs->pattern_M > 1) {
+                double iM = 1.0 / (double)bs->pattern_M;
+                for (int i = 0; i < 3; i++)
+                    for (int j = 0; j < 3; j++) out->gen[i][j] = out->gen[i][j] * iM;
+            }
         }
     } else {
         const double *stp = bs->step;
@@ -405,8 +669,31 @@ vn_status vn_bank_realise(const vn_stage_spec *st, const vn_box *box, const vn_t
         }
     }
     out->ndim = vn__bank_ndim(out);
+    return VN_OK;
+}
+
+/* R2 covering support of a stage's bank in +f (vn__pad(bank, e_f)); 0 for unrealisable banks */
+double vn__stage_fpad(const vn_stage_spec *st) {
+    vn_bank_tile b;
+    if (!st || bank_gen(st, &b) != VN_OK) return 0.0;
+    b.anchored = st->bank.anchored && !vn__is_parity(b.kind);
+    double e[3] = {1.0, 0.0, 0.0};
+    return vn__pad(&b, e);
+}
+
+vn_status vn_bank_realise(const vn_stage_spec *st, const vn_box *box, const vn_tile_geom *tile,
+                          const vn_rng_stream *rng, vn_bank_tile *out) {
+    if (!st || !box || !tile || !out) return VN_EINVAL;
+    const vn_bank_spec *bs = &st->bank;
+    vn_bank_kind lk = bs->kind == VN_BANK_CHILDREN ? bs->lattice : bs->kind;
+    if (lk < VN_BANK_FFTGRID || lk > VN_BANK_RECT_FMEAN) return VN_EINVAL;
+    if (bs->shift != VN_SHIFT_NONE && !rng) return VN_EINVAL;
+    double t_c = bs->t_centre;
+    vn_status sg = bank_gen(st, out);
+    if (sg != VN_OK) return sg;
+    out->ndim = vn__bank_ndim(out);
     /* random shift: uniform on the cube [0, period)^ndim, a union of fundamental cells (Q14 3a) */
-    int per = vn__is_parity(lk) ? 2 : 1;
+    int per = (vn__is_parity(lk) && !out->is_pattern) ? 2 : 1;
     if (bs->anchored && !vn__is_parity(lk)) {
         /* I4: nodes on the provider's grid: f on the bins f_c + m f_step (the tiler puts every f_c on one global bin
          * grid), fd / fdd on the column centres box_lo + (j + 1/2) step (provider columns of equal tile slices). The
@@ -434,13 +721,30 @@ vn_status vn_bank_realise(const vn_stage_spec *st, const vn_box *box, const vn_t
         double u0 = (fa - fo) / out->gen[0][0];
         out->shift[0] = u0 - floor(u0);
     } else if (bs->shift != VN_SHIFT_NONE) {
+        /* Random strip offset (shift "strip"): the fd shift of an INCOH_TREE bank is uniform on [0, M_tree - 1)
+         * instead of [0, 1). The node set is the same (a whole number of fd steps only relabels c1); the tree's
+         * strip residue c1 mod (M_tree - 1) (incoh_tree.c strip partition) is then uniform on 0..M_tree-2 and
+         * independent of the sub-cell offset, so the certificate may average over Brady residues. Same u draw as
+         * uniform_cell. */
+        double per1 = (double)per;
+        if (bs->shift == VN_SHIFT_STRIP && st->combine.kind == VN_COMB_INCOH_TREE && !vn__is_parity(lk)) {
+            int32_t G_inc = st->combine.tree_G_inc > 0 ? st->combine.tree_G_inc : 1;
+            int32_t L_tree = st->combine.tree_L;
+            if (L_tree <= 0) {
+                int32_t leaves = (st->N + G_inc - 1) / G_inc;
+                L_tree = 0;
+                while ((1 << L_tree) < leaves && L_tree < 15) L_tree++;
+            }
+            if (L_tree < 0 || L_tree > 15) return VN_EINVAL;
+            if (L_tree >= 1) per1 = (double)((1 << L_tree) - 1);
+        }
         for (int d = 0; d < 3; d++) {
             if (!is_active(out, d)) continue;
             double u = vn_rng_u01(rng, (uint64_t)d);
             if (bs->shift == VN_SHIFT_NESTED && bs->nest_cell[d] > 0 && !vn__is_parity(lk))
                 out->shift[d] = (bs->nest_cell[d] / out->gen[d][d]) * u;
             else
-                out->shift[d] = (double)per * u;
+                out->shift[d] = (d == 1 ? per1 : (double)per) * u;
         }
     }
     out->shift_id = 0;

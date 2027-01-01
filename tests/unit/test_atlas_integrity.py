@@ -83,9 +83,9 @@ def test_two_main_rows_rederive_on_main(rows):
         assert abs(res["D_main"] / float(rec(r)["D_main"]) - 1.0) < 1e-6, (r["id"], res["D_main"], rec(r)["D_main"])
 
 
-# Rows whose stored D (from the original family certifier) lies above main's own re-derivation by at most 0.5 %.
-# ATLAS-2 kept such values inside its symmetric REL_TOL; tools/atlas_recert.py is now one-sided (a lower
-# re-derivation always replaces the stored D). Frozen: this list may only shrink (empty since the 2026-12-22 fix).
+# Rows whose stored D (from the original family certifier) lies above the package's own re-derivation by at most 0.5 %.
+# An earlier atlas check kept such values inside its symmetric REL_TOL; the offline re-certification tool is now one-sided (a lower
+# re-derivation always replaces the stored D). Frozen: this list may only shrink (now empty).
 LEGACY_D_ABOVE_REDERIVATION = frozenset()
 
 
@@ -111,11 +111,13 @@ def test_lowered_rows_keep_their_010_values_for_the_legacy_mode(rows):
     recert.D_v010; only the linear/1 legacy reproduction mode reads it back."""
     import math
     from vernier import planner_atlas as AT2, retained
-    lowered = [r for r in rows if "D_v010" in (r.get("recert") or {})]
+    # rows withdrawn by the joint off-bin law (certified False, certificate removed) are not checked here
+    lowered = [r for r in rows if "D_v010" in (r.get("recert") or {}) and r.get("certified")]
     assert lowered
     for r in lowered:
         assert float(r["D"]) == math.floor(float(r["recert"]["D_main"]) * 1e4) / 1e4, r["id"]
-        assert float(r["recert"]["D_v010"]) > float(r["D"]), r["id"]
+        # raised rows: strip-shift rows (residue-averaged certificate) lie above their 0.1.0 depth
+        assert float(r["recert"]["D_v010"]) > float(r["D"]) or (r.get("params") or {}).get("strip_shift"), r["id"]
         legacy = AT2._row_for_law(r, retained.LINEAR)
         assert float(legacy["D"]) == float(r["recert"]["D_v010"]) and legacy["cert"] == r.get("cert_v010", r["cert"])
         assert AT2._row_for_law(r, "cos2/1")["D"] == r["D"]
@@ -148,7 +150,7 @@ def _check_to_design(rid):
     assert float(d.depth) <= float(e.depth) + 1e-12, rid
 
 
-@pytest.mark.parametrize("rid", ["n4-cert-022", "ss-scbcc-e2250", "unify-0000"])
+@pytest.mark.parametrize("rid", ["n4-cert-022", "ss-scbcc-e2250", "unify-0239"])   # unify-0000 (R3ps) withdrawn by the joint off-bin law (fails closed)
 def test_to_design_returns_the_certified_conformant_plan(rid):
     """AtlasEntry.to_design() returns the conformed plan its certificate belongs to (meets the false-alarm target),
     also for rows whose template plan does not (n4-cert-022: template final_size_bound ~4e3)."""
@@ -157,6 +159,14 @@ def test_to_design_returns_the_certified_conformant_plan(rid):
 
 @pytest.mark.slow
 def test_to_design_is_certified_and_conformant_for_every_certified_row(rows):
+    """Every certified, executable row; rows flagged certified-but-not-executable raise a clear error instead."""
+    import vernier
+    a = vernier.atlas(certified_only=False)
     for r in rows:
-        if r.get("certified"):
-            _check_to_design(r["id"])
+        if not r.get("certified"):
+            continue
+        if r.get("executable", True) is False:
+            with pytest.raises(ValueError, match="not executable"):
+                a[r["id"]].to_design()
+            continue
+        _check_to_design(r["id"])

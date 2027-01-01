@@ -9,9 +9,7 @@ import GwPaper.SbH0Bounds
 /-!
 # Sb: the isotropic mixture likelihood and admissible smooth caps (frozen interface)
 
-Sources: U4 PROOFS sect. 3 (obstacle problem,
-U4 PROOFS)
-(plain cap), the S2 certificate verifier.
+Sources: the U4 smooth-cap notes, sect. 3 (obstacle problem, plain cap), the S2 certificate verifier.
 
 * `lmix_iso`: `Lmix (isoPrior 4 λ) y = ell λ |y|²` (sphere moments of `S³` via two 2-D polar
   decompositions: `E[(g₁/|g|)^{2k}] = E cos^{2k}a · E B^k = (2k)!/(4^k k!(k+1)!)`, `B ~ U[0,1]`).
@@ -20,7 +18,7 @@ U4 PROOFS)
   (radial profile `capProf` with derivative ramps at the kink `y = t` and a far cut-off, both with
   pointwise derivative `≤ |capProfD|`, so the energy never exceeds `capE`).
 
-Assembly (2026-12-23): every statement below is proved by a short assembly from the Sb packages
+Assembly: every statement below is proved by a short assembly from the Sb packages
 (`SbLmixIso.sbLmix_iso`, `SbCapInteg`, `SbCapPos.sbCap_exists_pos`, `SbCapZero.sbCap_exists_zero`,
 `SbH0Bounds`), EXCEPT `capH0_nonneg`, which is FALSE as frozen: without `t = 0 → s = 0`,
 `capProf λ 0 s y = e^{-λ/2} - s/y` (`obsF 0 y = log 0/2 + 1/0 - 1/y = -1/y`), so
@@ -40,7 +38,7 @@ theorem lmix_iso {lam : ℝ} (hlam : 0 ≤ lam) (y : Fin 4 → ℝ) :
     GWCeiling.Q11.Lmix (GwQ7.isoPrior 4 lam) y = ell lam (∑ i, y i ^ 2) := by
   exact sbLmix_iso hlam y
 
--- revised 2026-12-23: the false `capH0_nonneg` (no `t = 0 → s = 0`) was removed; use `capH0_nonneg_of`.
+-- revised: the false `capH0_nonneg` (no `t = 0 → s = 0`) was removed; use `capH0_nonneg_of`.
 
 /-- Corrected `capH0_nonneg`: with the admissibility condition `t = 0 → s = 0`. -/
 theorem capH0_nonneg_of {lam t s : ℝ} (hlam : 0 ≤ lam) (ht : 0 ≤ t) (hs : 0 ≤ s)

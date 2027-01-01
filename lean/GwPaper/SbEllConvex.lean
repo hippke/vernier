@@ -4,7 +4,7 @@ import GwPaper.SbEll
 /-!
 # SbEllConvex: `ell lam` is non-decreasing and convex on `[0, ∞)` (tangent-line inequality)
 
-Source: U4 PROOFS sect. 3 ("Λ₄ is convex in y (power series in y with positive
+Source: the U4 smooth-cap notes, sect. 3 ("Λ₄ is convex in y (power series in y with positive
 coefficients)").
 
 ## Proof plan

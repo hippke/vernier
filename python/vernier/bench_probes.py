@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel probes (PANEL): run ONE library kernel at a panel shape on synthetic inputs and return ns per unit.
+"""Kernel probes: run ONE library kernel at a panel shape on synthetic inputs and return ns per unit.
 
 Every probe calls the real public entry point of libvernier (vn_prep_bandseries, vn_spectra, vn_spectra_lazy,
 vn_combine_full_bank_x, vn_combine_list) through vernier.lowlevel (cffi), so a change in src/ shows up in the price.
@@ -12,6 +12,7 @@ components), so thresholds pass the designed fraction of templates.
 Public: measure(ll, key, reps=5, min_ns=..., seed=...) -> {"ns_per_unit": [..], "unit": .., "units": {..}, ...}
 """
 import math
+import os
 import time
 
 import numpy as np
@@ -96,6 +97,42 @@ def _timing(t0, t1, seed):
     a = 0.4 * np.cos(2 * np.pi * t / day + ph[1]) + 0.1
     b = 0.35 * np.sin(2 * np.pi * t / day + ph[1]) - 0.05
     return {"t0_gps": float(t[0]), "dt": dt, "delay": delay, "ddelay": ddelay, "a": a, "b": b}
+
+
+INJ_TIMING_ENV = "VERNIER_INJ_TIMING"
+INJ_TIMING_MODES = ("toy", "exact")
+
+
+def inj_timing_mode(mode=None):
+    """Timing-table mode of the synthetic injection data: `mode` if given, else $VERNIER_INJ_TIMING,
+    else "toy" (the historical default: `_timing`, random-phase sinusoids, not detector physics).  "exact" = the
+    analytic JKS (1998) / LAL-equivalent a(t), b(t) and Keplerian Roemer delay of the plan's sky
+    (`vernier._data._analytic_timing_table`)."""
+    m = str(mode if mode is not None else (os.environ.get(INJ_TIMING_ENV) or "toy")).strip().lower()
+    if m not in INJ_TIMING_MODES:
+        raise ValueError(f"injection timing mode {m!r}: expected one of {INJ_TIMING_MODES}")
+    return m
+
+
+def exact_timing(detector, ra, dec, t0, t1, dt=60.0):
+    """Exact (analytic JKS / LAL-equivalent) timing table of `detector` for the sky (ra, dec) [rad] covering
+    [t0, t1] GPS, in the dict format of `_timing` (t0_gps, dt, delay, ddelay, a, b)."""
+    from ._data import _analytic_timing_table
+    tab = _analytic_timing_table(str(detector), float(ra), float(dec), float(t0), float(t1), dt=float(dt))
+    return {"t0_gps": float(tab.t0_gps), "dt": float(tab.dt), "delay": np.asarray(tab.delay, dtype=np.float64),
+            "ddelay": np.asarray(tab.ddelay, dtype=np.float64), "a": np.asarray(tab.a, dtype=np.float64),
+            "b": np.asarray(tab.b, dtype=np.float64)}
+
+
+def synthetic_timing(detector, t0, t1, seed, sky=None, mode=None):
+    """Timing table of synthetic test data: the toy `_timing(t0, t1, seed)` (default) or, in "exact" mode
+    (`mode` or $VERNIER_INJ_TIMING), `exact_timing` of `detector` at `sky` ({"ra", "dec"} [rad], e.g. the plan's
+    box sky).  Both cover [t0, t1]; workers that scale h0 from the data's own a, b stay self-consistent."""
+    if inj_timing_mode(mode) == "exact":
+        if sky is None:
+            raise ValueError("exact injection timing needs the sky position")
+        return exact_timing(detector, sky["ra"], sky["dec"], t0, t1)
+    return _timing(t0, t1, seed)
 
 
 def probe_plan(tile_df, fs_over_band, T_read, f0=200.0, taps=12, resampler="wls", merge=True):

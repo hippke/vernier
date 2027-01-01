@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: amplitude under a zero-mean phase error (R5 Lemma S4, AZF Lemma Z2)
 
 Sub-part Tg (group Ct), package `TgPhaseAmp`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma Z2 ("By R5 Lemma S4, |A_zoom| >= max(0, a_base - sqrt(1 - a_base^2) sigma_b - sigma_b^2/2)").
+Source: the R9 FDMT / coherent-block notes, Lemma Z2 ("By R5 Lemma S4, |A_zoom| >= max(0, a_base - sqrt(1 - a_base^2) sigma_b - sigma_b^2/2)").
 
 ## Statement
 For a probability law `ν`, real measurable `φ, ε` with `∫ e^{iφ} dν = a ≥ 0` (real), `∫ ε dν = 0`, `∫ ε² dν ≤ σ²`:

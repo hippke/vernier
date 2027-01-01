@@ -12,7 +12,7 @@ central `χ²₄`, by `GwQ4.ncx2_zero`). Then for `θ < 1/2`
 * lower tail (`θ ≤ 0`, `Σ ν_g ≥ M ν`): `P(Σ Y_g ≤ M v) ≤ exp(-M sigRate v ν θ)`.
 Only the SUM of the non-centralities enters (segments may have different signal power).
 
-Source: UNIFY2 THEORY §7.4 (union-bound threshold); paper.
+Source: the max-plus ladder notes, §7.4 (union-bound threshold); paper.
 
 **Proof plan.**
 * `mx_mgf_sum_ncx2`: `mgf (Y g) P θ = ∫ exp(θ x) d(P.map (Y g))` (`integral_map`, `hmeas.aemeasurable`,

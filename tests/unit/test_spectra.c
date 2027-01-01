@@ -724,6 +724,15 @@ static void test_i2_segments_and_p1_folding(void) {
     CHECK(vn_spectra(&sp, &bs, &tile, NULL, a, &ocen, NULL) == VN_OK);
     for (int32_t s = 0; s < 3; s++) CHECK(tm[s] == ocen.t_mid[s]);
 
+    /* segments symmetric about ref tie (6 segments, 3 central): the lower index wins also when the band
+     * series start is shifted by a fraction of a sample either way (t0_gps is sample-quantised per tile); before,
+     * the shift decided (segments 2-4 for a -0.3 s shift). */
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+        vn_bandseries bt = make_bs(a, 1, 2, Ntot, 1000.0 + 0.3 * (double)sgn, 1.0, 200.0, 1000.0 + 3.0 * (double)Nseg, 1, 0);
+        CHECK(vn_spectra_segments(&sp, &bt, tm, 8) == 3);
+        for (int32_t s = 0; s < 3; s++) CHECK(fabs(tm[s] - ((double)s - 1.5) * (double)Nseg - 0.3 * (double)sgn) < 1e-6);
+    }
+
     /* LIST */
     int32_t list[2] = {1, 4};
     sp.segments.kind = VN_SEGSEL_LIST;

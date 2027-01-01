@@ -258,3 +258,77 @@ def test_real_primitives_are_stubs_until_integration(ll):
     with pytest.raises(lowlevel.VernierError) as e:
         lowlevel.Data(ll, {"source": "sft_files", "sft_paths": ["/nonexistent.sft"], "n_det": 1})
     assert e.value.status in (1, 4, 2)  # EIO / EINVAL / ENOTIMPL
+
+
+def test_persist_false_matches_persisted(tmp_path):
+    p = mock_plan()
+    r_disk = run(p, uncertified=True, out_dir=tmp_path / "disk", mock=True, persist=True)
+    r_mem = run(p, uncertified=True, out_dir=None, mock=True, persist=False)
+    assert not (tmp_path / "mem").exists()
+    for k in r_disk.candidates:
+        assert np.array_equal(r_disk.candidates[k], r_mem.candidates[k])
+    assert r_disk.report["conformance"] == r_mem.report["conformance"]
+    assert r_disk.report["status"] == r_mem.report["status"]
+
+
+def test_zero_parent_skips_eager_spectra(tmp_path, monkeypatch):
+    p = mock_plan()
+    # Set stage-0 threshold so high that stage 0 produces 0 survivors on mock data
+    p["stages"][0]["select"]["x"] = 1e9
+    monkeypatch.setenv("VERNIER_ZERO_PARENT_SKIP", "0")
+    r_noskip = run(p, uncertified=True, out_dir=tmp_path / "ns", mock=True)
+    monkeypatch.setenv("VERNIER_ZERO_PARENT_SKIP", "1")
+    r_skip = run(p, uncertified=True, out_dir=tmp_path / "sk", mock=True)
+    assert r_noskip.report["conformance"] == r_skip.report["conformance"]
+    assert r_skip.report["conformance"]["per_stage"][0]["survivors"] == 0
+    for k in r_noskip.candidates:
+        assert np.array_equal(r_noskip.candidates[k], r_skip.candidates[k])
+    # Stage-1 eager spectra ('fine') must be skipped when stage 0 has 0 survivors
+    assert r_noskip.tiles[0]["counters"]["stages"][1]["fft_calls"]
+    assert r_skip.tiles[0]["counters"]["stages"][1]["fft_calls"] == {}
+
+
+def test_machine_fingerprint_cache_and_schema_mutation():
+    from vernier import prices, schema
+    fp1 = prices.machine_fingerprint()
+    fp1["flags"].append("__mutated__")
+    fp2 = prices.machine_fingerprint()
+    assert "__mutated__" not in fp2["flags"]
+    tab = prices.load_builtin("paper-M2")
+    assert schema.schema_errors(tab, "vernier-prices/1") == []
+    bad = json.loads(json.dumps(tab))
+    bad["schema"] = "bad-schema/99"
+    assert schema.schema_errors(bad, "vernier-prices/1") != []
+
+
+def test_data_open_avx2_nonfinite_detection(ll):
+    """AVX2 finiteness scan in vn_data_open must reject NaN/Inf at any bin index."""
+    t0 = 1_238_166_018.0
+    n_bins = 70
+    for bad_idx in (0, 7, 15, 16, 31, 32, 69):
+        for val in (np.nan, np.inf, -np.inf):
+            bins = np.zeros((1, n_bins), dtype=np.complex64)
+            bins[0, bad_idx] = np.complex64(val)
+            desc = {
+                "source": "arrays",
+                "noise": "known",
+                "sqrt_sn_known": [1.0],
+                "arrays": [{
+                    "detector": "H1",
+                    "T_sft": 1800.0,
+                    "df": 1.0 / 1800.0,
+                    "k0": 180000,
+                    "t_start": np.array([t0], dtype=np.float64),
+                    "bins": bins,
+                }],
+                "timing": [{
+                    "t0_gps": t0 - 100.0,
+                    "dt": 100.0,
+                    "delay": np.zeros(30, dtype=np.float64),
+                    "ddelay": np.zeros(30, dtype=np.float64),
+                    "a": np.ones(30, dtype=np.float64),
+                    "b": np.zeros(30, dtype=np.float64),
+                }],
+            }
+            with pytest.raises(lowlevel.VernierError):
+                lowlevel.Data(ll, desc)

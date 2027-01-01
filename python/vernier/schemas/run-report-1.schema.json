@@ -20,7 +20,7 @@
       "line_mask_sha256": {"type": ["string", "null"]}}},
     "software": {"type": "object", "required": ["version", "abi", "build"], "properties": {
       "version": {"type": "string"}, "abi": {"type": "integer"}, "build": {"type": "object"}}},
-    "machine": {"type": "object", "description": "I9 (PANEL): machine fingerprint (prices.machine_fingerprint) and, when a session record is available (prices.session_start_check, VERNIER_SESSION_STATE), the reference micro-benchmark score vs the reference CPU; cost.core_s / wall_s are normalised by ref_score", "required": ["fingerprint_id", "cpu_model", "cores"], "properties": {
+    "machine": {"type": "object", "description": "machine fingerprint (prices.machine_fingerprint) and, when a session record is available (prices.session_start_check, VERNIER_SESSION_STATE), the reference micro-benchmark score vs the reference CPU; cost.core_s / wall_s are normalised by ref_score", "required": ["fingerprint_id", "cpu_model", "cores"], "properties": {
       "fingerprint_id": {"type": "string"}, "cpu_model": {"type": "string"}, "host_key": {"type": "string"},
       "mhz": {"type": ["number", "null"]}, "flags": {"type": "array", "items": {"type": "string"}},
       "cores": {"type": "integer", "minimum": 1}, "memory_gib": {"type": ["number", "null"]},
@@ -64,7 +64,8 @@
       "peak_rss_bytes": {"type": "integer", "minimum": 0}}},
     "candidates": {"type": "object", "required": ["path", "n"], "properties": {
       "path": {"type": "string"}, "n": {"type": "integer", "minimum": 0},
-      "clusters_declared": {"type": "integer", "minimum": 0}}},
+      "clusters_declared": {"type": "integer", "minimum": 0},
+      "cell_face_duplicates": {"type": "integer", "minimum": 0}}},
     "tiles": {"type": "object", "properties": {"n": {"type": "integer"}, "done": {"type": "integer"}, "resumed": {"type": "integer"}}}
   },
   "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}

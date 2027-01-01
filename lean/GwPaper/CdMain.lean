@@ -7,12 +7,12 @@ import GwPaper.CdAssemble
 /-!
 # Cd: overlap moments of the template correlation (frozen interface)
 
-Source: U5 PROOFS Lemma I3 and Sect. 4, U6 PROOFS Sect. 1
+Source: the U5 correlated-field notes, Lemma I3 and Sect. 4, the U6 overlap-integral notes, Sect. 1
 (main lobe `cos ≤ T_{4k}`, Parseval slicing, sublevel/van der Corput Lemma S, far-field tails).
 `μ_m ≤ μ̂_m` for `1 ≤ m ≤ 201`: Parseval (`m = 1`), Hölder (`2 ≤ m ≤ 9`), and `I_m ≤ IhatW m` in whitened
 coordinates (`m ≥ 10`) with `μ_m ≤ I_m / vol_g(K)`.
 
-Proof plan (part Cd, 2026-12-23; packages listed in the design notes of part Cd; statement unchanged):
+Proof plan (part Cd; packages listed in the design notes of part Cd; statement unchanged):
 * `m = 1`: `muHat 1 = mu1B` (`if m ≤ 1`), `cd_ovMom_one_le`.
 * `2 ≤ m ≤ 9`: `muHat m = mu1B^{(10-m)/9} (IhatW 10/volgK)^{(m-1)/9}`; `cd_ovMom_holder`, then
   `Real.rpow_le_rpow` twice (bases `ovMom 1, ovMom 10 ≥ 0` by `cd_ovMom_nonneg`, exponents ≥ 0) with

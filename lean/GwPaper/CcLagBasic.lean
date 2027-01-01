@@ -10,7 +10,7 @@ Statements (`w(x) = x e^{-x}`, `L_m = lagL m`):
 * Weighted Cauchy-Schwarz integrability: if `F² w` and `G² w` are integrable then so is `F G w`.
 * `chaosCoef h 0 = radMean h ^ 2`, `chaosCoef h m = ccCoef (h (2·)) m ^ 2/(m+1)`, `chaosCoef h m ≥ 0`.
 
-Source: CrDefs (`lagL`, `chaosCoef`), U5 PROOFS Lemma I4 (normalisation).
+Source: CrDefs (`lagL`, `chaosCoef`), the U5 correlated-field notes, Lemma I4 (normalisation).
 
 ## Proof plan
 1. `cc_lagL_zero`: `simp [lagL]` (`Finset.range_one`, `Nat.choose_self`).

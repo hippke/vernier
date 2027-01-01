@@ -4,7 +4,7 @@ import GwPaper.SbDefs
 /-!
 # SbObs: the U4 obstacle profile `obsF t y = log(y/t)/2 + 1/t - 1/y` for `t > 0`
 
-Source: U4 PROOFS sect. 3 (`H(y) = Λ₄(t) + s[ln(y/t)/2 + 1/t - 1/y]`,
+Source: the U4 smooth-cap notes, sect. 3 (`H(y) = Λ₄(t) + s[ln(y/t)/2 + 1/t - 1/y]`,
 `H(y) - Λ₄(t) ≤ s(y-t)(t+2)/(2t²)` from `ln u ≤ u - 1`).
 
 ## Proof plan

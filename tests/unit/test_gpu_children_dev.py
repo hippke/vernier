@@ -326,3 +326,103 @@ def test_gpu_cufft_workarea_and_stream_sync_stress(tmp_path):
         ll.lib.vn_gpu_exec_cleanup()
         ll.lib.vn_gpu_exec_set_mode(prev_mode)
         gc.collect()
+
+
+@pytest.mark.parametrize("orient", ["100", "111"])
+def test_gpu_children_exact_cell_and_pattern_bit_exact(orient):
+    """Bit-exact equality of GPU vs CPU children for exact_cell, pattern, and pattern->minkowski_ellipsoid."""
+    ll = _gpu_ll()
+    ffi, lib = ll.ffi, ll.lib
+    from vernier import pattern_law as pl, planner_shapes as ps_mod, twins_bank as tb
+    p_path = ROOT / "bench" / "panel" / "plans" / "b1e22.plan.json"
+    if not p_path.exists():
+        pytest.skip("panel plan b1e22.plan.json not in this tree")
+
+    # 1. exact_cell (stage 0 -> stage 1)
+    plan_ex = json.loads(p_path.read_text())
+    plan_ex["box"]["f"] = [200.0, 200.002]
+    if orient == "111":
+        plan_ex["stages"][0]["bank"]["orient"] = "111"
+        plan_ex["stages"][0]["bank"].pop("f_stride_q0", None)
+    plan_ex["stages"][1]["bank"]["enclosure"] = "exact_cell"
+    ps_mod.conform_children(plan_ex)
+
+    # 2. pattern (stage 0 -> stage 1) + pattern -> minkowski_ellipsoid (stage 1 -> stage 2)
+    plan_pat = json.loads(p_path.read_text())
+    plan_pat["box"]["f"] = [200.0, 200.002]
+    if orient == "111":
+        plan_pat["stages"][0]["bank"]["orient"] = "111"
+        plan_pat["stages"][0]["bank"].pop("f_stride_q0", None)
+    pl.make_pattern_stage(plan_pat, 1, 12, M=64, tol=0.1)
+    ps_mod.conform_children(plan_pat)
+
+    p_ar = ffi.new("vn_arena **")
+    ll.check(lib.vn_arena_create(0, p_ar), "vn_arena_create")
+    ar = p_ar[0]
+    try:
+        for tag, doc, stages_to_test in [("exact_cell", plan_ex, [1]), ("pattern", plan_pat, [1, 2])]:
+            s_bytes = json.dumps(doc).encode()
+            pp = ffi.new("vn_plan **")
+            ll.check(lib.vn_plan_load_json(s_bytes, len(s_bytes), pp), f"load_{tag}")
+            P = pp[0]
+            box = ffi.new("vn_box *")
+            ll.check(lib.vn_plan_box(P, box), "box")
+            t = tb.plan_tiles(doc, [0])[0]
+            tile = ffi.new("vn_tile_geom *")
+            tile.f[0], tile.f[1] = t["f"]
+            tile.fd[0], tile.fd[1] = t["fd"]
+            tile.fdd[0], tile.fdd[1] = t["fdd"]
+            tile.f_c, tile.fd_c, tile.fdd_c = t["f_c"], t["fd_c"], t["fdd_c"]
+            specs, banks = [], []
+            for k in range(3):
+                sp = ffi.new("vn_stage_spec *")
+                ll.check(lib.vn_plan_stage(P, k, sp), f"stage_{k}")
+                bk = ffi.new("vn_bank_tile *")
+                rng = lib.vn_rng_stream_make(11, k, 0 if k == 0 else 0xFFFFFFFF, 4, sp.bank.rng_stream)
+                ll.check(lib.vn_bank_realise(sp, box, tile, ffi.new("vn_rng_stream *", rng), bk), f"realise_{k}")
+                specs.append(sp)
+                banks.append(bk)
+
+            rng_np = np.random.default_rng(55 + (1 if orient == "111" else 0))
+            for k in stages_to_test:
+                ps_, cs_ = specs[k - 1], specs[k]
+                pb_, cb_ = banks[k - 1], banks[k]
+                cs_.bank.m_max = 1 << 20
+                n_par = 150
+                lo = np.array([pb_.lo[d] for d in range(3)], float)
+                hi = np.array([pb_.hi[d] for d in range(3)], float)
+                op = np.array(list(pb_.origin))
+                gp = np.array([[pb_.gen[i][j] for j in range(3)] for i in range(3)])
+                sp_sh = np.array(list(pb_.shift))
+                pars = []
+                for idx in range(n_par):
+                    # Include both interior and near-boundary parents
+                    frac = rng_np.uniform(0.02, 0.98, 3) if idx < 30 else rng_np.uniform(0.25, 0.75, 3)
+                    N = np.round(lo + frac * (hi - lo))
+                    if not pb_.is_pattern:
+                        N[1] += (N[1] - N[0]) % 2
+                        N[2] += (N[2] - N[0]) % 2
+                    pars.append(op + gp @ (N + sp_sh))
+                pars = np.array(pars)
+                surv = ffi.new("vn_survivors *")
+                ll.check(lib.vn_survivors_alloc(ar, n_par, k - 1, surv), "surv")
+                surv.t.n = n_par
+                for d in range(3):
+                    np.frombuffer(ffi.buffer(surv.t.lam[d], n_par * 8), dtype=np.float64)[:] = pars[:, d]
+                for i in range(n_par):
+                    surv.flags[i] = 0
+                out_cpu, out_gpu = ffi.new("vn_templates *"), ffi.new("vn_templates *")
+                mx_cpu, mx_gpu = ffi.new("int64_t *"), ffi.new("int64_t *")
+                lib.vn_gpu_set_active_backend(0)
+                ll.check(lib.vn_children_box(cs_, cb_, ps_, surv, 0, n_par, box, tile, ar, out_cpu, ffi.NULL, mx_cpu), "cpu")
+                lib.vn_gpu_tile_begin()
+                lib.vn_gpu_set_active_backend(3)
+                try:
+                    ll.check(lib.vn_children_box(cs_, cb_, ps_, surv, 0, n_par, box, tile, ar, out_gpu, ffi.NULL, mx_gpu), "gpu")
+                finally:
+                    lib.vn_gpu_set_active_backend(0)
+                    lib.vn_gpu_tile_end()
+                _assert_children_bit_exact(ffi, out_gpu, out_cpu, int(mx_gpu[0]), int(mx_cpu[0]))
+            lib.vn_plan_free(P)
+    finally:
+        lib.vn_arena_destroy(ar)

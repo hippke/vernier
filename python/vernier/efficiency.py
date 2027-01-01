@@ -73,7 +73,8 @@ class LogisticFit:
         x = np.log(D)
 
         def nll(p):
-            return _bernoulli_nll(1 / (1 + np.exp((x - p[0]) / abs(p[1]))), y)
+            with np.errstate(over="ignore", divide="ignore"):  # exp -> inf gives q = 0, clipped in the NLL
+                return _bernoulli_nll(1 / (1 + np.exp((x - p[0]) / abs(p[1]))), y)
         if starts is None:
             starts = np.linspace(x.min(), x.max(), 6)
         best = None
@@ -89,7 +90,15 @@ class LogisticFit:
         return 1 / (1 + np.exp((np.log(np.asarray(D, float)) - self.x50) / self.s))
 
     def Dq(self, q):
-        return float(math.exp(self.x50 - self.s * math.log(q / (1 - q))))
+        """Depth of efficiency q. A non-monotone resample (misses only at intermediate depths) can drive the fit to
+        x50, s -> infinity, i.e. a flat efficiency above (below) q at every depth: D_q = +inf (0) instead of an
+        OverflowError."""
+        lg = self.x50 - self.s * math.log(q / (1 - q))
+        if lg > 700.0:
+            return float("inf")
+        if lg < -700.0:
+            return 0.0
+        return float(math.exp(lg))
 
     def params(self):
         return {"x50": self.x50, "s": self.s}
@@ -156,11 +165,19 @@ def bootstrap(fn, sizes, n=200, seed=0, rng=None):
 
 
 def _summ(vals):
+    """(sd, [q16, q84]) of bootstrap values. NaN (failed fit) is dropped; +inf (efficiency never falls to the level
+    within the model) is kept in the quantiles (dropping it would bias the interval low) and left out of the sd."""
     v = np.asarray(vals, float)
-    v = v[np.isfinite(v)]
-    if v.size == 0:
+    v = v[~np.isnan(v)]
+    fin = v[np.isfinite(v)]
+    if fin.size == 0:
         return float("nan"), [float("nan"), float("nan")]
-    return float(np.std(v)), [float(np.quantile(v, 0.16)), float(np.quantile(v, 0.84))]
+    sd = float(np.std(fin))
+    if fin.size == v.size:
+        return sd, [float(np.quantile(v, 0.16)), float(np.quantile(v, 0.84))]
+    big = np.where(np.isfinite(v), v, np.finfo(float).max)
+    q = [float(np.quantile(big, x, method="inverted_cdf")) for x in (0.16, 0.84)]
+    return sd, [float("inf") if x >= np.finfo(float).max else x for x in q]
 
 
 def analyse(D, det, model="logistic", levels=LEVELS, nboot=200, seed=0, rng=None):
@@ -176,7 +193,7 @@ def analyse(D, det, model="logistic", levels=LEVELS, nboot=200, seed=0, rng=None
             try:
                 g = fit(D[i], det[i], model)
                 return {q: g.Dq(q) for q in levels}
-            except ValueError:
+            except (ValueError, OverflowError):
                 return {q: float("nan") for q in levels}
         boots = bootstrap(one, (D.size,), nboot, seed, rng)
     for q in levels:
@@ -184,6 +201,7 @@ def analyse(D, det, model="logistic", levels=LEVELS, nboot=200, seed=0, rng=None
         res[key] = f.Dq(q)
         if boots:
             res[key + "_sd"], res[key + "_ci68"] = _summ([b[q] for b in boots])
+            res[key + "_nboot_inf"] = int(sum(1 for b in boots if math.isinf(b[q])))
     return res
 
 
@@ -208,14 +226,18 @@ def analyse_with_noise(noise, inj, alpha=0.01, model="logistic", levels=LEVELS, 
     if nboot:
         def one(i_n, i_j):
             _t, d, y = evaluate(noise[i_n], [inj[k] for k in i_j])
-            g = fit(d, y, model)
-            return {q: g.Dq(q) for q in levels}
+            try:
+                g = fit(d, y, model)
+                return {q: g.Dq(q) for q in levels}
+            except (ValueError, OverflowError):  # all / none detected in the resample (as in analyse)
+                return {q: float("nan") for q in levels}
         boots = bootstrap(one, (noise.size, len(inj)), nboot, seed, rng)
     for q in levels:
         key = f"D{round(q * 100)}"
         res[key] = f.Dq(q)
         if boots:
             res[key + "_sd"], res[key + "_ci68"] = _summ([b[q] for b in boots])
+            res[key + "_nboot_inf"] = int(sum(1 for b in boots if math.isinf(b[q])))
     return res
 
 

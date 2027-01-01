@@ -246,11 +246,46 @@ typedef struct {
     int64_t *j0;            /* [n_seg] start sample index in bs (heap/arena scratch) */
     int64_t *j1;            /* [n_seg] end sample index in bs */
     double *u_fft;          /* [n_seg] raw FFT sub-bin shift in [0, 1) */
+    double col_dfd;         /* fd width of one drift column (fill_columns), 0 if not set */
+    size_t data_prefaulted_bytes; /* prefix of out->data known pre-faulted (for reuse-aware NT stores) */
 } vn_spec_geom;
+
+/* Query resident pre-faulted byte prefix for an arena pointer (src/core/arena.c). */
+size_t vn_x_arena_prefaulted_bytes(const vn_arena *a, const void *ptr);
+
+/* SC-A automatic tap half-width (plan sc_R 0) of a column at normalised chirp y_c = col_fd T_eff^2:
+ * ceil(|y_c| / 2) + 1, and for the column at the de-chirp centre (y_c == 0) its neighbours' R, ceil(w_y / 2) + 1 with
+ * w_y = column width x T_eff^2. Formerly the y_c == 0 column had R = 0 (2-tap interbinning half bins), which
+ * keeps ~4.5 % less power per segment than R >= 1 (twins_spectra.sc_a_capture_bounds mean 0.855 vs 0.905) and is not
+ * covered by the N2 certificate model (R >= 1 for every chirp bank with dy > 1.25). Mirrors: twins_spectra.sc_a_r_rule,
+ * gpu_spectra_pow.cu, planner_shapes sc_tap pricing. */
+static inline int vn__sc_a_auto_R(double yc, double w_y) {
+    if (fabs(yc) < 1e-12) return (int)ceil(0.5 * fabs(w_y)) + 1;
+    int R = (int)ceil(0.5 * fabs(yc)) + 1;
+    return R < 1 ? 1 : R;
+}
 
 /* Build segment/column geometry and allocate vn_segspectra output arrays in arena. */
 vn_status vn_spec_prepare(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,
                           const vn_rng_stream *rng, vn_arena *arena, vn_segspectra *out, vn_spec_geom *geom);
+
+/* Metadata-only variant of vn_spec_prepare: populates all metadata arrays in arena, leaves out->data = NULL. */
+vn_status vn_spec_prepare_meta(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,
+                               const vn_rng_stream *rng, vn_arena *arena, vn_segspectra *out, vn_spec_geom *geom);
+
+/* Group-streamed fstat_seg context (F-stat stream): computes fstat_seg segments [s_lo, s_hi) on demand into
+ * a reusable L3-resident block buffer instead of materializing the full multi-GB tile cube. */
+typedef struct vn_fstat_stream_ctx vn_fstat_stream_ctx;
+
+vn_status vn_spec_fstat_stream_init(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,
+                                    const vn_rng_stream *rng, vn_arena *meta_arena, vn_segspectra *sp_meta,
+                                    int32_t max_blk_segs, vn_fstat_stream_ctx **ctx_out,
+                                    float **blk_data_out, size_t *blk_bytes_out);
+vn_status vn_spec_fstat_stream_fill(vn_fstat_stream_ctx *ctx, int32_t s_lo, int32_t s_hi,
+                                    const uint8_t *col_mask, const int64_t *slot_lo, const int64_t *slot_hi,
+                                    const uint64_t *bin_mask_all, int64_t bin_mask_words,
+                                    float *blk_data, vn_counters *cnt);
+void vn_spec_fstat_stream_free(vn_fstat_stream_ctx *ctx);
 
 /* Build segment/column geometry for lazy requests and allocate vn_segspectra output arrays in arena. */
 vn_status vn_spec_prepare_lazy(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,

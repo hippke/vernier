@@ -34,6 +34,7 @@
 #include "gpu_exec.h"
 #include "gpu_internal.h"
 #include "gpu_cufft_cache.h"
+#include "../prep/mask_fill.h"
 
 extern "C" {
 #include "../exec/exec_internal.h"
@@ -208,7 +209,7 @@ __global__ void k_g2b_sft_ingress(const float2 *__restrict__ raw, int32_t n_read
                                   const float *__restrict__ scale_f, const double *__restrict__ t_start,
                                   const g2b_mask_t *__restrict__ masks, int32_t n_masks, int32_t det_X,
                                   int32_t n_sft, int32_t n_half, int64_t n_fft, int64_t n_ext, double T,
-                                  cufftComplex *__restrict__ ext_buf) {
+                                  cufftComplex *__restrict__ ext_buf, int32_t fill, uint64_t fill_seed) {
     int32_t al = (int32_t)blockIdx.y;
     int64_t idx = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (al >= n_sft || idx >= n_fft) return;
@@ -234,6 +235,8 @@ __global__ void k_g2b_sft_ingress(const float2 *__restrict__ raw, int32_t n_read
             float sc = scale_f[al];
             out_v.x = bin.x * sc;
             out_v.y = bin.y * sc;
+        } else if (fill) { /* prep.mask_fill = "noise" (same values as the CPU prep, mask_fill.h) */
+            vn_mf_value(fill_seed, det_X, t_start[al], k_c[al] + dk, 1.0 / sqrt((double)n_fft), &out_v.x, &out_v.y);
         }
     }
     ext_buf[(size_t)al * (size_t)n_ext + (size_t)(G2B_PAD + idx)] = out_v;
@@ -663,6 +666,10 @@ static vn_status g2b_inject_bandseries_gpu(vn_bandseries *bs, const vn_plan *p, 
                                            const vn_x_injection *inj, int32_t n_inj) {
     if (!bs || !inj || n_inj <= 0 || bs->n_samp <= 0 || !(bs->dt > 0.0) || !bs->re || !bs->im || !bs->weight)
         return VN_OK;
+    if (vn_x_injection_extended(inj, n_inj)) {   /* test-only fddd / phase-table injections: CPU injector only */
+        vn_x_set_error("GPU injector: fddd / phase-table injections are CPU-only (use the CPU backend)");
+        return VN_ENOTIMPL;
+    }
     cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
     const int64_t n_samp = bs->n_samp, stride = bs->stride, n_words = (n_samp + 63) / 64;
     const size_t re_bytes = sizeof(float) * (size_t)bs->n_det * (size_t)bs->n_chan * (size_t)stride;
@@ -1161,10 +1168,11 @@ extern "C" vn_status vn_gpu_plan_tile_vram_est(const vn_plan *p, const vn_data *
         int64_t sp_stride = VN_ROUND_UP(nb, 16);
         int64_t ncol = (int64_t)SS->n_col_fd * (int64_t)SS->n_col_fdd;
         int32_t nseg = SS->segments.count > 0 ? SS->segments.count : (SS->n_seg > 0 ? SS->n_seg : 1);
-        size_t bpe = (SS->emit == VN_EMIT_COMPLEX)
-                         ? (4 * sizeof(float))
-                         : ((SS->storage == VN_STORE_F16C || SS->impl == VN_GPU_IMPL_FP16_ID) ? sizeof(uint16_t)
-                                                                                              : sizeof(float));
+        /* fp16 storage only where the GPU providers use it: antenna 'f' sc_a always runs in f32
+         * (gpu_spectra_pow.cu), even when the plan names impl cuda_sc_a_fp16 (the estimate used to assume 2 B/elem). */
+        const int sp_fp16 = (SS->storage == VN_STORE_F16C || SS->impl == VN_GPU_IMPL_FP16_ID) &&
+                            !(SS->kind == VN_SPEC_SC_A && SS->antenna == VN_ANT_F);
+        size_t bpe = (SS->emit == VN_EMIT_COMPLEX) ? (4 * sizeof(float)) : (sp_fp16 ? sizeof(uint16_t) : sizeof(float));
         sp_bytes[i] = (size_t)nseg * (size_t)ncol * (size_t)sp_stride * bpe;
     }
 
@@ -1367,6 +1375,10 @@ static vn_status g2b_pack_tile_wls(const vn_plan *p, const vn_data *d, int64_t t
             tx->has_span = 1;
             double want_lo = span_lo > tau_lo ? span_lo : tau_lo;
             double want_hi = span_hi < tau_hi ? span_hi : tau_hi;
+            if (has_span == 2) {   /* base band series extended to the plan window (no clamp) */
+                want_lo = span_lo;
+                want_hi = span_hi;
+            }
             if (!(want_hi > want_lo)) {
                 want_lo = tau_lo;
                 want_hi = tau_hi;
@@ -1697,7 +1709,8 @@ static vn_status g2b_run_prep_wls_from_dev(const g2b_tile_xfer_t *tx, const uint
         k_g2b_sft_ingress<<<grd1, blk1, 0, stream>>>(
             d_raw, tx->n_read[X], d_rlo, d_kc, d_sa, d_ts_x,
             g_pipe.d_masks, (int32_t)g_pipe.cached_n_masks, X,
-            tx->n_sft[X], tx->n_half[X], tx->n_fft[X], tx->n_ext[X], tx->T_sft[X], (cufftComplex *)d_ext);
+            tx->n_sft[X], tx->n_half[X], tx->n_fft[X], tx->n_ext[X], tx->T_sft[X], (cufftComplex *)d_ext,
+            (int32_t)(tx->prep.mask_fill != 0 && g_pipe.cached_n_masks > 0), tx->prep.mask_fill_seed);
 
         /* Run strided in-place cuFFT inverse in bounded-workspace chunks (keeps cuFFT ws <= ~192 MiB!). */
         {
@@ -1961,7 +1974,8 @@ static vn_status g2b_run_prep_wls_perdet_streamed(const vn_plan *p, const vn_dat
             (const float2 *)(db + o_raw[X]), tx.n_read[X], (const int32_t *)(db + o_rlo[X]),
             (const int64_t *)(db + o_kc[X]), (const float *)(db + o_sa[X]), d_ts_x,
             g_pipe.d_masks, (int32_t)g_pipe.cached_n_masks, X,
-            tx.n_sft[X], tx.n_half[X], tx.n_fft[X], tx.n_ext[X], tx.T_sft[X], (cufftComplex *)d_ext);
+            tx.n_sft[X], tx.n_half[X], tx.n_fft[X], tx.n_ext[X], tx.T_sft[X], (cufftComplex *)d_ext,
+            (int32_t)(tx.prep.mask_fill != 0 && g_pipe.cached_n_masks > 0), tx.prep.mask_fill_seed);
 
         int32_t max_fft_b = (int32_t)(g2b_max_fft_slab() / ((size_t)tx.n_fft[X] * sizeof(cufftComplex) + 1));
         if (max_fft_b < 1) max_fft_b = 1;
@@ -2328,7 +2342,8 @@ static vn_status g2b_run_prep_wls_chunked_streamed(const vn_plan *p, const vn_da
                 (const float2 *)(db + cd.o_raw), tx.n_read[X], (const int32_t *)(db + cd.o_rlo),
                 (const int64_t *)(db + cd.o_kc), (const float *)(db + cd.o_sa), d_ts_x + cd.h0,
                 g_pipe.d_masks, (int32_t)g_pipe.cached_n_masks, X,
-                cd.n_loc, tx.n_half[X], tx.n_fft[X], tx.n_ext[X], tx.T_sft[X], (cufftComplex *)d_ext);
+                cd.n_loc, tx.n_half[X], tx.n_fft[X], tx.n_ext[X], tx.T_sft[X], (cufftComplex *)d_ext,
+            (int32_t)(tx.prep.mask_fill != 0 && g_pipe.cached_n_masks > 0), tx.prep.mask_fill_seed);
 
             int32_t max_fft_b = (int32_t)(g2b_max_fft_slab() / ((size_t)tx.n_fft[X] * sizeof(cufftComplex) + 1));
             if (max_fft_b < 1) max_fft_b = 1;
@@ -2500,9 +2515,12 @@ static void g2b_evict_bandseries(const vn_bandseries *bs, int32_t *evict_cnt) {
  * vn_x_prep_bandseries_span + direct async host->device upload without touching active prefetch slots. */
 static vn_status g2b_prep_bandseries_span_gpu(const vn_plan *p, const vn_data *d, int64_t tile_id,
                                               const vn_tile_geom *geom, const vn_prep_spec *prep, const char *dsha,
-                                              double span_lo, double span_hi, int wls_eligible,
+                                              double span_lo, double span_hi, int span_mode, int wls_eligible,
                                               vn_arena *arena, vn_bandseries *out, vn_counters *cnt,
                                               vn_gpu_exec_stats *st_acc) {
+    /* span_mode 1: clamp to the data's SSB span (zoom / base_sliced 1); 2: base band series extended to the plan
+     * window (base_sliced 2; vn_x_prep_bandseries_span_mode 1) */
+    if (span_mode != 2) span_mode = 1;
     vn_status st = VN_ENOTIMPL;
     if (wls_eligible && !g_pipe.slot_busy[0] && !g_pipe.slot_busy[1]) {
         st = g2b_ensure_static_data(d, dsha, (cudaStream_t)vn_gpu_stream_xfer(),
@@ -2510,7 +2528,7 @@ static vn_status g2b_prep_bandseries_span_gpu(const vn_plan *p, const vn_data *d
         if (st == VN_OK) {
             g2b_tile_xfer_t tx;
             size_t need_b = 0;
-            st = g2b_pack_tile_wls(p, d, tile_id, geom, prep, 1, span_lo, span_hi, &tx, NULL, &need_b);
+            st = g2b_pack_tile_wls(p, d, tile_id, geom, prep, span_mode, span_lo, span_hi, &tx, NULL, &need_b);
             int ext_ok = 1;
             if (st == VN_OK) {
                 for (int X = 0; X < tx.n_det; X++) {
@@ -2542,10 +2560,10 @@ static vn_status g2b_prep_bandseries_span_gpu(const vn_plan *p, const vn_data *d
                 }
                 if (st == VN_OK) return VN_OK;
             } else if (st == VN_OK) {
-                st = g2b_run_prep_wls_perdet_streamed(p, d, tile_id, geom, prep, 1, span_lo, span_hi,
+                st = g2b_run_prep_wls_perdet_streamed(p, d, tile_id, geom, prep, span_mode, span_lo, span_hi,
                                                       arena, out, cnt, st_acc);
                 if (st == VN_ENOTIMPL) {
-                    st = g2b_run_prep_wls_chunked_streamed(p, d, tile_id, geom, prep, 1, span_lo, span_hi,
+                    st = g2b_run_prep_wls_chunked_streamed(p, d, tile_id, geom, prep, span_mode, span_lo, span_hi,
                                                            arena, out, cnt, st_acc);
                 }
                 if (st == VN_OK) return VN_OK;
@@ -2553,9 +2571,14 @@ static vn_status g2b_prep_bandseries_span_gpu(const vn_plan *p, const vn_data *d
         }
     }
     double tp0 = g2b_now_ns();
-    st = vn_x_prep_bandseries_span(d, prep, &p->box, geom, span_lo, span_hi, arena, out, cnt);
+    st = vn_x_prep_bandseries_span_mode(d, prep, &p->box, geom, span_lo, span_hi, span_mode == 2, arena, out, cnt);
     if (st_acc) st_acc->prep_ms += (g2b_now_ns() - tp0) * 1e-6;
     if (st != VN_OK) return st;
+    const size_t re_bytes = sizeof(float) * (size_t)(out->n_det * out->n_chan) * (size_t)out->stride;
+    if (out->re && vn_gpu_res_find(out->re, re_bytes) != NULL) {
+        /* Already resident on GPU (e.g. D > 1 Kaiser decimation via vn_gpu_prep_bandseries_opts): skip H2D! */
+        return VN_OK;
+    }
     double x0 = st_acc ? st_acc->h2d_ms : 0.0;
     st = g2b_upload_host_bandseries_once(out, -1, st_acc ? &st_acc->h2d_bytes : NULL,
                                          st_acc ? &st_acc->h2d_ms : NULL);
@@ -2720,7 +2743,7 @@ static vn_status g2b_dev_prep_bandseries_span(void *vctx, const vn_plan *p, cons
                                               vn_counters *C) {
     g2b_dev_ctx_t *dc = (g2b_dev_ctx_t *)vctx;
     vn_gpu_scratch_release_all();
-    return g2b_prep_bandseries_span_gpu(p, d, tile, geom, prep, dsha, span_lo, span_hi, dc->wls_eligible,
+    return g2b_prep_bandseries_span_gpu(p, d, tile, geom, prep, dsha, span_lo, span_hi, 1, dc->wls_eligible,
                                         A, out, C, dc->st_acc);
 }
 
@@ -2786,10 +2809,14 @@ static vn_status g2b_dev_children_batches(void *vctx, const vn_plan *p, const vn
     if (getenv("VN_GPU_DEV_CHILDREN") && atoi(getenv("VN_GPU_DEV_CHILDREN")) == 0) allow_dev = 0;
     int can_dev = (allow_dev && sp_full != NULL &&
                    (S->bank.enclosure == VN_ENCL_RECT_WINDOW ||
-                    S->bank.enclosure == VN_ENCL_MINKOWSKI_ELLIPSOID)) ? 1 : 0;
+                    S->bank.enclosure == VN_ENCL_MINKOWSKI_ELLIPSOID ||
+                    S->bank.enclosure == VN_ENCL_EXACT_CELL ||
+                    S->bank.enclosure == VN_ENCL_PATTERN)) ? 1 : 0;
     if (can_dev) {
         vn_combiner_kind ck = S->combine.kind;
-        if (ck == VN_COMB_INCOH_DIRECT || ck == VN_COMB_INCOH_TREE || ck == VN_COMB_COH_SEGCOMB) {
+        if (ck == VN_COMB_COH_SEGCOMB && (S->combine.bt_P > 0 || (S->combine.stat != 0 && S->combine.stat != 1))) {
+            can_dev = 0; /* shared block table / unsupported stat: CPU only (host loop) */
+        } else if (ck == VN_COMB_INCOH_DIRECT || ck == VN_COMB_INCOH_TREE || ck == VN_COMB_COH_SEGCOMB) {
             /* Supported directly on device */
         } else if (ck == VN_COMB_MAXPLUS_TRACK && sp_full->emit == VN_EMIT_POWER && S->combine.G <= 1) {
             int32_t Nmp = S->combine.N;
@@ -2823,7 +2850,7 @@ static vn_status g2b_dev_children_batches(void *vctx, const vn_plan *p, const vn
     if (pst != VN_OK) return pst;
 
     double dt_prep = g2b_now_ns() - t_prep0;
-    if (S->combine.kind == VN_COMB_COH_SEGCOMB) d_stg.locality_order = 1;
+    if (S->combine.kind == VN_COMB_COH_SEGCOMB || S->combine.kind == VN_COMB_INCOH_DIRECT) d_stg.locality_order = 1;
     if (st_acc) {
         st_acc->h2d_bytes += (uint64_t)np * 28ULL;
         st_acc->children_ms += dt_prep * 1e-6;
@@ -2840,6 +2867,8 @@ static vn_status g2b_dev_children_batches(void *vctx, const vn_plan *p, const vn
     int64_t child_target = (int64_t)(1 << 18);
     if (!legacy_dedup && bud >= (12ULL << 30) && np > ((int64_t)(1 << 22) / m)) {
         child_target = (bud >= (24ULL << 30)) ? (int64_t)(1 << 25) : (int64_t)(1 << 23);
+    } else if (!legacy_dedup && np > ((int64_t)(1 << 22) / m)) {
+        child_target = (int64_t)(1 << 21);
     }
     size_t used = vn_gpu_vram_used();
     size_t avail = (bud > used + (256ULL << 20)) ? (bud - used - (256ULL << 20)) : (64ULL << 20);
@@ -2882,9 +2911,9 @@ static vn_status g2b_dev_children_batches(void *vctx, const vn_plan *p, const vn
         t0 = g2b_now_ns();
         switch (S->combine.kind) {
             case VN_COMB_INCOH_DIRECT:
-                st = vn_gpu_incoh_direct_list_dev(&S->combine, sp_full, dc.d_l0, dc.d_l1, dc.d_l2,
-                                                  (int64_t)dc.m, dc.all_fdd_zero, dc.all_fd_eq, dc.fd_const,
-                                                  dc.d_stat, C);
+                st = vn_gpu_incoh_direct_list_dev_ex(&S->combine, sp_full, dc.d_l0, dc.d_l1, dc.d_l2,
+                                                     (int64_t)dc.m, dc.all_fdd_zero, dc.all_fd_eq, dc.fd_const,
+                                                     dc.locality_sorted, dc.d_stat, C);
                 break;
             case VN_COMB_INCOH_TREE:
                 st = vn_gpu_incoh_tree_list_dev(&S->combine, sp_full, dc.d_l0, dc.d_l1, dc.d_l2,
@@ -3375,6 +3404,10 @@ static vn_status vn_gpu_execute_tiles_ex(const vn_plan *p, const vn_data *d, con
         vn_x_set_error("vn_gpu_execute_tiles: no data set");
         return VN_EINVAL;
     }
+    {   /* the removed VERNIER_MASK_FILL* switches are refused here too (the fused pipelined path has its own prep) */
+        const vn_status es = vn__mask_fill_env_check();
+        if (es != VN_OK) return es;
+    }
     for (int64_t i = 0; i < n_tiles; i++) outs[i] = NULL;
 
     vn_exec_opts o;
@@ -3580,7 +3613,7 @@ static vn_status vn_gpu_execute_tiles_ex(const vn_plan *p, const vn_data *d, con
                         else {
                             if (geom.band_hz > 0.0) prep.fs_over_band = tfs / geom.band_hz;
                             if (base_sliced) {
-                                st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi,
+                                st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi, base_sliced,
                                                                   0, A, &bs, &tc.prep, &stats);
                             } else {
                                 double tp0 = g2b_now_ns();
@@ -3670,7 +3703,7 @@ static vn_status vn_gpu_execute_tiles_ex(const vn_plan *p, const vn_data *d, con
                             g_pipe.d_in_cap[0] = 0;
                         }
                     } else if (base_sliced) {
-                        st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi,
+                        st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi, base_sliced,
                                                           0, A, &bs, &tc.prep, &stats);
                     } else {
                         double tp0 = g2b_now_ns();
@@ -3683,7 +3716,7 @@ static vn_status vn_gpu_execute_tiles_ex(const vn_plan *p, const vn_data *d, con
                                                           A, &bs, &tc.prep, &stats);
                     if (st == VN_ENOTIMPL) {
                         if (base_sliced) {
-                            st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi,
+                            st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi, base_sliced,
                                                               wls_eligible, A, &bs, &tc.prep, &stats);
                         } else {
                             st = g2b_run_prep_wls_chunked_streamed(p, d, tid, &geom, &prep, 0, 0.0, 0.0,
@@ -3698,7 +3731,7 @@ static vn_status vn_gpu_execute_tiles_ex(const vn_plan *p, const vn_data *d, con
                     }
                 } else {
                     if (base_sliced) {
-                        st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi,
+                        st = g2b_prep_bandseries_span_gpu(p, d, tid, &geom, &prep, hdr.dsha, base_lo, base_hi, base_sliced,
                                                           0, A, &bs, &tc.prep, &stats);
                     } else {
                         double tp0 = g2b_now_ns();
@@ -3899,7 +3932,7 @@ extern "C" vn_status vn_gpu_execute_tile_kbk_w2(const vn_plan *p, const vn_data 
                 }
             }
         } else if (base_sliced) {
-            st = g2b_prep_bandseries_span_gpu(p, d, tile, &geom, &prep, hdr.dsha, base_lo, base_hi,
+            st = g2b_prep_bandseries_span_gpu(p, d, tile, &geom, &prep, hdr.dsha, base_lo, base_hi, base_sliced,
                                               0, A, &bs, &tc.prep, &stats);
         } else {
             double tp0 = g2b_now_ns();

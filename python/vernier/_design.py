@@ -356,6 +356,12 @@ class Design:
         return self.certificate is not None and not self.certificate.verify(self)
 
     @property
+    def predicted_d90(self) -> float | None:
+        """Predicted injection-measured depth ``D90_pred`` if planned with ``rank="measured"`` (else ``None``)."""
+        md = self.report.get("measured_depth") or (self.raw_plan.get("meta") or {}).get("measured_depth")
+        return float(md["D90_pred"]) if md else None
+
+    @property
     def depth(self) -> float | None:
         """Certified sensitivity depth ``D_P`` (or ``None`` if uncertified)."""
         return self.certificate.depth if self.certificate is not None else None
@@ -639,22 +645,22 @@ class Design:
             return SearchResult.from_run_result(raw, persisted_dir=out_dir)
 
         from . import run as _run
-        with tempfile.TemporaryDirectory(prefix="vernier_run_") as tmp:
-            raw = _run.run(
-                self.raw_plan,
-                data=ll_data,
-                certificate=cert_doc,
-                nthreads=int(threads),
-                processes=int(processes),
-                out_dir=tmp,
-                uncertified=not want_cert,
-                tiles=list(tiles) if tiles is not None else None,
-                arena_bytes=arena_bytes,
-                prep_cache_dir=str(prep_cache) if prep_cache is not None else None,
-                inject=norm_inj,
-                backend=backend,
-            )
-            return SearchResult.from_run_result(raw, persisted_dir=None)
+        raw = _run.run(
+            self.raw_plan,
+            data=ll_data,
+            certificate=cert_doc,
+            nthreads=int(threads),
+            processes=int(processes),
+            out_dir=None,
+            uncertified=not want_cert,
+            tiles=list(tiles) if tiles is not None else None,
+            arena_bytes=arena_bytes,
+            prep_cache_dir=str(prep_cache) if prep_cache is not None else None,
+            inject=norm_inj,
+            backend=backend,
+            persist=False,
+        )
+        return SearchResult.from_run_result(raw, persisted_dir=None)
 
     def _run_banded(
         self,
@@ -866,6 +872,10 @@ def plan_search(
     workers: int = 1,
     seed: int = 4711,
     allow_approximate: bool | None = None,
+    rank: str = "certified",
+    rebalance: bool | str | None = None,
+    median_bias: str | None = None,
+    mask_fill: str = "zero",
 ) -> Design:
     """Plan and certify an optimal multi-stage Vernier search for a compute budget.
 
@@ -885,10 +895,15 @@ def plan_search(
         Compute budget. Accepts human-readable strings such as
         ``"10 core-hours"``, ``"30 min"``, ``"600 core-s"``, ``"2 gpu-hours"``,
         or ``"1e13 ops"``, or a numeric budget in seconds.
-    device : {"cpu", "gpu", "auto"}, default "cpu"
-        Target execution device. When ``device="gpu"`` is passed without a
-        calibrated CUDA price table, the GPU time budget is mapped via the
-        reference throughput factor ``DEFAULT_GPU_CORE_EQUIV``.
+    device : {"cpu", "gpu", "auto"} or a GPU model key, default "cpu"
+        Target execution device. A GPU model key (``"a100"``, ``"l4"``,
+        ``"rtx5060"``; see ``vernier.gpu_price.devices()``) plans with that
+        device's measured whole-tile GPU prices: designs and tilings are ranked
+        by predicted GPU wall time and the budget is in device seconds
+        (``"20 gpu-hours"``); the report carries the prediction under ``"gpu"``.
+        Plain ``device="gpu"`` without a calibrated CUDA price table maps the
+        GPU time budget via the reference throughput factor
+        ``DEFAULT_GPU_CORE_EQUIV``.
     alpha : float, default 0.01
         Target box false-alarm probability in ``(0, 1)``.
     p_det : float, default 0.9
@@ -913,6 +928,32 @@ def plan_search(
     allow_approximate : bool, optional
         Allow certified approximate implementations (e.g., centred fp16 GPU
         storage). Defaults to ``True`` for CUDA price tables and ``False`` on CPU.
+    rank : {"certified", "measured"}, default "certified"
+        How candidate designs are compared. ``"certified"`` picks the highest
+        certified depth ``D_cert``. ``"measured"`` picks the highest predicted
+        injection-measured depth ``D90_pred = D_cert * exp(a_f + b ln D_cert)``
+        from the bundled per-family calibration (``vernier.depth_model``). The
+        certificate still states ``D_cert``; ``Design.predicted_d90`` and
+        ``Design.report["measured_depth"]`` give ``D90_pred`` and the
+        calibration version. Extrapolated or missing calibrations issue a
+        ``vernier.depth_model.MeasuredDepthWarning``.
+    rebalance : {None, "joint", "q01", False}, default None
+        Re-balancing of SC-BCC winners under wall-clock budgets (it never applies to operation-count budgets): the
+        planner keeps the certified depth and the false-alarm bound and moves stage thresholds and bank mismatches to
+        the cheapest wall-clock balance. ``None`` uses the default, ``"joint"`` (all stages; adds about 2-9 min of
+        planning per SC-BCC plan); ``"q01"`` searches only the first two thresholds and the stage-0 mismatch (15-45 s);
+        ``False`` keeps the atlas thresholds.
+    median_bias : {None, "unbiased", "lal"}, default None
+        Running-median noise floor estimator (``prep.median_bias``; only used when ``data.noise`` is
+        ``"running_median"``). ``None`` = ``"unbiased"``: leave-self-out median with an exact bias correction, statistic
+        scale 1 within ~1e-3 in Gaussian and O4a noise. ``"lal"`` is the conventional LAL-biased running median, whose
+        statistic is ~1.1 % high (false alarms of a fixed threshold 1.3-3x the design rate). Running-median plans
+        carry the key explicitly; known-noise plans are unchanged.
+    mask_fill : {"zero", "noise"}, default "zero"
+        Masked SFT bins (``prep.mask_fill``): zeros, or unit-variance Gaussian noise seeded from the plan's
+        ``rng.seed``. ``"noise"`` keeps the unit-noise normalisation of templates whose track crosses a line mask
+        (zero fill lowers their noise, so they need more signal to pass the thresholds); use it for search and upper
+        limits alike on masked data. Without masks both settings give the same result.
 
     Returns
     -------
@@ -938,6 +979,10 @@ def plan_search(
         raise ValueError(f"p_det must be in (0, 1), got {p_det!r}")
     if not (math.isfinite(time_limit_s) and time_limit_s > 0.0):
         raise ValueError(f"time_limit_s must be positive and finite, got {time_limit_s!r}")
+    if median_bias not in (None, "unbiased", "lal"):
+        raise ValueError(f"median_bias must be None, 'unbiased' or 'lal', got {median_bias!r}")
+    if mask_fill not in ("zero", "noise"):
+        raise ValueError(f"mask_fill must be 'zero' or 'noise', got {mask_fill!r}")
 
     f_lo, f_hi = target.f
     if f_lo < data.f_range[0] - 1e-6 or f_hi > data.f_range[1] + 1e-6:
@@ -946,7 +991,14 @@ def plan_search(
             f"[{data.f_range[0]:.4f}, {data.f_range[1]:.4f}] Hz"
         )
 
+    gpu_model: str | None = None
+    if isinstance(device, str) and device.strip().lower() not in ("cpu", "gpu", "auto", "cuda"):
+        from . import gpu_price as _gpu_price
+        gpu_model = _gpu_price.resolve_device(device)["key"]   # device-aware planning
+        device = "gpu"
     bud_val, objective, resolved_dev = _parse_budget(budget, device)
+    if gpu_model is not None and objective not in ("core_s", "wall_8t"):
+        raise ValueError(f"a GPU model device ({gpu_model!r}) needs a time budget, got {budget!r}")
     if resolved_dev == "auto":
         resolved_dev = "gpu" if _gpu_available() else "cpu"
 
@@ -954,7 +1006,7 @@ def plan_search(
     table = _prices.resolve_table(price_spec)
 
     gpu_equiv: float | None = None
-    if resolved_dev == "gpu" and objective == "core_s" and not _prices.table_has_cuda(table):
+    if gpu_model is None and resolved_dev == "gpu" and objective == "core_s" and not _prices.table_has_cuda(table):
         bud_val *= DEFAULT_GPU_CORE_EQUIV
         gpu_equiv = DEFAULT_GPU_CORE_EQUIV
 
@@ -965,6 +1017,10 @@ def plan_search(
     knobs: dict[str, Any] | None = None
     if target.wander_delta > 0:
         knobs = {"delta": target.wander_delta}
+    # rebalance (wall-clock objectives, SC-BCC winners): None = planner default ("joint"); "q01" or False to limit it
+    plan_knobs = knobs if rebalance is None else dict(knobs or {}, rebalance=rebalance)
+    if gpu_model is not None:
+        plan_knobs = dict(plan_knobs or {}, gpu_device=gpu_model)
 
     if max_ram_gb is None:
         max_ram_bytes = _planner.default_max_ram_bytes()
@@ -988,12 +1044,13 @@ def plan_search(
             prices=table,
             objective=objective,
             shapes=sel_shapes,
-            knobs=knobs,
+            knobs=plan_knobs,
             max_ram_bytes=max_ram_bytes,
             time_limit_s=t_lim,
             n_workers=int(workers),
             allow_approximate=allow_approximate,
             seed=int(seed),
+            rank=rank,
         )
 
     def _stage0_conforms(pdoc: dict[str, Any], cdoc: dict[str, Any]) -> bool:
@@ -1048,6 +1105,19 @@ def plan_search(
         cert_doc["plan_sha256"] = _plan.sha256(plan_doc)
         cert_doc["data_layout_sha256"] = data.layout_sha256
 
+    # Noise-floor estimator and masked-bin fill. Running-median plans state the estimator explicitly (the
+    # decoder default for an absent key is the same "unbiased"); known-noise plans stay byte-identical.
+    prep_keys: dict[str, str] = {}
+    if data.noise == "running_median":
+        prep_keys["median_bias"] = median_bias or "unbiased"
+    if mask_fill != "zero":
+        prep_keys["mask_fill"] = mask_fill
+    if any(plan_doc["prep"].get(k) != v for k, v in prep_keys.items()):
+        plan_doc = copy.deepcopy(plan_doc)
+        plan_doc["prep"].update(prep_keys)
+        cert_doc = copy.deepcopy(cert_doc)
+        cert_doc["plan_sha256"] = _plan.sha256(plan_doc)
+
     if target.name:
         plan_doc = copy.deepcopy(plan_doc)
         plan_doc.setdefault("meta", {})["target_name"] = target.name
@@ -1057,5 +1127,7 @@ def plan_search(
     report_out = dict(report_doc)
     if gpu_equiv is not None:
         report_out["gpu_core_equiv"] = gpu_equiv
+    if gpu_model is not None:
+        report_out["gpu_device"] = gpu_model
 
     return Design(plan_doc, Certificate(cert_doc), report_out, device=resolved_dev)

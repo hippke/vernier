@@ -25,6 +25,7 @@
 
 #include "gpu_internal.h"
 #include "gpu_cufft_cache.h"
+#include "../prep/mask_fill.h"
 
 extern "C" {
 #include "../prep/prep_internal.h"
@@ -163,13 +164,210 @@ __device__ __forceinline__ float2 dev_wls_interp(const float2 *__restrict__ ext,
     return dev_wls_interp_n0u(ext, n_fft, n_ext, al, (int64_t)fl, (float)(x - fl), ntap, wls);
 }
 
+/* ---- Stage 1a-rm kernel: exact fp64 running-median noise estimation + O(1) static line masks on GPU -------------- *
+ * 1 warp (32 threads) per SFT `al`, each lane sliding an exact sorted window of `mwin` doubles in bank-conflict-free *
+ * shared memory `s_work[i * 32 + tid]`. WRITE_FFT=0 outputs per-SFT `sqrtw_out[al]`; WRITE_FFT=1 writes scaled,      *
+ * line-masked bins directly into strided `ext_buf` (zero host `rm_fft_in` allocation or H2D copy).                   *
+ * fill != 0 (prep.mask_fill = "noise"): masked bins get vn_mf_value (mask_fill.h) evaluated on the device;            *
+ * a value whose fp32 rounding is not certain to equal the host's (vn_mf_round_safe) is listed in fix_list[] (packed  *
+ * al << 32 | idx, up to fix_cap; *fix_cnt counts all) for exact host recomputation (vn__rm_fill_fixup).               *
+ * fill == 2 lists every fill bin (VN_GPU_RM_FILL_FIXALL test mode).                                                  */
+template <int WRITE_FFT>
+__global__ void k_prep_rm_run(const float2 *__restrict__ raw, int32_t n_read,
+                              const int32_t *__restrict__ rlo, const int32_t *__restrict__ rn,
+                              const int64_t *__restrict__ k_c, const double *__restrict__ t_start,
+                              const uint8_t *__restrict__ static_mask, int64_t k_min, int64_t k_max,
+                              const vn_gpu_mask_t *__restrict__ tlim_masks, int32_t n_tlim,
+                              const vn_gpu_mask_t *__restrict__ all_masks, int32_t n_all_masks, int32_t det_X,
+                              int32_t n_sft, int32_t n_half, int32_t mb, int32_t mwin,
+                              int64_t n_fft, int64_t n_ext, double T, double bias, const double *__restrict__ div_arr,
+                              double inv_sqrt_n,
+                              double *__restrict__ sqrtw_out, cufftComplex *__restrict__ ext_buf,
+                              int32_t fill, uint64_t fill_seed, unsigned int *__restrict__ fix_cnt,
+                              unsigned long long *__restrict__ fix_list, unsigned int fix_cap) {
+    extern __shared__ double s_work[];
+    const int32_t al = (int32_t)blockIdx.x;
+    const int32_t tid = (int32_t)threadIdx.x;
+    if (al >= n_sft) return;
+
+    const int32_t nr = rn[al];
+    const int32_t rlo_a = rlo[al];
+    const int64_t kc_a = k_c[al];
+    const int32_t n_tot = 2 * n_half + 1;
+    const int32_t idx0 = (int32_t)(((int64_t)n_tot * (int64_t)tid) / 32);
+    const int32_t idx1 = (int32_t)(((int64_t)n_tot * (int64_t)(tid + 1)) / 32);
+    const float2 *row = raw + (size_t)al * (size_t)n_read;
+    const double ts_a = (WRITE_FFT && t_start) ? t_start[al] : 0.0;
+    cufftComplex *dst = WRITE_FFT ? (ext_buf + (size_t)al * (size_t)n_ext + VN_GPU_PAD) : NULL;
+
+    double local_sum = 0.0;
+    if (idx0 < idx1 && nr > 0) {
+        int32_t w = (mwin > nr) ? nr : mwin;
+        if (w < 1) w = 1;
+        int32_t j0 = idx0 + mb - rlo_a;
+        int32_t lo = j0 - (w >> 1);
+        if (lo < 0) lo = 0;
+        if (lo > nr - w) lo = nr - w;
+
+        #define RM_WK(ii) s_work[(size_t)(ii) * 32u + (size_t)tid]
+        for (int32_t i = 0; i < w; i++) {
+            float2 v = row[lo + i];
+            RM_WK(i) = (double)v.x * (double)v.x + (double)v.y * (double)v.y;
+        }
+        /* insertion sort of initial window (exact match to vn__running_median) */
+        for (int32_t i = 1; i < w; i++) {
+            double v = RM_WK(i);
+            int32_t j = i - 1;
+            while (j >= 0 && RM_WK(j) > v) {
+                RM_WK(j + 1) = RM_WK(j);
+                j--;
+            }
+            RM_WK(j + 1) = v;
+        }
+
+        for (int32_t idx = idx0; idx < idx1; idx++) {
+            const int32_t j = idx + mb - rlo_a;
+            int32_t want = j - (w >> 1);
+            if (want < 0) want = 0;
+            if (want > nr - w) want = nr - w;
+            while (lo < want) {
+                float2 vrm = row[lo], vad = row[lo + w];
+                double rm = (double)vrm.x * (double)vrm.x + (double)vrm.y * (double)vrm.y;
+                double ad = (double)vad.x * (double)vad.x + (double)vad.y * (double)vad.y;
+                if (ad != rm) {
+                    int32_t a = 0, b = w - 1;
+                    while (a < b) {
+                        int32_t m = (a + b) >> 1;
+                        if (RM_WK(m) < rm) a = m + 1;
+                        else b = m;
+                    }
+                    if (ad > rm) {
+                        int32_t l = a + 1, r = w;
+                        while (l < r) {
+                            int32_t m = (l + r) >> 1;
+                            if (RM_WK(m) < ad) l = m + 1;
+                            else r = m;
+                        }
+                        int32_t dpos = l - 1;
+                        for (int32_t s = a; s < dpos; s++) RM_WK(s) = RM_WK(s + 1);
+                        RM_WK(dpos) = ad;
+                    } else {
+                        int32_t l = 0, r = a;
+                        while (l < r) {
+                            int32_t m = (l + r) >> 1;
+                            if (RM_WK(m) < ad) l = m + 1;
+                            else r = m;
+                        }
+                        for (int32_t s = a; s > l; s--) RM_WK(s) = RM_WK(s - 1);
+                        RM_WK(l) = ad;
+                    }
+                }
+                lo++;
+            }
+            /* div_arr == NULL or div_arr[al] < 0: legacy LAL floor (vn__running_median / vn__rngmed_bias);
+             * div_arr[al] > 0: unbiased floor = vn__running_median_loo (lower median of the window WITHOUT the bin itself)
+             * divided by vn__rm_unbiased_bias (host value per SFT), = vn__rm_floor mode 1 */
+            const double dv = div_arr ? div_arr[al] : -bias;
+            double med_j;
+            if (dv > 0.0) {
+                const float2 sv = row[j];
+                const double self = (double)sv.x * (double)sv.x + (double)sv.y * (double)sv.y;
+                if (w < 3) {
+                    med_j = self;
+                } else {
+                    const int32_t q = (w - 2) / 2;
+                    int32_t a = 0, b = w;
+                    while (a < b) {
+                        int32_t m = (a + b) >> 1;
+                        if (RM_WK(m) < self) a = m + 1;
+                        else b = m;
+                    }
+                    med_j = (a <= q) ? RM_WK(q + 1) : RM_WK(q);
+                }
+            } else {
+                med_j = (w & 1) ? RM_WK(w >> 1) : 0.5 * (RM_WK((w >> 1) - 1) + RM_WK(w >> 1));
+            }
+            double e2 = med_j / fabs(dv);
+            if (!WRITE_FFT) {
+                if (e2 > 0.0) local_sum += 0.5 * T / e2;
+            } else {
+                int64_t dk = (int64_t)idx - (int64_t)n_half;
+                int64_t k = kc_a + dk;
+                int masked = 0;
+                if (static_mask) {
+                    if (k >= k_min && k <= k_max && static_mask[k - k_min]) masked = 1;
+                    if (!masked && n_tlim > 0) {
+                        double fk = (double)k / T;
+                        for (int32_t m = 0; m < n_tlim; m++) {
+                            const vn_gpu_mask_t lm = tlim_masks[m];
+                            if (fk >= lm.f_lo && fk <= lm.f_hi && ts_a < lm.t_hi && ts_a + T > lm.t_lo) {
+                                masked = 1;
+                                break;
+                            }
+                        }
+                    }
+                } else if (n_all_masks > 0) {
+                    double fk = (double)k / T;
+                    for (int32_t m = 0; m < n_all_masks; m++) {
+                        const vn_gpu_mask_t lm = all_masks[m];
+                        if (lm.det != det_X || fk < lm.f_lo || fk > lm.f_hi) continue;
+                        if ((lm.t_lo == 0.0 && lm.t_hi == 0.0) || (ts_a < lm.t_hi && ts_a + T > lm.t_lo)) {
+                            masked = 1;
+                            break;
+                        }
+                    }
+                }
+                if (!masked) {
+                    double sc = (e2 > 0.0) ? (1.0 / sqrt(e2)) : 0.0;
+                    float2 x = row[j];
+                    int64_t o_idx = (dk < 0) ? (dk + n_fft) : dk;
+                    dst[o_idx].x = (float)((double)x.x * sc * inv_sqrt_n);
+                    dst[o_idx].y = (float)((double)x.y * sc * inv_sqrt_n);
+                } else if (fill) { /* prep.mask_fill = "noise": same values as the CPU prep (mask_fill.h) */
+                    double vr, vi;
+                    vn_mf_value_d(fill_seed, det_X, ts_a, k, inv_sqrt_n, &vr, &vi);
+                    int64_t o_idx = (dk < 0) ? (dk + n_fft) : dk;
+                    dst[o_idx].x = (float)vr;
+                    dst[o_idx].y = (float)vi;
+                    if (fill > 1 || !vn_mf_round_safe(vr) || !vn_mf_round_safe(vi)) { /* fill 2 = fix-all test mode */
+                        const unsigned int slot = atomicAdd(fix_cnt, 1u);
+                        if (slot < fix_cap)
+                            fix_list[slot] = ((unsigned long long)(uint32_t)al << 32) | (unsigned long long)(uint32_t)idx;
+                    }
+                }
+            }
+        }
+        #undef RM_WK
+    }
+
+    if (!WRITE_FFT) {
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) {
+            local_sum += __shfl_down_sync(0xffffffffu, local_sum, off);
+        }
+        if (tid == 0) sqrtw_out[al] = local_sum / (double)n_tot;
+    }
+}
+
+/* ---- Mask fill: write host-recomputed fill values (exact vn_mf_value) at their d_ext offsets --------------------- */
+typedef struct {
+    unsigned long long off; /* element offset into ext_buf */
+    float re, im;
+} vn_rm_fix_t;
+
+__global__ void k_prep_rm_fill_patch(const vn_rm_fix_t *__restrict__ fx, unsigned int n, cufftComplex *__restrict__ ext) {
+    const unsigned int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) ext[fx[i].off] = make_float2(fx[i].re, fx[i].im);
+}
+
 /* ---- Stage 1a kernel: SFT bins (known noise) -> fp32 pre-scaled + masks -> directly into strided d_ext ---------- */
 __global__ void k_prep_sft_ingress_known(const float2 *__restrict__ raw, int32_t n_read,
                                          const int32_t *__restrict__ rlo, const int64_t *__restrict__ k_c,
                                          const float *__restrict__ scale_f, const double *__restrict__ t_start,
                                          const vn_gpu_mask_t *__restrict__ masks, int32_t n_masks, int32_t det_X,
                                          int32_t s_off, int32_t n_sub, int32_t n_half, int64_t n_fft, int64_t n_ext,
-                                         double T, cufftComplex *__restrict__ ext_buf) {
+                                         double T, cufftComplex *__restrict__ ext_buf, int32_t fill,
+                                         uint64_t fill_seed) {
     int32_t bi = (int32_t)blockIdx.y;
     int64_t idx = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (bi >= n_sub || idx >= n_fft) return;
@@ -197,6 +395,8 @@ __global__ void k_prep_sft_ingress_known(const float2 *__restrict__ raw, int32_t
             float sc = scale_f[al];
             out_v.x = bin.x * sc;
             out_v.y = bin.y * sc;
+        } else if (fill) { /* prep.mask_fill = "noise" (same values as the CPU prep, mask_fill.h) */
+            vn_mf_value(fill_seed, det_X, t_start[al], k_c[al] + dk, 1.0 / sqrt((double)n_fft), &out_v.x, &out_v.y);
         }
     }
     ext_buf[(size_t)al * (size_t)n_ext + (size_t)(VN_GPU_PAD + idx)] = out_v;
@@ -630,12 +830,60 @@ typedef struct {
     int32_t *rlo, *rn;
     vn_cf32 *raw;            /* host raw bins (known noise) or scaled fft_in (running median) */
     cufftComplex *rm_fft_in; /* host scaled fft input when noise == RUNNING_MEDIAN */
+    double *rm_div;          /* per-SFT running-median divisor for the GPU kernel: NULL = legacy LAL floor; > 0 unbiased
+                              * (vn__rm_unbiased_bias), < 0 = -legacy bias (vn__rm_floor's fallback) */
 } gpu_det_ctx_t;
 
-/* ---- public internal entry point: vn_gpu_prep_bandseries -------------------------------------------------------- */
-extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
-                                            const vn_tile_geom *tile, vn_arena *arena, vn_bandseries *out,
-                                            vn_counters *cnt) {
+/* ---- Mask-fill helpers (prep.mask_fill = "noise" in the running-median kernel) --------------------------------- */
+/* VN_GPU_RM_HOST=1: force the host running-median floor path (identity tests and A/B against the kernel only). */
+static int vn__rm_host_forced(void) {
+    const char *e = getenv("VN_GPU_RM_HOST");
+    return e && atoi(e) != 0;
+}
+/* VN_GPU_RM_FILL_FIXALL=1: list EVERY fill bin for host recomputation, with a 64-entry first list (tests of the
+ * fix-up and of the list-overflow rerun only). */
+static int vn__rm_fill_fixall(void) {
+    const char *e = getenv("VN_GPU_RM_FILL_FIXALL");
+    return e && atoi(e) != 0;
+}
+/* Overwrite the n listed fill bins of detector X in d_ext with the host value vn_mf_value (the CPU prep's and the host
+ * path's value). d_fix holds packed (al << 32 | idx) on entry and is reused for the vn_rm_fix_t upload (room for n). */
+static vn_status vn__rm_fill_fixup(const gpu_det_ctx_t *c, int X, const double *t_start, uint64_t seed,
+                                   double inv_sqrt_n, unsigned int n, unsigned long long *d_fix, cufftComplex *d_ext,
+                                   cudaStream_t stream) {
+    unsigned long long *h_idx = (unsigned long long *)malloc((size_t)n * sizeof(unsigned long long));
+    vn_rm_fix_t *h_fx = (vn_rm_fix_t *)malloc((size_t)n * sizeof(vn_rm_fix_t));
+    if (!h_idx || !h_fx) { free(h_idx); free(h_fx); return VN_ENOMEM; }
+    vn_status st = VN_OK;
+    if (cudaMemcpyAsync(h_idx, d_fix, (size_t)n * sizeof(unsigned long long), cudaMemcpyDeviceToHost, stream) !=
+            cudaSuccess || cudaStreamSynchronize(stream) != cudaSuccess) {
+        st = VN_EINTERNAL;
+    }
+    for (unsigned int i = 0; st == VN_OK && i < n; i++) {
+        const int64_t al = (int64_t)(h_idx[i] >> 32);
+        const int64_t idx = (int64_t)(uint32_t)(h_idx[i] & 0xffffffffULL);
+        const int64_t dk = idx - (int64_t)c->n_half;
+        if (al < 0 || al >= c->n_sft || dk < -(int64_t)c->n_half || dk > (int64_t)c->n_half) { st = VN_EINTERNAL; break; }
+        const int64_t o_idx = (dk < 0) ? (dk + c->n_fft) : dk;
+        h_fx[i].off = (unsigned long long)(al * c->n_ext + VN_GPU_PAD + o_idx);
+        vn_mf_value(seed, X, t_start[al], c->k_c[al] + dk, inv_sqrt_n, &h_fx[i].re, &h_fx[i].im);
+    }
+    if (st == VN_OK) {
+        if (cudaMemcpyAsync(d_fix, h_fx, (size_t)n * sizeof(vn_rm_fix_t), cudaMemcpyHostToDevice, stream) != cudaSuccess)
+            st = VN_EINTERNAL;
+        else
+            k_prep_rm_fill_patch<<<(n + 255u) / 256u, 256, 0, stream>>>((const vn_rm_fix_t *)d_fix, n, d_ext);
+        if (st == VN_OK && cudaStreamSynchronize(stream) != cudaSuccess) st = VN_EINTERNAL; /* h_fx is pageable */
+    }
+    free(h_idx);
+    free(h_fx);
+    return st;
+}
+
+/* ---- public internal entry points: vn_gpu_prep_bandseries_opts / vn_gpu_prep_bandseries ------------------------- */
+extern "C" vn_status vn_gpu_prep_bandseries_opts(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                                 const vn_tile_geom *tile, int has_t0, double t0_ov, int has_n,
+                                                 int64_t n_ov, vn_arena *arena, vn_bandseries *out, vn_counters *cnt) {
     if (!d || !spec || !box || !tile || !arena || !out) return VN_EINVAL;
     if (spec->resampler != VN_RESAMP_WLS) return VN_ENOTIMPL;
     const int ntap = (spec->taps == 0) ? 12 : spec->taps;
@@ -650,6 +898,13 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
         for (int X = 0; X < d->n_det; X++)
             if (!d->det[X].sqrt_sn && !(d->sqrt_sn_known[X] > 0)) return VN_EINVAL;
     }
+    if (spec->mask_fill != VN_MASK_FILL_ZERO && spec->mask_fill != VN_MASK_FILL_NOISE) return VN_EINVAL;
+    {
+        const vn_status es = vn__mask_fill_env_check();
+        if (es != VN_OK) return es;
+    }
+    const int32_t fill_mode = vn__mask_fill_active(d, spec);
+    const uint64_t fill_seed = fill_mode ? spec->mask_fill_seed : 0;
 
     vn_status st = vn_gpu_ensure_init();
     if (st != VN_OK) return st;
@@ -672,16 +927,19 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
     double tau_lo = INFINITY, tau_hi = -INFINITY;
     for (int X = 0; X < n_det; X++) {
         const vn_data_det *dd = &d->det[X];
+        if (dd->n_sft < 1 || !dd->t_start) return VN_EINVAL;
         const vn_gps_t ts0 = dd->t_start[0], ts1 = dd->t_start[dd->n_sft - 1] + dd->T_sft;
         if (!vn__timing_covers(&dd->timing, ts0 - 600.0, ts1 + 600.0)) return VN_EINVAL;
-        double dl0, dl1;
-        vn__timing_eval(&dd->timing, ts0, &dl0, NULL, NULL, NULL);
-        vn__timing_eval(&dd->timing, ts1, &dl1, NULL, NULL, NULL);
-        if (ts0 + dl0 < tau_lo) tau_lo = ts0 + dl0;
-        if (ts1 + dl1 > tau_hi) tau_hi = ts1 + dl1;
+        if (!has_t0 || !has_n) {
+            double dl0, dl1;
+            vn__timing_eval(&dd->timing, ts0, &dl0, NULL, NULL, NULL);
+            vn__timing_eval(&dd->timing, ts1, &dl1, NULL, NULL, NULL);
+            if (ts0 + dl0 < tau_lo) tau_lo = ts0 + dl0;
+            if (ts1 + dl1 > tau_hi) tau_hi = ts1 + dl1;
+        }
     }
-    const vn_gps_t t0 = tref + floor((tau_lo - tref) / dt) * dt;
-    const int64_t n_samp = (int64_t)floor((tau_hi - t0) / dt) + 1;
+    const vn_gps_t t0 = has_t0 ? t0_ov : (tref + floor((tau_lo - tref) / dt) * dt);
+    const int64_t n_samp = has_n ? n_ov : ((int64_t)floor((tau_hi - t0) / dt) + 1);
     if (n_samp < 1 || n_samp > ((int64_t)1 << 34)) return VN_EINVAL;
     const int64_t stride = VN_ROUND_UP(n_samp, VN_ROW_PAD_FLOATS);
     const int64_t n_words = (n_samp + 63) / 64;
@@ -754,8 +1012,9 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
         c->n_fft = gpu_nice_size(n_r > need ? n_r : need);
         c->n_ext = c->n_fft + 2 * VN_GPU_PAD;
 
-        /* Check VRAM feasibility for extended pieces (fall back cleanly if monstrous) */
-        if ((size_t)c->n_sft * (size_t)c->n_ext * sizeof(float2) > (1536ULL << 20)) {
+        /* Check VRAM feasibility for extended pieces (allow up to 4 GiB on >= 12 GiB cards for wide tiles) */
+        const size_t max_ext_bytes = (vn_gpu_vram_budget() >= (12ULL << 30)) ? (4096ULL << 20) : (1536ULL << 20);
+        if ((size_t)c->n_sft * (size_t)c->n_ext * sizeof(float2) > max_ext_bytes) {
             st = VN_ENOTIMPL;
             goto fail;
         }
@@ -816,49 +1075,111 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
         if (f) fclose(f);
         if (cnt) vn_count(cnt, VN_U_SFT_BIN_READ, bins_read);
 
-        /* Running median noise: compute exact host median & build scaled fft_in per SFT */
+        /* Running median noise: compute exact fp64 per-SFT weights on GPU when mwin <= 180 (fits 48 KB smem),
+         * avoiding single-threaded host running-median + O(n_masks) per-bin scan and eliminating host rm_fft_in. */
         if (noise == VN_NOISE_RUNNING_MEDIAN) {
-            const size_t nfft = (size_t)c->n_fft;
-            c->rm_fft_in = (cufftComplex *)vn_arena_alloc(arena, sizeof(cufftComplex) * ns * nfft, 0);
-            double *p2   = (double *)malloc(sizeof(double) * (size_t)c->n_read * 3);
-            if (!c->rm_fft_in || !p2) { free(p2); st = VN_ENOMEM; goto fail; }
-            double *med = p2 + c->n_read, *work = med + c->n_read;
-            memset(c->rm_fft_in, 0, sizeof(cufftComplex) * ns * nfft);
             const double bias = vn__rngmed_bias(mwin);
-            const double inv_sqrt_n = 1.0 / sqrt((double)nfft);
-            for (int64_t al = 0; al < c->n_sft; al++) {
-                const vn_cf32 *X0 = c->raw + (size_t)al * (size_t)c->n_read;
-                const int32_t nr = c->rn[al];
-                const int64_t kfirst = c->k_c[al] - c->n_half - c->mb + c->rlo[al];
-                for (int32_t j = 0; j < nr; j++)
-                    p2[j] = (double)X0[j].re * X0[j].re + (double)X0[j].im * X0[j].im;
-                vn__running_median(p2, nr, mwin, med, work);
-                double inv_s_sum = 0.0;
-                cufftComplex *in = c->rm_fft_in + (size_t)al * nfft;
-                for (int64_t k = c->k_c[al] - c->n_half; k <= c->k_c[al] + c->n_half; k++) {
-                    int64_t j = k - kfirst;
-                    double e2 = med[j] / bias;
-                    double sc = (e2 > 0.0) ? (1.0 / sqrt(e2)) : 0.0;
-                    inv_s_sum += (e2 > 0.0) ? (0.5 * c->T / e2) : 0.0;
-                    double fk = (double)k / c->T;
-                    int masked = 0;
-                    for (int64_t m = 0; m < d->n_masks; m++) {
-                        const vn_line_mask *lm = &d->masks[m];
-                        if (lm->det != X || fk < lm->f_lo || fk > lm->f_hi) continue;
-                        if (lm->t_lo == 0 && lm->t_hi == 0) { masked = 1; break; }
-                        if (dd->t_start[al] < lm->t_hi && dd->t_start[al] + c->T > lm->t_lo) { masked = 1; break; }
+            /* GPU kernel = vn__rm_floor on the device: legacy LAL floor (median_bias = lal) or the unbiased
+             * floor (median_bias = unbiased: leave-self-out lower median / vn__rm_unbiased_bias per SFT, host divisor). */
+            c->rm_div = NULL;
+            const int rm_kernel = (mwin <= 180 && c->n_sft > 0 && !vn__rm_host_forced());
+            if (rm_kernel && spec->median_bias == 1) {
+                c->rm_div = (double *)vn_arena_alloc(arena, sizeof(double) * ns, 0);
+                if (!c->rm_div) { st = VN_ENOMEM; goto fail; }
+                int32_t wv_last = -1;
+                double dv_last = 0.0;
+                for (int64_t al = 0; al < c->n_sft; al++) {
+                    const int32_t wv = mwin > c->rn[al] ? c->rn[al] : mwin;
+                    if (wv != wv_last) {
+                        const double dv = vn__rm_unbiased_bias(wv, 2 * (int64_t)c->n_half + 1, NULL);
+                        dv_last = (isfinite(dv) && dv > 0) ? dv : -bias;
+                        wv_last = wv;
                     }
-                    if (!masked) {
-                        size_t o_idx = (size_t)((k - c->k_c[al] + (int64_t)nfft) % (int64_t)nfft);
-                        in[o_idx].x = (float)((double)X0[j].re * sc * inv_sqrt_n);
-                        in[o_idx].y = (float)((double)X0[j].im * sc * inv_sqrt_n);
-                    }
+                    c->rm_div[al] = dv_last;
                 }
-                c->sqrtw[al] = inv_s_sum / (double)(2 * c->n_half + 1);
-                wsum += c->sqrtw[al];
-                wcount++;
             }
-            free(p2);
+            /* the weights do not depend on prep.mask_fill (the floor sums run over all bins); the noise fill of masked bins
+             * is done by k_prep_rm_run<1> (mask fill), exactly as the host path below */
+            if (rm_kernel) {
+                const size_t raw_bytes = ns * (size_t)c->n_read * sizeof(float2);
+                const size_t rlo_b = (ns * sizeof(int32_t) + 15u) & ~15u;
+                const size_t rn_b  = (ns * sizeof(int32_t) + 15u) & ~15u;
+                const size_t kc_b  = (ns * sizeof(int64_t) + 15u) & ~15u;
+                const size_t sw_b  = (ns * sizeof(double)  + 15u) & ~15u;
+                const size_t dv_b  = c->rm_div ? ((ns * sizeof(double) + 15u) & ~15u) : 0;
+                void *d_raw_rm = NULL, *d_rm_meta = NULL;
+                if ((st = vn_gpu_scratch_get(0, raw_bytes, &d_raw_rm)) != VN_OK ||
+                    (st = vn_gpu_scratch_get(2, rlo_b + rn_b + kc_b + sw_b + dv_b, &d_rm_meta)) != VN_OK) {
+                    goto fail;
+                }
+                int32_t *d_rlo_rm = (int32_t *)d_rm_meta;
+                int32_t *d_rn_rm  = (int32_t *)((char *)d_rm_meta + rlo_b);
+                int64_t *d_kc_rm  = (int64_t *)((char *)d_rm_meta + rlo_b + rn_b);
+                double  *d_sw_rm  = (double  *)((char *)d_rm_meta + rlo_b + rn_b + kc_b);
+                double  *d_dv_rm  = c->rm_div ? (double *)((char *)d_rm_meta + rlo_b + rn_b + kc_b + sw_b) : NULL;
+                if (d_dv_rm) cudaMemcpyAsync(d_dv_rm, c->rm_div, ns * sizeof(double), cudaMemcpyHostToDevice, stream);
+                cudaMemcpyAsync(d_raw_rm, c->raw, raw_bytes, cudaMemcpyHostToDevice, stream);
+                cudaMemcpyAsync(d_rlo_rm, c->rlo, ns * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+                cudaMemcpyAsync(d_rn_rm,  c->rn,  ns * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+                cudaMemcpyAsync(d_kc_rm,  c->k_c, ns * sizeof(int64_t), cudaMemcpyHostToDevice, stream);
+                const size_t smem = (size_t)32 * (size_t)mwin * sizeof(double);
+                k_prep_rm_run<0><<<(unsigned)c->n_sft, 32, smem, stream>>>(
+                    (const float2 *)d_raw_rm, c->n_read, d_rlo_rm, d_rn_rm, d_kc_rm, NULL,
+                    NULL, 0, -1, NULL, 0, NULL, 0, X,
+                    (int32_t)c->n_sft, c->n_half, c->mb, mwin,
+                    c->n_fft, c->n_ext, c->T, bias, d_dv_rm, 0.0, d_sw_rm, NULL, 0, 0, NULL, NULL, 0u);
+                cudaMemcpyAsync(c->sqrtw, d_sw_rm, ns * sizeof(double), cudaMemcpyDeviceToHost, stream);
+                if (cudaStreamSynchronize(stream) != cudaSuccess) { st = VN_EINTERNAL; goto fail; }
+                if (raw_bytes > (256ULL << 20)) vn_gpu_scratch_release_slot(0);
+                for (int64_t al = 0; al < c->n_sft; al++) {
+                    wsum += c->sqrtw[al];
+                    wcount++;
+                }
+            } else {
+                const size_t nfft = (size_t)c->n_fft;
+                c->rm_fft_in = (cufftComplex *)vn_arena_alloc(arena, sizeof(cufftComplex) * ns * nfft, 0);
+                double *p2   = (double *)malloc(sizeof(double) * (size_t)c->n_read * 3);
+                if (!c->rm_fft_in || !p2) { free(p2); st = VN_ENOMEM; goto fail; }
+                double *med = p2 + c->n_read, *work = med + c->n_read;
+                memset(c->rm_fft_in, 0, sizeof(cufftComplex) * ns * nfft);
+                const double inv_sqrt_n = 1.0 / sqrt((double)nfft);
+                for (int64_t al = 0; al < c->n_sft; al++) {
+                    const vn_cf32 *X0 = c->raw + (size_t)al * (size_t)c->n_read;
+                    const int32_t nr = c->rn[al];
+                    const int64_t kfirst = c->k_c[al] - c->n_half - c->mb + c->rlo[al];
+                    for (int32_t j = 0; j < nr; j++)
+                        p2[j] = (double)X0[j].re * X0[j].re + (double)X0[j].im * X0[j].im;
+                    const double rm_div = vn__rm_floor(p2, nr, mwin, spec->median_bias, 2 * (int64_t)c->n_half + 1, med, work);
+                    double inv_s_sum = 0.0;
+                    cufftComplex *in = c->rm_fft_in + (size_t)al * nfft;
+                    for (int64_t k = c->k_c[al] - c->n_half; k <= c->k_c[al] + c->n_half; k++) {
+                        int64_t j = k - kfirst;
+                        double e2 = med[j] / rm_div;
+                        double sc = (e2 > 0.0) ? (1.0 / sqrt(e2)) : 0.0;
+                        inv_s_sum += (e2 > 0.0) ? (0.5 * c->T / e2) : 0.0;
+                        double fk = (double)k / c->T;
+                        int masked = 0;
+                        for (int64_t m = 0; m < d->n_masks; m++) {
+                            const vn_line_mask *lm = &d->masks[m];
+                            if (lm->det != X || fk < lm->f_lo || fk > lm->f_hi) continue;
+                            if (lm->t_lo == 0 && lm->t_hi == 0) { masked = 1; break; }
+                            if (dd->t_start[al] < lm->t_hi && dd->t_start[al] + c->T > lm->t_lo) { masked = 1; break; }
+                        }
+                        if (!masked) {
+                            size_t o_idx = (size_t)((k - c->k_c[al] + (int64_t)nfft) % (int64_t)nfft);
+                            in[o_idx].x = (float)((double)X0[j].re * sc * inv_sqrt_n);
+                            in[o_idx].y = (float)((double)X0[j].im * sc * inv_sqrt_n);
+                        } else if (fill_mode) { /* prep.mask_fill = "noise" (mask_fill.h, as the CPU prep) */
+                            size_t o_idx = (size_t)((k - c->k_c[al] + (int64_t)nfft) % (int64_t)nfft);
+                            vn_mf_value(fill_seed, X, dd->t_start[al], k, inv_sqrt_n, &in[o_idx].x, &in[o_idx].y);
+                        }
+                    }
+                    c->sqrtw[al] = inv_s_sum / (double)(2 * c->n_half + 1);
+                    wsum += c->sqrtw[al];
+                    wcount++;
+                }
+                free(p2);
+            }
         }
     }
 
@@ -1096,7 +1417,7 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
             k_prep_sft_ingress_known<<<grd1a, blk1, 0, stream>>>(
                 (const float2 *)d_raw, c->n_read, d_rlo, d_kc, d_sa, d_ts,
                 (const vn_gpu_mask_t *)d_masks, (int32_t)d->n_masks, X,
-                0, s_half, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext);
+                0, s_half, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext, fill_mode, fill_seed);
             cufftHandle plan_a, plan_b;
             if ((st = vn_gpu_cufft_plan_get_strided(c->n_fft, s_half, c->n_ext, CUFFT_INVERSE, &plan_a)) != VN_OK) break;
             cufftComplex *d_ext_inner = (cufftComplex *)d_ext + VN_GPU_PAD;
@@ -1139,7 +1460,7 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
             k_prep_sft_ingress_known<<<grd1b, blk1, 0, stream>>>(
                 (const float2 *)d_raw, c->n_read, d_rlo, d_kc, d_sa, d_ts,
                 (const vn_gpu_mask_t *)d_masks, (int32_t)d->n_masks, X,
-                s_half, s_rem, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext);
+                s_half, s_rem, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext, fill_mode, fill_seed);
             if ((st = vn_gpu_cufft_plan_get_strided(c->n_fft, s_rem, c->n_ext, CUFFT_INVERSE, &plan_b)) != VN_OK) break;
             cufftComplex *d_ext_inner_b = d_ext_inner + (size_t)s_half * next;
             cufftResult cr_b = cufftExecC2C(plan_b, d_ext_inner_b, d_ext_inner_b, CUFFT_INVERSE);
@@ -1206,15 +1527,163 @@ extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec
             k_prep_sft_ingress_known<<<grd1, blk1, 0, stream>>>(
                 (const float2 *)d_raw, c->n_read, d_rlo, d_kc, d_sa, d_ts,
                 (const vn_gpu_mask_t *)d_masks, (int32_t)d->n_masks, X,
-                0, (int32_t)c->n_sft, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext);
+                0, (int32_t)c->n_sft, c->n_half, c->n_fft, c->n_ext, c->T, (cufftComplex *)d_ext, fill_mode, fill_seed);
             if (release_big) {
                 cudaStreamSynchronize(stream);
                 vn_gpu_scratch_release_slot(raw_scratch_slot);
             }
-        } else {
+        } else if (c->rm_fft_in != NULL) {
             cudaMemcpy2DAsync((cufftComplex *)d_ext + VN_GPU_PAD, next * sizeof(cufftComplex),
                               c->rm_fft_in, nfft * sizeof(cufftComplex),
                               nfft * sizeof(cufftComplex), ns, cudaMemcpyHostToDevice, stream);
+        } else {
+            /* GPU running-median ingress directly into strided d_ext + O(1) static line-mask bitmap */
+            const size_t raw_bytes = ns * (size_t)c->n_read * sizeof(float2);
+            void *d_raw_rm = NULL;
+            if ((st = vn_gpu_scratch_get(0, raw_bytes, &d_raw_rm)) != VN_OK) {
+                if (!pin_base) { cudaStreamSynchronize(stream); free(h_meta); }
+                break;
+            }
+            cudaMemsetAsync(d_ext, 0, ext_bytes, stream);
+            cudaMemcpyAsync(d_raw_rm, c->raw, raw_bytes, cudaMemcpyHostToDevice, stream);
+
+            /* Build compact O(1) static-mask bitmap over [k_min, k_max] and per-det time-limited list */
+            int64_t k_min = INT64_MAX, k_max = INT64_MIN;
+            for (int64_t al = 0; al < c->n_sft; al++) {
+                int64_t a0 = c->k_c[al] - c->n_half, a1 = c->k_c[al] + c->n_half;
+                if (a0 < k_min) k_min = a0;
+                if (a1 > k_max) k_max = a1;
+            }
+            int64_t k_span = (k_max >= k_min) ? (k_max - k_min + 1) : 0;
+            const int use_smap = (k_span > 0 && k_span <= (1 << 20));
+            size_t rn_b = (ns * sizeof(int32_t) + 15u) & ~15u;
+            size_t sm_b = use_smap ? (((size_t)k_span + 15u) & ~15u) : 0;
+            int32_t n_tlim = 0;
+            double f_lo_tile = (double)k_min / c->T, f_hi_tile = (double)k_max / c->T;
+            if (use_smap && d->n_masks > 0) {
+                for (int64_t m = 0; m < d->n_masks; m++) {
+                    const vn_line_mask *lm = &d->masks[m];
+                    if (lm->det != X || lm->f_hi < f_lo_tile || lm->f_lo > f_hi_tile) continue;
+                    if (!(lm->t_lo == 0 && lm->t_hi == 0)) n_tlim++;
+                }
+            }
+            size_t tl_b = ((size_t)n_tlim * sizeof(vn_gpu_mask_t) + 15u) & ~15u;
+            const size_t dv_b = c->rm_div ? ((ns * sizeof(double) + 15u) & ~15u) : 0;
+            /* Mask fill: fix-up counter (16 B, zeroed by the h_aux upload) + list; an entry is first a packed (al, idx), then
+             * reused for the host value (vn_rm_fix_t, 16 B). The expected count is ~1e-5 per masked bin. */
+            const int fix_all = fill_mode ? vn__rm_fill_fixall() : 0;
+            const unsigned int fix_cap =
+                !fill_mode ? 0u
+                           : (fix_all ? 64u : (unsigned int)((ns * (size_t)(2 * c->n_half + 1)) / 1024u + 1024u));
+            const size_t fx_b = fill_mode ? (16u + (size_t)fix_cap * sizeof(vn_rm_fix_t)) : 0;
+            void *d_aux = NULL;
+            if ((st = vn_gpu_scratch_get(2, rn_b + sm_b + tl_b + dv_b + fx_b + 16u, &d_aux)) != VN_OK) {
+                if (!pin_base) { cudaStreamSynchronize(stream); free(h_meta); }
+                break;
+            }
+            char *h_aux = (char *)calloc(1, rn_b + sm_b + tl_b + dv_b + fx_b + 16u);
+            if (!h_aux) {
+                if (!pin_base) { cudaStreamSynchronize(stream); free(h_meta); }
+                st = VN_ENOMEM;
+                break;
+            }
+            memcpy(h_aux, c->rn, ns * sizeof(int32_t));
+            uint8_t *d_smap = NULL;
+            vn_gpu_mask_t *d_tlim = NULL;
+            if (use_smap) {
+                uint8_t *h_smap = (uint8_t *)(h_aux + rn_b);
+                vn_gpu_mask_t *h_tlim = (vn_gpu_mask_t *)(h_aux + rn_b + sm_b);
+                int32_t ti = 0;
+                for (int64_t m = 0; m < d->n_masks; m++) {
+                    const vn_line_mask *lm = &d->masks[m];
+                    if (lm->det != X || lm->f_hi < f_lo_tile || lm->f_lo > f_hi_tile) continue;
+                    if (lm->t_lo == 0 && lm->t_hi == 0) {
+                        int64_t ka = (int64_t)ceil(lm->f_lo * c->T);
+                        int64_t kb = (int64_t)floor(lm->f_hi * c->T);
+                        if (ka < k_min) ka = k_min;
+                        if (kb > k_max) kb = k_max;
+                        for (int64_t kk = ka; kk <= kb; kk++) {
+                            double fk = (double)kk / c->T;
+                            if (fk >= lm->f_lo && fk <= lm->f_hi) h_smap[kk - k_min] = 1;
+                        }
+                    } else if (ti < n_tlim) {
+                        h_tlim[ti].det  = lm->det;
+                        h_tlim[ti].f_lo = lm->f_lo;
+                        h_tlim[ti].f_hi = lm->f_hi;
+                        h_tlim[ti].t_lo = lm->t_lo;
+                        h_tlim[ti].t_hi = lm->t_hi;
+                        ti++;
+                    }
+                }
+                d_smap = (uint8_t *)((char *)d_aux + rn_b);
+                if (n_tlim > 0) d_tlim = (vn_gpu_mask_t *)((char *)d_aux + rn_b + sm_b);
+            }
+            const double *d_dv = NULL;
+            if (c->rm_div) {
+                memcpy(h_aux + rn_b + sm_b + tl_b, c->rm_div, ns * sizeof(double));
+                d_dv = (const double *)((char *)d_aux + rn_b + sm_b + tl_b);
+            }
+            unsigned int *d_fix_cnt = fill_mode ? (unsigned int *)((char *)d_aux + rn_b + sm_b + tl_b + dv_b) : NULL;
+            unsigned long long *d_fix = fill_mode ? (unsigned long long *)((char *)d_fix_cnt + 16u) : NULL;
+            cudaMemcpyAsync(d_aux, h_aux, rn_b + sm_b + tl_b + dv_b + (fill_mode ? 16u : 0u), cudaMemcpyHostToDevice, stream);
+            const double bias = vn__rngmed_bias(mwin);
+            const size_t smem = (size_t)32 * (size_t)mwin * sizeof(double);
+            k_prep_rm_run<1><<<(unsigned)c->n_sft, 32, smem, stream>>>(
+                (const float2 *)d_raw_rm, c->n_read, d_rlo, (const int32_t *)d_aux, d_kc, d_ts,
+                d_smap, k_min, k_max, d_tlim, n_tlim,
+                (const vn_gpu_mask_t *)d_masks, (int32_t)d->n_masks, X,
+                (int32_t)c->n_sft, c->n_half, c->mb, mwin,
+                c->n_fft, c->n_ext, c->T, bias, d_dv, inv_sqrt_n, NULL, (cufftComplex *)d_ext,
+                fill_mode ? (fix_all ? 2 : 1) : 0, fill_seed, d_fix_cnt, d_fix, fix_cap);
+            if (fill_mode) {
+                /* Mask fill: exact host values for the listed fill bins (vn_mf_value, as the CPU prep / host path) */
+                unsigned int n_fix = 0;
+                cudaMemcpyAsync(&n_fix, d_fix_cnt, sizeof(n_fix), cudaMemcpyDeviceToHost, stream);
+                if (cudaStreamSynchronize(stream) != cudaSuccess) {
+                    free(h_aux);
+                    if (!pin_base) free(h_meta);
+                    st = VN_EINTERNAL;
+                    break;
+                }
+                void *d_big = NULL; /* list overflow (never expected outside the fix-all test mode): rerun with room */
+                if (n_fix > fix_cap) {
+                    const size_t big_b = 16u + (size_t)n_fix * sizeof(vn_rm_fix_t);
+                    if (cudaMalloc(&d_big, big_b) != cudaSuccess) {
+                        free(h_aux);
+                        if (!pin_base) free(h_meta);
+                        st = VN_ENOMEM;
+                        break;
+                    }
+                    d_fix_cnt = (unsigned int *)d_big;
+                    d_fix = (unsigned long long *)((char *)d_big + 16u);
+                    cudaMemsetAsync(d_fix_cnt, 0, 16u, stream);
+                    k_prep_rm_run<1><<<(unsigned)c->n_sft, 32, smem, stream>>>(
+                        (const float2 *)d_raw_rm, c->n_read, d_rlo, (const int32_t *)d_aux, d_kc, d_ts,
+                        d_smap, k_min, k_max, d_tlim, n_tlim,
+                        (const vn_gpu_mask_t *)d_masks, (int32_t)d->n_masks, X,
+                        (int32_t)c->n_sft, c->n_half, c->mb, mwin,
+                        c->n_fft, c->n_ext, c->T, bias, d_dv, inv_sqrt_n, NULL, (cufftComplex *)d_ext,
+                        fix_all ? 2 : 1, fill_seed, d_fix_cnt, d_fix, n_fix);
+                }
+                vn_status fst = VN_OK;
+                if (n_fix > 0) fst = vn__rm_fill_fixup(c, X, dd->t_start, fill_seed, inv_sqrt_n, n_fix, d_fix,
+                                                       (cufftComplex *)d_ext, stream);
+                if (getenv("VN_GPU_DEBUG"))
+                    fprintf(stderr, "[vn gpu_prep] rm kernel noise fill det %d: %u host fix-ups%s\n", X, n_fix,
+                            fix_all ? " (fix-all test mode)" : "");
+                if (cudaStreamSynchronize(stream) != cudaSuccess && fst == VN_OK) fst = VN_EINTERNAL;
+                if (d_big) cudaFree(d_big);
+                if (fst != VN_OK) {
+                    free(h_aux);
+                    if (!pin_base) free(h_meta);
+                    st = fst;
+                    break;
+                }
+            } else {
+                cudaStreamSynchronize(stream);
+            }
+            free(h_aux);
+            if (release_big) vn_gpu_scratch_release_slot(0);
         }
 
         /* Batched strided cuFFT inverse C2C directly in-place on d_ext + VN_GPU_PAD (0 full-array copy!) */
@@ -1360,4 +1829,10 @@ fail:
     vn_arena_release(arena, mark0);
     memset(out, 0, sizeof *out);
     return st;
+}
+
+extern "C" vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                            const vn_tile_geom *tile, vn_arena *arena, vn_bandseries *out,
+                                            vn_counters *cnt) {
+    return vn_gpu_prep_bandseries_opts(d, spec, box, tile, 0, 0.0, 0, 0, arena, out, cnt);
 }

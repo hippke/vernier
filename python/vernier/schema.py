@@ -40,13 +40,28 @@ def _validator(name):
     return jsonschema.Draft202012Validator(load_schema(name))
 
 
+_VALID_SCHEMA_CACHE = {}
+_VALID_SCHEMA_CACHE_MAX = 256
+
+
 def schema_errors(doc, name):
     """All schema violations of doc as strings 'path: message' (empty list if valid)."""
+    key = None
+    try:
+        key = (name, json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    except (TypeError, ValueError):
+        key = None
+    if key is not None and key in _VALID_SCHEMA_CACHE:
+        return []
     v = _validator(name)
     out = []
     for e in sorted(v.iter_errors(doc), key=lambda e: list(map(str, e.absolute_path))):
         path = "/".join(str(p) for p in e.absolute_path) or "(root)"
         out.append(f"{path}: {e.message}")
+    if not out and key is not None:
+        if len(_VALID_SCHEMA_CACHE) >= _VALID_SCHEMA_CACHE_MAX:
+            _VALID_SCHEMA_CACHE.clear()
+        _VALID_SCHEMA_CACHE[key] = True
     return out
 
 

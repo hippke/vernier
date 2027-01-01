@@ -1,0 +1,1763 @@
+{
+ "device": "A100-SXM4-40GB (cloud cloud session = the cloud runtime, VERNIER_GPU_BUDGET_MB=38000)",
+ "build": "Vernier e25c2c9a (GPU=1 CUDA_ARCH=sm_80, CUDA 13.0, WERROR=1)",
+ "rev": "6450cd70",
+ "note": "A100 line on gpu-speed's 29 Fig. 1 plans (xef560/manifest.json), method of x7d430/measure_gpuspeed.py = xef560/measure_rtx3.py (budget 38000 MB): raw plan if tile 0 and N-1 fit the static VRAM estimate, else fit_tile_to_ram stepping down; card time = n_tiles x mean of index-stratified tile sample (per-tile min over repeats); window-default gap re-anchoring; gapped O3 noise; one host thread; passes combined by IVW, CI95 = max(IVW, half pass spread). D90 = x67c16 final3. | Fig. 1 merge (project 12-29): 4 smallest plans from r112 (session drift), rest from a100-speed-2 e25c2c9a (= main 6450cd70).",
+ "n_points": 29,
+ "points": [
+  {
+   "id": "fr_pt_ab_hm40",
+   "gpu_h": 3.958507981599717e-05,
+   "gpu_s": 0.1425062873375898,
+   "D90": 3.1650805196165464,
+   "D90_ci95": [
+    3.086445465724514,
+    3.2793387403829093
+   ],
+   "D_cert": 2.51,
+   "cpu_core_s": 0.18176343573369236,
+   "cpu_over_gpu": 1.275,
+   "rev": "5124a996",
+   "gpu_s_ci95_pct": 0.59,
+   "n_tiles": 74,
+   "n_tiles_timed": [
+    74,
+    74
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 20.0,
+   "vram_est_mb": 266.4,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    0.143016,
+    0.141341
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.18,
+    0.27
+   ],
+   "pass_files": [
+    "timing_base_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 1.18,
+   "a100_1224_gpu_s": 0.14436825043487303,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": true,
+   "a100_1224_over_new": 1.013,
+   "rtx_gpuspeed_gpu_s": 0.16458,
+   "rtx_over_a100": 1.155,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -4.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_01.plan.json",
+   "plan_sha": "2e5559b1874a52cc",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true,
+   "source": "x53d58 (5124a996): a100-speed-2 shows A/B 0.99-1.01 on these plans; its absolute re-time read 2-8 % slower from cloud session drift"
+  },
+  {
+   "id": "fr_pt_hm35",
+   "gpu_h": 0.00011196580775343455,
+   "gpu_s": 0.4030769079123644,
+   "D90": 5.392641541180776,
+   "D90_ci95": [
+    5.210354851984011,
+    5.523737478182118
+   ],
+   "D_cert": 4.39,
+   "cpu_core_s": 0.9838516844965745,
+   "cpu_over_gpu": 2.441,
+   "rev": "5124a996",
+   "gpu_s_ci95_pct": 0.38,
+   "n_tiles": 74,
+   "n_tiles_timed": [
+    74,
+    74
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 20.0,
+   "vram_est_mb": 289.0,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    0.404262,
+    0.401483
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.51,
+    0.59
+   ],
+   "pass_files": [
+    "timing_base_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.69,
+   "a100_1224_gpu_s": 0.4550966366130943,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": true,
+   "a100_1224_over_new": 1.129,
+   "rtx_gpuspeed_gpu_s": 0.453891,
+   "rtx_over_a100": 1.126,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -3.5
+   ],
+   "variant": "default",
+   "plan": "plans/bench_02.plan.json",
+   "plan_sha": "f9ec1064da86131b",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true,
+   "source": "x53d58 (5124a996): a100-speed-2 shows A/B 0.99-1.01 on these plans; its absolute re-time read 2-8 % slower from cloud session drift"
+  },
+  {
+   "id": "sl_m30_n2_k3_t_9",
+   "gpu_h": 0.00025056021371910886,
+   "gpu_s": 0.9020167693887919,
+   "D90": 8.344992807945669,
+   "D90_ci95": [
+    8.027827373258267,
+    8.711196384969142
+   ],
+   "D_cert": 5.37,
+   "cpu_core_s": 2.178473465270473,
+   "cpu_over_gpu": 2.415,
+   "rev": "5124a996",
+   "gpu_s_ci95_pct": 0.76,
+   "n_tiles": 74,
+   "n_tiles_timed": [
+    74,
+    74
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 20.0,
+   "vram_est_mb": 366.8,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    0.900521,
+    0.903378
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.1,
+    1.04
+   ],
+   "pass_files": [
+    "timing_base_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.32,
+   "a100_1224_gpu_s": 0.9339128176411547,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": true,
+   "a100_1224_over_new": 1.035,
+   "rtx_gpuspeed_gpu_s": 1.279007,
+   "rtx_over_a100": 1.418,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -3.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_03.plan.json",
+   "plan_sha": "50a7f5ed8f7290e9",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true,
+   "source": "x53d58 (5124a996): a100-speed-2 shows A/B 0.99-1.01 on these plans; its absolute re-time read 2-8 % slower from cloud session drift"
+  },
+  {
+   "id": "fr_pt_hm25",
+   "gpu_h": 0.000686844994368573,
+   "gpu_s": 2.4726419797268626,
+   "D90": 13.804757894736841,
+   "D90_ci95": [
+    13.418184571428572,
+    14.289981538461536
+   ],
+   "D_cert": 7.17,
+   "cpu_core_s": 6.4041914259033295,
+   "cpu_over_gpu": 2.59,
+   "rev": "5124a996",
+   "gpu_s_ci95_pct": 0.15,
+   "n_tiles": 148,
+   "n_tiles_timed": [
+    120,
+    120
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 10.0,
+   "vram_est_mb": 380.5,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    2.471087,
+    2.473714
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.23,
+    0.19
+   ],
+   "pass_files": [
+    "timing_base_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.11,
+   "a100_1224_gpu_s": 2.6273004053270004,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.063,
+   "rtx_gpuspeed_gpu_s": 3.7982276,
+   "rtx_over_a100": 1.536,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -2.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_04.plan.json",
+   "plan_sha": "2463c1becc048d1f",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "windef_shift_s": 4525200.324324369,
+   "on_a100_envelope": true,
+   "source": "x53d58 (5124a996): a100-speed-2 shows A/B 0.99-1.01 on these plans; its absolute re-time read 2-8 % slower from cloud session drift"
+  },
+  {
+   "id": "fr_pt_hm20",
+   "gpu_h": 0.001592848961434978,
+   "gpu_s": 5.734256261165921,
+   "D90": 16.50285,
+   "D90_ci95": [
+    15.873191578947369,
+    17.387130428571428
+   ],
+   "D_cert": 9.28,
+   "cpu_core_s": 21.15615655352669,
+   "cpu_over_gpu": 3.689,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 0.41,
+   "n_tiles": 148,
+   "n_tiles_timed": [
+    120,
+    120
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 10.0,
+   "vram_est_mb": 680.8,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    5.711458,
+    5.752756
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.61,
+    0.55
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.72,
+   "a100_1224_gpu_s": 5.670649215999499,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 0.989,
+   "rtx_gpu700_gpu_s": 12.826761633333334,
+   "rtx_over_a100": 2.237,
+   "a100speed_gpu_s": 5.691582044136341,
+   "a100speed_ci95_pct": 0.47,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 0.993,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -2.0
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_05.plan.json",
+   "plan_sha": "02ae2b7f078b05fb",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 20440800.037837744,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hm15",
+   "gpu_h": 0.0035180353103997797,
+   "gpu_s": 12.664927117439207,
+   "D90": 19.599222857142856,
+   "D90_ci95": [
+    18.906059999999997,
+    20.242543759398494
+   ],
+   "D_cert": 14.05,
+   "cpu_core_s": 49.72042346040314,
+   "cpu_over_gpu": 3.926,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 1.03,
+   "n_tiles": 148,
+   "n_tiles_timed": [
+    120,
+    120
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 10.0,
+   "vram_est_mb": 921.6,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    12.658979,
+    12.670745
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.46,
+    1.45
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.09,
+   "a100_1224_gpu_s": 12.993897892148206,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.026,
+   "rtx_gpu700_gpu_s": 24.570167142857144,
+   "rtx_over_a100": 1.94,
+   "a100speed_gpu_s": 12.64942078467753,
+   "a100speed_ci95_pct": 1.06,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 0.999,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -1.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_06.plan.json",
+   "plan_sha": "e2b926b0e39afed7",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 25426799.729729652,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "sl_m10_n2_k5_s_41",
+   "gpu_h": 0.007317491639805697,
+   "gpu_s": 26.34296990330051,
+   "D90": 23.929743652941173,
+   "D90_ci95": [
+    23.17429154117647,
+    24.89484653333333
+   ],
+   "D_cert": 17.4,
+   "cpu_core_s": 164.9964580834398,
+   "cpu_over_gpu": 6.263,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 0.75,
+   "n_tiles": 148,
+   "n_tiles_timed": [
+    74,
+    74
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 10.0,
+   "vram_est_mb": 2016.5,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    26.42064,
+    26.245002
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.01,
+    1.14
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.67,
+   "a100_1224_gpu_s": 28.279942490672102,
+   "a100_1224_rev": "5e003b6",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.074,
+   "rtx_gpu700_gpu_s": 51.25188030769231,
+   "rtx_over_a100": 1.946,
+   "a100speed_gpu_s": 26.252436605136396,
+   "a100speed_ci95_pct": 0.85,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 0.997,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -1.0
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_07.plan.json",
+   "plan_sha": "322a23b5da8e20e0",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 25851600.2810812,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hm05",
+   "gpu_h": 0.035450915942394884,
+   "gpu_s": 127.62329739262158,
+   "D90": 33.512223999999996,
+   "D90_ci95": [
+    32.117439999999995,
+    35.055206836363624
+   ],
+   "D_cert": 20.24,
+   "cpu_core_s": 1241.3489394497128,
+   "cpu_over_gpu": 9.727,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 1.06,
+   "n_tiles": 740,
+   "n_tiles_timed": [
+    120,
+    120
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 2.0,
+   "vram_est_mb": 2002.0,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    127.322365,
+    127.917553
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.51,
+    1.48
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.47,
+   "a100_1224_gpu_s": 140.0035253831338,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.097,
+   "rtx_gpu700_gpu_s": 256.9075659090909,
+   "rtx_over_a100": 2.013,
+   "a100speed_gpu_s": 128.12198297270348,
+   "a100speed_ci95_pct": 1.07,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.004,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    -0.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_08.plan.json",
+   "plan_sha": "85fe213694e9feea",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 23743800.302702665,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp00",
+   "gpu_h": 0.11171721138370523,
+   "gpu_s": 402.1819609813388,
+   "D90": 37.95309736514912,
+   "D90_ci95": [
+    36.942682539447155,
+    39.15110814784159
+   ],
+   "D_cert": 25.62,
+   "cpu_core_s": 4272.883124408759,
+   "cpu_over_gpu": 10.624,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.12,
+   "n_tiles": 740,
+   "n_tiles_timed": [
+    12,
+    16,
+    40
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 2.0,
+   "vram_est_mb": 6069.8,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    393.96231,
+    401.858295,
+    403.036578
+   ],
+   "gpu_s_ci95_pct_passes": [
+    11.59,
+    8.29,
+    3.52
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl",
+    "timing_final_p3.jsonl"
+   ],
+   "pass_spread_pct": 0.29,
+   "a100_1224_gpu_s": 445.5462685748812,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.108,
+   "rtx_gpu700_gpu_s": 1259.1148515,
+   "rtx_over_a100": 3.131,
+   "a100speed_gpu_s": 403.8820152294408,
+   "a100speed_ci95_pct": 2.32,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.004,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    0.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_09.plan.json",
+   "plan_sha": "e83a2403f117a0e5",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp10",
+   "gpu_h": 0.7030634408533182,
+   "gpu_s": 2531.0283870719454,
+   "D90": 45.7623485723994,
+   "D90_ci95": [
+    44.135190700189554,
+    47.41175344785299
+   ],
+   "D_cert": 35.94,
+   "cpu_core_s": 15454.610670760625,
+   "cpu_over_gpu": 6.106,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.6,
+   "n_tiles": 14723,
+   "n_tiles_timed": [
+    103,
+    103
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 2.0,
+   "vram_est_mb": 4042.9,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    2534.408643,
+    2527.537434
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.64,
+    3.71
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.27,
+   "a100_1224_gpu_s": 2346.7040767673734,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 0.927,
+   "rtx_gpu700_gpu_s": 5137.842431277778,
+   "rtx_over_a100": 2.03,
+   "a100speed_gpu_s": 2529.233082099173,
+   "a100speed_ci95_pct": 2.79,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 0.999,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    1.5
+   ],
+   "variant": "default",
+   "plan": "plans/bench_10.plan.json",
+   "plan_sha": "722b33070df66c39",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp20",
+   "gpu_h": 5.2189796094746645,
+   "gpu_s": 18788.326594108792,
+   "D90": 55.334157169240605,
+   "D90_ci95": [
+    53.44049999999999,
+    56.975247546924415
+   ],
+   "D_cert": 45.47,
+   "cpu_core_s": 132610.31808393728,
+   "cpu_over_gpu": 7.058,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.72,
+   "n_tiles": 95253,
+   "n_tiles_timed": [
+    91,
+    91
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.9741,
+   "vram_est_mb": 4244.1,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    18801.689257,
+    18774.848845
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.84,
+    3.86
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.14,
+   "a100_1224_gpu_s": 16017.887444633609,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 0.853,
+   "rtx_gpu700_gpu_s": 41623.18831169698,
+   "rtx_over_a100": 2.215,
+   "a100speed_gpu_s": 18785.469320678058,
+   "a100speed_ci95_pct": 3.0,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.0,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    2.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_11.plan.json",
+   "plan_sha": "8a00e68bcd07bd85",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp25",
+   "gpu_h": 7.829089873398277,
+   "gpu_s": 28184.7235442338,
+   "D90": 67.69679591233286,
+   "D90_ci95": [
+    64.7697990385237,
+    70.78171142877129
+   ],
+   "D_cert": 61.5,
+   "cpu_core_s": 961492.1434138743,
+   "cpu_over_gpu": 34.114,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 0.69,
+   "n_tiles": 99788,
+   "n_tiles_timed": [
+    92,
+    92
+   ],
+   "fit_mode": "fit_25_sel",
+   "tiling_selected": true,
+   "df_hz": 0.2479,
+   "vram_est_mb": 8555.3,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    28181.963178,
+    28187.33329
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.99,
+    0.96
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.02,
+   "a100_1224_gpu_s": 80828.58994826252,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 2.868,
+   "rtx_gpu700_gpu_s": 97158.12099766667,
+   "rtx_over_a100": 3.447,
+   "a100speed_gpu_s": 29681.95444381145,
+   "a100speed_ci95_pct": 0.69,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "fit_25_sel",
+   "speedup_vs_a100speed": 1.053,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    2.5
+   ],
+   "variant": "stack2:sc+pc2+rc08",
+   "plan": "plans/bench_12.plan.json",
+   "plan_sha": "2444db4e54842a37",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp30",
+   "gpu_h": 17.468491649245422,
+   "gpu_s": 62886.569937283515,
+   "D90": 74.91386288833463,
+   "D90_ci95": [
+    72.3606236369967,
+    78.02166427260597
+   ],
+   "D_cert": 67.05,
+   "cpu_core_s": 2313047.4631080646,
+   "cpu_over_gpu": 36.781,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.14,
+   "n_tiles": 72837,
+   "n_tiles_timed": [
+    13,
+    16
+   ],
+   "fit_mode": "fit_90",
+   "tiling_selected": false,
+   "df_hz": 0.1748,
+   "vram_est_mb": 16980.0,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    62985.465182,
+    62836.661993
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.69,
+    2.63
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.24,
+   "a100_1224_gpu_s": 68990.63268356827,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.097,
+   "rtx_gpu700_gpu_s": 234651.8958154286,
+   "rtx_over_a100": 3.731,
+   "a100speed_gpu_s": 71450.30830955972,
+   "a100speed_ci95_pct": 2.36,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "fit_90",
+   "speedup_vs_a100speed": 1.136,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    3.0
+   ],
+   "variant": "stack2:sc+pc2+rc05+rc08",
+   "plan": "plans/bench_13.plan.json",
+   "plan_sha": "7c9e9ca3ce8e2aaa",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp35",
+   "gpu_h": 51.976549605753654,
+   "gpu_s": 187115.57858071316,
+   "D90": 84.85788143129516,
+   "D90_ci95": [
+    81.66217771240449,
+    88.51454395845245
+   ],
+   "D_cert": 74.61,
+   "cpu_core_s": 11640395.023034036,
+   "cpu_over_gpu": 62.21,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.15,
+   "n_tiles": 337289,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "fit_25_sel",
+   "tiling_selected": true,
+   "df_hz": 0.1445,
+   "vram_est_mb": 8047.8,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    187966.297117,
+    186745.430393
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.89,
+    2.59
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.65,
+   "a100_1224_gpu_s": 351780.3245349354,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.88,
+   "rtx_gpu700_gpu_s": 877971.3077758879,
+   "rtx_over_a100": 4.692,
+   "a100speed_gpu_s": 219731.60834932033,
+   "a100speed_ci95_pct": 2.34,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "fit_25_sel",
+   "speedup_vs_a100speed": 1.174,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    3.5
+   ],
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "plan": "plans/bench_14.plan.json",
+   "plan_sha": "da93224934b48cc5",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "fr_pt_hp40",
+   "gpu_h": 478.4559143079809,
+   "gpu_s": 1722441.2915087312,
+   "D90": 94.99078061551832,
+   "D90_ci95": [
+    91.9733677292777,
+    98.99199999999996
+   ],
+   "D_cert": 81.25,
+   "cpu_core_s": 51859902.44732709,
+   "cpu_over_gpu": 30.108,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.1,
+   "n_tiles": 261180,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0947,
+   "vram_est_mb": 20626.5,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    1731613.95399,
+    1718108.396044
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.45,
+    3.78
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.78,
+   "a100_1224_gpu_s": 2192458.466903397,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": 1.273,
+   "rtx_gpu700_gpu_s": 4192840.218784498,
+   "rtx_over_a100": 2.434,
+   "a100speed_gpu_s": 2060749.7199996416,
+   "a100speed_ci95_pct": 3.22,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.196,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    4.0
+   ],
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "plan": "plans/bench_16.plan.json",
+   "plan_sha": "a5b774a2367da44e",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "pf_hp40",
+   "gpu_h": 739.8020765133184,
+   "gpu_s": 2663287.475447946,
+   "D90": 81.60606999999999,
+   "D90_ci95": [
+    79.08998721842299,
+    85.68275299999998
+   ],
+   "D_cert": 67.91,
+   "cpu_core_s": 27357181.118979476,
+   "cpu_over_gpu": 10.272,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.89,
+   "n_tiles": 2569783,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.4815,
+   "vram_est_mb": 27438.9,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    2647060.87193,
+    2687784.704966
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.04,
+    6.1
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 1.53,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 9324658.179463577,
+   "rtx_over_a100": 3.501,
+   "a100speed_gpu_s": 2666256.4403614616,
+   "a100speed_ci95_pct": 3.81,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.001,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    4.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_15.plan.json",
+   "plan_sha": "2f1b2dfaf2759bd7",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "pf_hp50",
+   "gpu_h": 1582.1075070491822,
+   "gpu_s": 5695587.025377056,
+   "D90": 83.99704708983249,
+   "D90_ci95": [
+    82.29987087770274,
+    86.1794460656602
+   ],
+   "D_cert": 69.56,
+   "cpu_core_s": 74702873.33647294,
+   "cpu_over_gpu": 13.116,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.86,
+   "n_tiles": 31800957,
+   "n_tiles_timed": [
+    104,
+    99
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0506,
+   "vram_est_mb": 3594.5,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    5712819.318351,
+    5676562.693931
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.31,
+    5.62
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.64,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 21825774.510787997,
+   "rtx_over_a100": 3.832,
+   "a100speed_gpu_s": 5822662.58503052,
+   "a100speed_ci95_pct": 4.14,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.022,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    5.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_17.plan.json",
+   "plan_sha": "581ca2e8fa4f89a5",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "pf_hp45",
+   "gpu_h": 1611.8517660534205,
+   "gpu_s": 5802666.357792314,
+   "D90": 83.04749894948016,
+   "D90_ci95": [
+    80.36523961309878,
+    85.91269846738463
+   ],
+   "D_cert": 69.05,
+   "cpu_core_s": 79829199.03473513,
+   "cpu_over_gpu": 13.757,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 1.79,
+   "n_tiles": 5193763,
+   "n_tiles_timed": [
+    38,
+    38
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.4751,
+   "vram_est_mb": 27053.9,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    5798621.941759,
+    5807155.294368
+   ],
+   "gpu_s_ci95_pct_passes": [
+    2.48,
+    2.6
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.15,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 19953546.40025305,
+   "rtx_over_a100": 3.439,
+   "a100speed_gpu_s": 5767573.622647739,
+   "a100speed_ci95_pct": 2.07,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 0.994,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    4.5
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_18.plan.json",
+   "plan_sha": "8cccd4ab164da98a",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "cl_hp45",
+   "gpu_h": 4081.8855679289863,
+   "gpu_s": 14694788.04454435,
+   "D90": 113.2428237189319,
+   "D90_ci95": [
+    109.81287225755962,
+    116.29706375880257
+   ],
+   "D_cert": 97.71,
+   "cpu_core_s": 465992666.9514797,
+   "cpu_over_gpu": 31.711,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.27,
+   "n_tiles": 1791251,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.054,
+   "vram_est_mb": 16174.0,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    14411580.973456,
+    14870938.261516
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.39,
+    4.12
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 3.13,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 54100994.4087546,
+   "rtx_over_a100": 3.682,
+   "a100speed_gpu_s": 15780844.338204393,
+   "a100speed_ci95_pct": 3.31,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.074,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    4.5
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_19.plan.json",
+   "plan_sha": "0669aa33756b8842",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "cl_hp55",
+   "gpu_h": 4245.410276745493,
+   "gpu_s": 15283476.996283775,
+   "D90": 111.02074813722612,
+   "D90_ci95": [
+    107.68635760757812,
+    118.25606118186523
+   ],
+   "D_cert": 104.75,
+   "cpu_core_s": 690293401.2509618,
+   "cpu_over_gpu": 45.166,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.83,
+   "n_tiles": 1172490,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0825,
+   "vram_est_mb": 33452.9,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    15258169.498165,
+    15294069.187815
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.22,
+    3.37
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.23,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 58359715.37204358,
+   "rtx_over_a100": 3.818,
+   "a100speed_gpu_s": 15293451.80161223,
+   "a100speed_ci95_pct": 2.83,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.001,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    5.5
+   ],
+   "variant": "stack2:rc08+cc1",
+   "plan": "plans/bench_21.plan.json",
+   "plan_sha": "f008e872d71e4592",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "cl_hp50",
+   "gpu_h": 4467.582093626339,
+   "gpu_s": 16083295.537054822,
+   "D90": 113.56450892573635,
+   "D90_ci95": [
+    110.08205108587131,
+    116.7215268494031
+   ],
+   "D_cert": 99.34,
+   "cpu_core_s": 473223150.5082566,
+   "cpu_over_gpu": 29.423,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.02,
+   "n_tiles": 1791251,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.054,
+   "vram_est_mb": 32007.6,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    15807562.287581,
+    16254580.244585
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.97,
+    3.81
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 2.78,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 74241720.65570031,
+   "rtx_over_a100": 4.616,
+   "a100speed_gpu_s": 17207580.596565504,
+   "a100speed_ci95_pct": 3.11,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.07,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    5.0
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_20.plan.json",
+   "plan_sha": "98e97180129d7255",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "cl_hp60",
+   "gpu_h": 10290.885962531498,
+   "gpu_s": 37047189.465113394,
+   "D90": 127.87252258273172,
+   "D90_ci95": [
+    123.4543787822228,
+    131.87057435759294
+   ],
+   "D_cert": 112.41,
+   "cpu_core_s": 2190872003.039171,
+   "cpu_over_gpu": 59.137,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.02,
+   "n_tiles": 2717028,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0356,
+   "vram_est_mb": 20788.4,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    37510496.1015,
+    36823270.850842
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.22,
+    3.7
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 1.85,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 171756269.8722919,
+   "rtx_over_a100": 4.636,
+   "a100speed_gpu_s": 44313020.34815376,
+   "a100speed_ci95_pct": 2.93,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.196,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    6.0
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_22.plan.json",
+   "plan_sha": "1287aec5bdbd84cf",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "pf_hp65",
+   "gpu_h": 23941.196437459523,
+   "gpu_s": 86188307.17485428,
+   "D90": 133.54658096522311,
+   "D90_ci95": [
+    129.83369401409877,
+    136.94310607222974
+   ],
+   "D_cert": 117.21,
+   "cpu_core_s": 4143917742.982434,
+   "cpu_over_gpu": 48.08,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.05,
+   "n_tiles": 6714599,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0287,
+   "vram_est_mb": 5624.1,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    86530377.044098,
+    86061952.489223
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.85,
+    3.57
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.54,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 306427079.4263019,
+   "rtx_over_a100": 3.555,
+   "a100speed_gpu_s": 101562472.82059404,
+   "a100speed_ci95_pct": 2.98,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.178,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    6.5
+   ],
+   "variant": "stack2:rc02+rc08",
+   "plan": "plans/bench_23.plan.json",
+   "plan_sha": "dfd6a65dcbb6cc53",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "cl_hp70",
+   "gpu_h": 73849.93094977469,
+   "gpu_s": 265859751.4191889,
+   "D90": 135.55543272762372,
+   "D90_ci95": [
+    131.37074210735634,
+    139.7765991942942
+   ],
+   "D_cert": 128.93,
+   "cpu_core_s": 9110019339.82599,
+   "cpu_over_gpu": 34.266,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.75,
+   "n_tiles": 77470560,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0199,
+   "vram_est_mb": 7269.4,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    266840746.01064,
+    265394373.88338
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.84,
+    3.35
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.54,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 1017371959.3815469,
+   "rtx_over_a100": 3.827,
+   "a100speed_gpu_s": 355150335.1727454,
+   "a100speed_ci95_pct": 2.75,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.336,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    7.0
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_24.plan.json",
+   "plan_sha": "de81fb1f7729830e",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "pf_hp70c",
+   "gpu_h": 84009.20972147117,
+   "gpu_s": 302433154.9972962,
+   "D90": 135.764631,
+   "D90_ci95": [
+    130.298023497992,
+    140.82328526548898
+   ],
+   "D_cert": 126.72,
+   "cpu_core_s": 11361057461.795242,
+   "cpu_over_gpu": 37.566,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.33,
+   "n_tiles": 36882184,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0209,
+   "vram_est_mb": 6181.3,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    309330136.490805,
+    301459025.081693
+   ],
+   "gpu_s_ci95_pct_passes": [
+    9.25,
+    3.57
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 2.6,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 816995867.4546311,
+   "rtx_over_a100": 2.701,
+   "a100speed_gpu_s": 348633152.6962474,
+   "a100speed_ci95_pct": 2.98,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.153,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    7.0
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_25.plan.json",
+   "plan_sha": "7d3a71fbcbab1175",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "cl_hp75",
+   "gpu_h": 205133.75937412694,
+   "gpu_s": 738481533.7468569,
+   "D90": 135.4006373433216,
+   "D90_ci95": [
+    131.63943299055467,
+    141.59616299999996
+   ],
+   "D_cert": 130.59,
+   "cpu_core_s": 22914683391.231796,
+   "cpu_over_gpu": 31.029,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.76,
+   "n_tiles": 59755224,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0258,
+   "vram_est_mb": 8381.9,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    740397989.341156,
+    737653725.699354
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.02,
+    3.31
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.37,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 2675861969.155796,
+   "rtx_over_a100": 3.623,
+   "a100speed_gpu_s": 901408780.7672493,
+   "a100speed_ci95_pct": 2.78,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.221,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    7.5
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_27.plan.json",
+   "plan_sha": "5f63fc97550d987c",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "cl_hp65",
+   "gpu_h": 221130.15769870995,
+   "gpu_s": 796068567.7153559,
+   "D90": 134.7652808139991,
+   "D90_ci95": [
+    131.39211325320971,
+    139.12263666434777
+   ],
+   "D_cert": 120.15,
+   "cpu_core_s": 12727630217.310114,
+   "cpu_over_gpu": 15.988,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 3.32,
+   "n_tiles": 763841664,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "fit_10_sel",
+   "tiling_selected": true,
+   "df_hz": 0.0161,
+   "vram_est_mb": 889.0,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    815911095.244608,
+    787638243.979944
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.94,
+    4.01
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 3.55,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 1393215048.4293258,
+   "rtx_over_a100": 1.75,
+   "a100speed_gpu_s": 1058901208.9006574,
+   "a100speed_ci95_pct": 3.26,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "fit_10_sel",
+   "speedup_vs_a100speed": 1.33,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    6.5
+   ],
+   "variant": "stack2:rc05+rc16+rc08+cc1",
+   "plan": "plans/bench_26.plan.json",
+   "plan_sha": "be972c4b86009db3",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  },
+  {
+   "id": "cl_hp80",
+   "gpu_h": 858790.4237324828,
+   "gpu_s": 3091645525.4369383,
+   "D90": 137.5551003333976,
+   "D90_ci95": [
+    133.53002629555567,
+    140.73302442879645
+   ],
+   "D_cert": 132.7,
+   "cpu_core_s": 84294247610.8068,
+   "cpu_over_gpu": 27.265,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.82,
+   "n_tiles": 918628640,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0134,
+   "vram_est_mb": 4358.7,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    3116242118.0418,
+    3080157638.67683
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.95,
+    3.43
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 1.17,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 9541108783.1315,
+   "rtx_over_a100": 3.086,
+   "a100speed_gpu_s": 3695835229.9951005,
+   "a100speed_ci95_pct": 2.79,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.195,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    8.0
+   ],
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "plan": "plans/bench_28.plan.json",
+   "plan_sha": "9309e8af8fbbfe14",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": true
+  },
+  {
+   "id": "cl_hp85",
+   "gpu_h": 1072662.6349216618,
+   "gpu_s": 3861585485.7179823,
+   "D90": 136.917486,
+   "D90_ci95": [
+    132.3205300293419,
+    140.90664774148001
+   ],
+   "D_cert": 132.95,
+   "cpu_core_s": 133991815712.76297,
+   "cpu_over_gpu": 34.699,
+   "rev": "e25c2c9a",
+   "gpu_s_ci95_pct": 2.79,
+   "n_tiles": 984768192,
+   "n_tiles_timed": [
+    12,
+    16
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "df_hz": 0.0125,
+   "vram_est_mb": 5638.3,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    3855302476.979328,
+    3864116336.941764
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.21,
+    3.3
+   ],
+   "pass_files": [
+    "timing_final_p1.jsonl",
+    "timing_final_p2.jsonl"
+   ],
+   "pass_spread_pct": 0.23,
+   "a100_1224_gpu_s": null,
+   "a100_1224_rev": null,
+   "a100_1224_same_plan": false,
+   "a100_1224_over_new": null,
+   "rtx_gpu700_gpu_s": 11140874521.227568,
+   "rtx_over_a100": 2.885,
+   "a100speed_gpu_s": 4943547308.665896,
+   "a100speed_ci95_pct": 2.79,
+   "a100speed_rev": "5124a996",
+   "a100speed_fit_mode": "raw",
+   "speedup_vs_a100speed": 1.28,
+   "parity": "GPU code path parity: see REPORT.md",
+   "half_decades_h": [
+    8.5
+   ],
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "plan": "plans/bench_29.plan.json",
+   "plan_sha": "e074a501fc5fa205",
+   "d90_src": "x67c16/fig_measured_d90_final3_e212561c.json",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "a100speed_src": "x53d58/fig2_a100_gpua100.json",
+   "windef_shift_s": 0.0,
+   "on_a100_envelope": false
+  }
+ ],
+ "excluded": []
+}

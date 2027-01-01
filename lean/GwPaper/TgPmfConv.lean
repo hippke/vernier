@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: convolution of level laws is the discrete convolution of the pmfs
 
 Sub-part Tg (group Ct), package `TgPmfConv`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 (ii)-(iii) ("in certification by direct convolution of nonnegative arrays").
+Source: the R8 segment-law notes, Lemma S7 (ii)-(iii) ("in certification by direct convolution of nonnegative arrays").
 
 ## Statement
 `convN (l.map (levelMeasure Lv)) = levelMeasure Lv (pmfConv l)` for `Lv > 0`, and

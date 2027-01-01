@@ -2,7 +2,8 @@
 /* Survivors -- threshold (prec.h R7), out-of-box filter, deterministic sort, union-find clusters,
  * per-cluster and per-tile caps with overflow policies:
  *  - declare:     an overflowing cluster is flagged (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP on every member); nothing is
- *                 dropped, declared members are not parents of the next stage (vn_children skips them). Per-tile
+ *                 dropped, declared members are not parents of the next stage (vn_children skips them), except the
+ *                 loudest ones the executor re-flags VN_SF_DECL_KEPT afterwards (exec.c declare_follow). Per-tile
  *                 overflow declares whole clusters, largest first (ties: louder head, then lower id), until the
  *                 undeclared count is <= cap. Certificate: + E0 #surv / cap (Markov), python/vernier/twins_select.py.
  *  - drop_lowest: keep the cap loudest (per cluster, then per tile); uncertified runs only.
@@ -2754,7 +2755,7 @@ vn_status vn_select_apply(const vn_select_spec *spec, vn_survivors *s, vn_arena 
     const float x_thr = spec->x;
     const float *stat_arr = s->stat;
     uint32_t *flags_arr = s->flags;
-    const uint32_t clr_mask = ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP);
+    const uint32_t clr_mask = ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP | VN_SF_DECL_KEPT);
     for (int64_t i = 0; i < n; i++) {
         int pass = VN_PASSES(stat_arr[i], x_thr);
         n_pass += pass;

@@ -125,7 +125,7 @@ def _add_coherent_signal_to_detectors(
                 v = (ks >= 0) & (ks < n_bins)
                 kv = ks[v]
                 x = (freqs[kv] - f_det[i]) * t_sft
-                bins[i, kv] += (amp_c[i] * np.sinc(x) * np.exp(-1j * math.pi * x)).astype(np.complex64)
+                bins[i, kv] += (amp_c[i] * np.sinc(x) * (1.0 - 2.0 * ((k0 + kv) % 2))).astype(np.complex64)  # LAL SFT kernel (-1)^k sinc(x)
         blocks.append(
             {
                 "detector": det,

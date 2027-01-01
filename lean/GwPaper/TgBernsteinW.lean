@@ -5,7 +5,7 @@ import GwPaper.TgBernstein
 # Tg: the Bernstein form of Theorem S (lower tail of the captured power)
 
 Sub-part Tg (group Ct), package `TgBernsteinW`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S6' and Theorem S (`(1 - exp(-delta^2/(2(V_cell + b_cell delta/3)))) Q_{4M}(t; lambda_h (mu_cell - delta))`).
+Source: the R8 segment-law notes, Lemma S6' and Theorem S (`(1 - exp(-delta^2/(2(V_cell + b_cell delta/3)))) Q_{4M}(t; lambda_h (mu_cell - delta))`).
 
 ## Statement
 Independent bounded measurable captures `W_s` with range `E W_s - W_s ≤ b`, `μc ≤ Σ E W_s`, `Σ Var W_s ≤ V`

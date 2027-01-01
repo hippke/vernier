@@ -61,7 +61,7 @@ BAD = [
     ("power for coherent combine", lambda p: p["spectra"][1].update(emit="power")),
     ("L beyond T_read", lambda p: p["data"].update(T_read=3e6, window_gps=[1368975618.0, 1371975618.0])),
     ("bad seed", lambda p: p["rng"].update(seed=-1)),
-    ("bad P", lambda p: p["spectra"][0].update(P=3)),
+    ("bad P", lambda p: p["spectra"][0].update(P=7)),   # 3 is a valid 5-smooth P
 ]
 
 

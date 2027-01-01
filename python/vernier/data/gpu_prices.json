@@ -1,0 +1,152 @@
+{
+ "schema": "vernier-gpu-prices/1",
+ "created": "2026-12-31",
+ "model": "t_tile = shape_scale[shape] * sum_f coef[f] * x[f]  (gpu_price.FEATURES; x from gpu_price.plan_features)",
+ "feature_table": "local-epyc4565p-s3",
+ "library": "Vernier main 6450cd70 (= gpu/a100-2 e25c2c9a library); one host thread; whole-tile GPU executor",
+ "devices": {
+  "a100": {
+   "name": "NVIDIA A100-SXM4-40GB (cloud A100 40 GB VM, 6-core Xeon 2.2 GHz host)",
+   "aliases": [
+    "a100",
+    "a10040gb",
+    "a100sxm440gb",
+    "a100-40gb"
+   ],
+   "vram_budget_mb": 38000,
+   "vram_per_ram_est": 1.0,
+   "coef": {
+    "const": 3.3571376766783367e-20,
+    "stages": 7.356888882244399e-05,
+    "pass": 0.19574322693445692,
+    "spectra": 0.06860868820074209,
+    "incoh_direct": 0.00916814629441627,
+    "incoh_tree": 0.0036146882702633226,
+    "coh": 0.014628204548869192,
+    "children": 0.7186229639135183,
+    "surv0": 0.04630280402075216,
+    "surv1": 0.1987582342979522,
+    "shape_scale": {
+     "mtf": 1.6948176978934906,
+     "fdmt_subcoh_zoom": 2.578115497586396,
+     "ss_chain": 4.262083513395293
+    }
+   },
+   "basis": "fit to 110 whole-tile card times of 51 designs (A100 speed series 29 points, fr_pt_hp50 + 9 scan points, device-planning calibration 2026-12-31 72 points: 16 N3/N4 atlas designs at 3-4 tilings, 5 low-depth N2/N3/SS designs, 5 Fig. 1 designs; earlier tile-size scans rescaled to the main library were dropped: on tilings identical to the speed series' they were ~1.6x too fast)",
+   "host": "cloud A100 VM, host thread on vCPU 0",
+   "accuracy": {
+    "in_sample": {
+     "n": 110,
+     "rms_log10": 0.07677895433034397,
+     "median_abs_pct": 11.791913442620599,
+     "p90_abs_pct": 34.64093036871855,
+     "max_abs_pct": 48.5791230090453,
+     "factor_rms": 1.193380547250296
+    },
+    "leave_one_design_out": {
+     "n": 110,
+     "rms_log10": 0.11068990478891878,
+     "median_abs_pct": 15.364000786219817,
+     "p90_abs_pct": 44.64570248422066,
+     "max_abs_pct": 141.89999780042845,
+     "factor_rms": 1.2902976455094575
+    },
+    "lodo_primary_points": {
+     "n": 102,
+     "rms_log10": 0.11472939488725536,
+     "median_abs_pct": 15.873283644011194,
+     "p90_abs_pct": 44.97971155949462,
+     "max_abs_pct": 141.89999780042845,
+     "factor_rms": 1.3023550394919032
+    }
+   }
+  },
+  "rtx5060": {
+   "name": "NVIDIA GeForce RTX 5060 8 GB (desk, ~3.4 GB live budget)",
+   "aliases": [
+    "rtx5060",
+    "rtx",
+    "rtx5060-8gb",
+    "geforcertx5060"
+   ],
+   "vram_budget_mb": 3400,
+   "vram_per_ram_est": 1.0,
+   "coef": {
+    "const": 6.0340824711616745e-24,
+    "stages": 1.6856647893891332e-17,
+    "pass": 0.4974978740741344,
+    "spectra": 0.5781074003354286,
+    "incoh_direct": 0.011186538506929012,
+    "incoh_tree": 0.2075337797410232,
+    "coh": 0.031197916249571505,
+    "children": 3.6198213725398536,
+    "surv0": 6.577019157025658e-16,
+    "surv1": 0.15224723293265346,
+    "shape_scale": {
+     "mtf": 0.7103006268058367,
+     "fdmt_subcoh_zoom": 1.3018435259556256,
+     "ss_chain": 1.355432775943869
+    }
+   },
+   "basis": "fit to 60 whole-tile card times of 39 designs (re-timing first-fit points, 6 alternative tilings, 11 one-pair scan tilings; 14 held-out validation timings of 10 atlas designs)",
+   "host": "reference desktop CPU, one P-core thread at 4.0 GHz",
+   "accuracy": {
+    "in_sample": {
+     "n": 60,
+     "rms_log10": 0.12004467850378947,
+     "median_abs_pct": 13.395049464527409,
+     "p90_abs_pct": 43.82565233521589,
+     "max_abs_pct": 85.30415904088306,
+     "factor_rms": 1.3183923625876368
+    },
+    "leave_one_design_out": {
+     "n": 60,
+     "rms_log10": 0.18233647801524222,
+     "median_abs_pct": 18.576677843345653,
+     "p90_abs_pct": 57.58911878082641,
+     "max_abs_pct": 647.1309690788581,
+     "factor_rms": 1.521726059705414
+    },
+    "lodo_primary_points": {
+     "n": 49,
+     "rms_log10": 0.18996751480076954,
+     "median_abs_pct": 16.371298000626755,
+     "p90_abs_pct": 58.83432382051262,
+     "max_abs_pct": 647.1309690788581,
+     "factor_rms": 1.5487007718620294
+    }
+   }
+  },
+  "l4": {
+   "name": "NVIDIA L4 24 GB (cloud VM)",
+   "aliases": [
+    "l4",
+    "l424gb",
+    "nvidial4"
+   ],
+   "vram_budget_mb": 21500,
+   "vram_per_ram_est": 1.0,
+   "coef": {
+    "const": 1.18459781347436e-19,
+    "stages": 0.0002595947894667045,
+    "pass": 0.6906985085532741,
+    "spectra": 0.24209225195779904,
+    "incoh_direct": 0.032350672209321994,
+    "incoh_tree": 0.012754769788238333,
+    "coh": 0.05161700470024083,
+    "children": 2.5357291649912357,
+    "surv0": 0.16338382778208077,
+    "surv1": 0.7013372474861957,
+    "shape_scale": {
+     "mtf": 1.6948176978934906,
+     "fdmt_subcoh_zoom": 2.578115497586396,
+     "ss_chain": 4.262083513395293
+    }
+   },
+   "basis": "derived: A100 coefficients x 3.529 (measured L4/A100 per-tile ratio on the same tiles: G347.3 smb-b2300 3.27, Cas A n4-cert-040 3.81); not validated on a design scan",
+   "host": null,
+   "derived_from": "a100",
+   "derived_factor": 3.5285946766605063
+  }
+ }
+}

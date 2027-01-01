@@ -5,7 +5,7 @@ import GwPaper.TgMinAbs
 # Tg: shift averages of even, |x|-antitone functions (R8 Lemmas S5, S7(i))
 
 Sub-part Tg (group Ct), package `TgShiftAvg`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S5 ("psi and e2 are even and nonincreasing in |A| (d/dA int_{A-1/2}^{A+1/2} w = w(A + 1/2) - w(A - 1/2) <= 0 for A >= 0)") and Lemma S7 (i) (level sets).
+Source: the R8 segment-law notes, Lemma S5 ("psi and e2 are even and nonincreasing in |A| (d/dA int_{A-1/2}^{A+1/2} w = w(A + 1/2) - w(A - 1/2) <= 0 for A >= 0)") and Lemma S7 (i) (level sets).
 
 ## Statement
 For `w` even and antitone on `[0, ∞)`, interval integrable, and `a > 0`, `A ↦ shiftAvg w a A` is even and

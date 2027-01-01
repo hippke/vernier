@@ -6,7 +6,7 @@ import GwPaper.CfDefs
 
 `poisW s j = e^{-s} s^j / j!` is non-decreasing in `s` on `[0, j]` and non-increasing on `[j, ∞)`. Since `s(c)` is
 non-decreasing on `[0, ∞)`, for `0 ≤ a ≤ c ≤ b`: `cfF j c ≥ min (cfF j a) (cfF j b)` (if `s(c) ≤ j` compare with `a`,
-else with `b`). Source: U9 PROOFS Sect. 1.2 (monotone pieces), the design notes of part Cf.
+else with `b`). Source: the U9 population-mixture notes, Sect. 1.2 (monotone pieces), the design notes of part Cf.
 
 ## Plan
 * `cf_poisW_le_of_le_j`: if `s = 0`: `j = 0` forces `t = 0` (from `t ≤ j`... if `j = 0` then `t ≤ 0` so `t = s`);

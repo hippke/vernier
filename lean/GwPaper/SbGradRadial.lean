@@ -7,7 +7,7 @@ import GwPaper.SbDefs
 `H` differentiable with continuous derivative `H'` ⇒ `x ↦ H(|x|²)` is `C¹`,
 `grad (H ∘ |·|²) x i = 2 xᵢ H'(|x|²)`, and `Σᵢ grad² = 4 |x|² H'(|x|²)²`.
 
-Source: SgDefs header (`|∇_x H(|x|²)|² = 4|x|² H'(|x|²)²`), U4 PROOFS sect. 2.
+Source: SgDefs header (`|∇_x H(|x|²)|² = 4|x|² H'(|x|²)²`), the U4 smooth-cap notes, sect. 2.
 
 ## Proof plan
 * `sbNsq_hasFDerivAt x`: `HasFDerivAt (fun x => ∑ i, x i ^ 2) (∑ i, (2 * x i) • ContinuousLinearMap.proj i) x`

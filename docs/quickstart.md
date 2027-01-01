@@ -98,18 +98,18 @@ print(design.certificate.summary())
 Output:
 
 ```text
-Design(fdmt_subcoh_zoom, device=cpu): D90 >= 10.42 (certified)
+Design(sc_bcc, device=cpu): D90 >= 11.00 (certified)
   band   : [200, 200.5] Hz, 1 tile(s)
-  stages : INCOH_TREE(N=135, T=0.89h) -> COH_SEGCOMB(N=16, T=7.11h) -> COH_SEGCOMB(N=7, T=15.11h)
-  cost   : 0.0146 core-s, est. RAM 152.0 MiB
-  P_FA   : <= 0.009912 (alpha = 0.01)
+  stages : INCOH_DIRECT(N=3, T=30.68h) -> COH_SEGCOMB(N=2, T=40.26h) -> COH_SEGCOMB(N=1, T=118.87h) -> COH_SEGCOMB(N=1, T=118.87h)
+  cost   : 0.574 core-s, est. RAM 292.5 MiB
+  P_FA   : <= 0.009999 (alpha = 0.01)
 
-Certificate (3 stages)
-  certified depth : D90 >= 10.42 (P_det >= 0.9000, target 0.9)
-  false alarm     : P_FA <= 0.009912 (alpha = 0.01)
+Certificate (4 stages)
+  certified depth : D90 >= 11.00 (P_det >= 0.9000, target 0.9)
+  false alarm     : P_FA <= 0.009999 (alpha = 0.01)
   assumptions     : noise=gaussian_stationary_known_floors, timing=exact_timing_tables, guarantee=per_source
   numerics        : arb (certified atlas row) (128 bits)
-  plan sha256     : 66f86d4672374dde...
+  plan sha256     : e52e1a114338ac51...
 ```
 
 ## 4. Run with checkpoint and resume
@@ -141,7 +141,7 @@ Output:
 SearchResult [certified]
   candidates : 0 (loudest: none)
   tiles      : 1 done (0 resumed)
-  runtime    : wall 0.12 s, cpu 0.03 s, peak RSS 344.8 MiB
+  runtime    : wall 4.32 s, cpu 2.31 s, peak RSS 420.5 MiB
 Resumed: 1/1 tiles from checkpoint
 ```
 
@@ -182,14 +182,15 @@ with tempfile.TemporaryDirectory() as tmp:
 Output:
 
 ```text
-Sensitivity(D90=10.42, band=[200, 200.5] Hz, 2 sub-band(s)): median h0=9.597e-02 (range 9.597e-02 .. 9.597e-02)
-InjectionResult: 1/1 detected (100.0%, match_df=0.001 Hz, candidates=6)
-Injected f=200.250000 Hz -> recovered f=200.250001 Hz (|df|=6.60e-07 Hz, stat=13127.0)
+Sensitivity(D90=11.00, band=[200, 200.5] Hz, 2 sub-band(s)): median h0=9.091e-02 (range 9.091e-02 .. 9.091e-02)
+InjectionResult: 1/1 detected (100.0%, match_df=0.001 Hz, candidates=692538)
+Injected f=200.250000 Hz -> recovered f=200.249999 Hz (|df|=9.32e-07 Hz, stat=12682.8)
 ```
 
 ## 6. Browse the certified design atlas
 
-Vernier ships a bundled atlas of 733 certified designs across the full cost–sensitivity frontier:
+Vernier ships a bundled atlas of 781 certified designs (665 rows in `frontier.jsonl` plus 116 antenna-demodulated
+`'f'` variants) across the full cost–sensitivity frontier:
 
 ```python
 import vernier
@@ -202,8 +203,8 @@ print("Best at <= 1e15 ops:", a.best(max_cost=1e15).summary())
 Output:
 
 ```text
-Atlas(733 entries, 733 certified): shapes=['azf_zoom', 'coherent_prefix', 'fdmt_subcoh_zoom', 'h', 'mtf', 'sc_bcc', 'ss_chain'], D90=[0.30, 138.05], C_incl=[8.57e+07, 1.79e+26]
-Best at <= 1e15 ops: sj-n3-e1500-r0-n3_k6_fex1_st4 [mtf, certified]: D90=37.08, C_incl=9.944e+14, 6 stages, T_read=136.5 d, RAM=12.77 GiB
+Atlas(781 entries, 781 certified): shapes=['azf_zoom', 'coherent_prefix', 'fdmt_subcoh_zoom', 'mtf', 'sc_bcc', 'ss_chain'], D90=[0.35, 138.04], C_incl=[8.57e+07, 1.79e+26]
+Best at <= 1e15 ops: sj-n3-e1500-r0-n3_k6_fex1_st4-f [mtf, certified]: D90=35.83, C_incl=9.944e+14, 6 stages, T_read=136.5 d, RAM=12.77 GiB
 ```
 
 ## Next steps

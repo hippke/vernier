@@ -30,8 +30,11 @@ extern "C" {
  * Versions and limits
  * ---------------------------------------------------------------------------------------------------------------- */
 #define VN_ABI_VERSION 5   /* ABI 5: additive spectra/select/conformance fields (min_valid_frac, adapt_dof, q_t,
-                              dof_used) and optional orbital source fields (zero = isolated star, default). */
-#define VN_VERSION_STRING "0.1.0"
+                              dof_used) and optional orbital source fields (zero = isolated star, default). Since 0.1.0
+                              (still numbered 5, all zero = previous behaviour): vn_spectra_spec.antenna (per_detector /
+                              ab / f), vn_box.fdd_k_hi cap and fdd_curved, vn_combine_spec.bt_* (block table) and stat
+                              (lmax2); these change struct sizes (vn_stage_spec, vn_box), so callers must use this header. */
+#define VN_VERSION_STRING "0.2.0"
 #define VN_PLAN_SCHEMA "vernier-plan/1"
 #define VN_CERT_SCHEMA "vernier-cert/1"
 
@@ -136,7 +139,7 @@ typedef enum {
     VN_VAR_BLK64 = 2,        /* INCOH_DIRECT "blk64":       register-blocked */
     VN_VAR_BCC = 3,          /* INCOH_DIRECT "bcc":         A3* (BCC) stage 0, integer f stride */
     VN_VAR_CHILD_BATCH = 4,  /* INCOH_DIRECT "child_batch": class-batched children (stage >= 1) */
-    VN_VAR_SHARED = 5,       /* ABI 4 additive (SHARED1 S1, 2026-12-19): INCOH_DIRECT "shared": stage k >= 1 evaluated as one
+    VN_VAR_SHARED = 5,       /* ABI 4 additive: INCOH_DIRECT "shared": stage k >= 1 evaluated as one
                                 full-bank pass over the child grid, selection on the parents' children (same output as
                                 child_batch; kernels fall back to child_batch where the shared pass does not apply) */
     VN_VAR_FDMT = 10,        /* INCOH_TREE "fdmt" */
@@ -165,19 +168,25 @@ typedef enum {
 typedef enum { VN_METRIC_NONE = 0 /* "none" */, VN_METRIC_COH = 1 /* "coh" */, VN_METRIC_SEMI = 2 /* "semi" */ }
     vn_metric_kind;
 
-/* Random shifts: Q14 offset laws 3a-3e. */
+/* Random shifts: the offset law of each lattice (bank, child and per-segment shifts). */
 typedef enum {
     VN_SHIFT_NONE = 0,          /* "none": allowed only in uncertified plans or where the twin's law needs none */
-    VN_SHIFT_UNIFORM_CELL = 1,  /* "uniform_cell":  uniform on the fundamental cell (Q14 3a) */
+    VN_SHIFT_UNIFORM_CELL = 1,  /* "uniform_cell":  uniform on the fundamental cell */
     VN_SHIFT_NESTED = 2,        /* "nested":        common coarse shift, nested fine lattice (map_offset_coarse) */
-    VN_SHIFT_PER_SEGMENT = 3    /* "per_segment":   independent sub-bin / column shifts per segment (r8_hmap) */
+    VN_SHIFT_PER_SEGMENT = 3,   /* "per_segment":   independent sub-bin / column shifts per segment */
+    VN_SHIFT_STRIP = 4          /* "strip": as per_segment, but on an INCOH_TREE stage's fd axis uniform on
+                                   [0, M_tree - 1) (random strip offset): a whole number of fd steps
+                                   relabels the same nodes, so the Brady residue c1 mod (M_tree - 1) is uniform and
+                                   independent of the sub-cell offset */
 } vn_shift_kind;
 
 typedef enum {
     VN_ENCL_NONE = 0,                /* stage 0 */
     VN_ENCL_MINKOWSKI_ELLIPSOID = 1, /* "minkowski_ellipsoid": parent ball (+) child covering ball, outer ellipsoid */
     VN_ENCL_RECT_WINDOW = 2,         /* "rect_window": FFT-grid children, fixed half-widths */
-    VN_ENCL_PATH_TUBE = 3            /* "path_tube": children of a MAXPLUS_TRACK parent along its traceback */
+    VN_ENCL_PATH_TUBE = 3,           /* "path_tube": children of a MAXPLUS_TRACK parent along its traceback */
+    VN_ENCL_EXACT_CELL = 4,          /* "exact_cell": A3* children whose Voronoi cell meets the parent's */
+    VN_ENCL_PATTERN = 5              /* "pattern": k fixed offsets per parent in the parent frame */
 } vn_enclosure_kind;
 
 /* Selectors (plan: stages[].select.kind). */
@@ -202,7 +211,7 @@ typedef enum { VN_NOISE_KNOWN = 0 /* "known" */, VN_NOISE_RUNNING_MEDIAN = 1 /* 
 typedef enum { VN_DECHIRP_NONE = 0 /* "none": single-tile mode */, VN_DECHIRP_TILE_CENTRE = 1 /* "tile_centre" */ }
     vn_dechirp_kind;
 
-/* ABI 5 (BINARY B0): source model of the box (plan: box.source); the phase maps are in vernier/phase_model.h. */
+/* ABI 5: source model of the box (plan: box.source); the phase maps are in vernier/phase_model.h. */
 typedef enum {
     VN_SOURCE_ISOLATED = 0,    /* "isolated":    Taylor polynomial in (f, fd, fdd) */
     VN_SOURCE_BINARY_CIRC = 1  /* "binary_circ": f with a circular orbit (a sin i, T_asc, P_orb), fixed sky */
@@ -316,11 +325,12 @@ size_t vn_arena_limit(const vn_arena *a);
  * draws (lattice shifts, per-segment sub-bin shifts: one lattice for the whole box) use tile = VN_RNG_TILE_BOX.
  * ---------------------------------------------------------------------------------------------------------------- */
 typedef enum {
-    VN_RNG_BANK_SHIFT = 1,    /* lattice shift of a stage bank (Q14 3a/3b) */
+    VN_RNG_BANK_SHIFT = 1,    /* lattice shift of a stage bank (uniform_cell / nested) */
     VN_RNG_SUBBIN_SHIFT = 2,  /* per-segment sub-bin shifts u_s */
     VN_RNG_COLUMN_SHIFT = 3,  /* per-segment drift-column shifts */
     VN_RNG_CHILD_SHIFT = 4,   /* child lattice shift (nested or independent) */
     VN_RNG_INJECTION = 5,     /* test injections */
+    VN_RNG_BLOCKTAB = 6,      /* COH_SEGCOMB block-table cell offsets u_g (ABI 5, shared block table) */
     VN_RNG_TEST = 15
 } vn_rng_purpose;
 
@@ -342,6 +352,8 @@ double vn_rng_u01(const vn_rng_stream *s, uint64_t index);  /* uniform on [0, 1)
 typedef struct vn_plan vn_plan;
 typedef struct vn_data vn_data;
 
+#define VN_BOX_PER_TILE 2    /* vn_box.rect_at_fmax value of the per-tile box */
+
 typedef struct {
     double sky[2];           /* ra, dec [rad] */
     vn_gps_t ref_time_gps;
@@ -351,17 +363,27 @@ typedef struct {
     double tau_s;            /* VN_FD_AGE, VN_FDD_AGE: characteristic age [s] */
     vn_fdd_rule fdd_rule;
     double fdd[2];           /* VN_FDD_RANGE: [lo, hi] in Hz/s^2 */
-    double fdd_k_hi;         /* VN_FDD_AGE: upper factor k_hi */
+    double fdd_k_hi;         /* VN_FDD_AGE: upper factor k_hi; VN_FDD_BRAKING: optional age cap k_hi (fdd <= k_hi f / tau^2), 0 = none */
     double fdd_n[2];         /* VN_FDD_BRAKING: braking-index range [n_lo, n_hi] */
-    int32_t rect_at_fmax;    /* 1: fd and fdd ranges evaluated at f_max (rectangular box) */
+    int32_t rect_at_fmax;    /* 1: fd and fdd ranges evaluated at f_max (rectangular box); 0: exact per-f age halfspaces;
+                                VN_BOX_PER_TILE (2, plan "per_tile"): axis-aligned box per f tile, its age / braking ranges
+                                evaluated at the tile's f_hi plus the largest covering f pad of the plan's banks */
     int32_t pad_r2;          /* 1: R2 / AUDIT_R7 lattice padding of the box */
     double tau_fdd_s;        /* ABI 2 (B3): age for the fdd rule; <= 0: use tau_s */
-    /* ABI 5 (BINARY B0): source model (plan: box.source) and the circular-orbit box (plan: box.orbit). Isolated boxes
+    /* ABI 5: source model (plan: box.source) and the circular-orbit box (plan: box.orbit). Isolated boxes
        have source = VN_SOURCE_ISOLATED and all orbit fields 0. Binary boxes: fd = fdd = 0 (no spin-down in v1). */
     vn_source_kind source;
     double orb_a[2];         /* a sin i [light-s] */
     double orb_tasc[2];      /* time of ascending node T_asc [GPS s, SSB] */
     double orb_porb[2];      /* orbital period [s] */
+    /* Additive field: 1 = exact curved braking region (plan box.fdd.region "curved"): with VN_FDD_BRAKING and a
+       per-tile box, every bank keeps only the lattice points whose axis-aligned covering box meets
+       n_lo fd^2 / f <= fdd <= n_hi fd^2 / f (per-column f interval, bank.c); 0 = the per-tile braking polytope only */
+    int32_t fdd_curved;
+    /* Additive field: > 0 = age-consistent cap of the braking rule (plan box.fdd.age_tau_s, per-tile boxes): every
+       source with a constant braking index n >= 0 and a true age >= fdd_age_tau_s [s] has
+       fdd <= |fd| / fdd_age_tau_s + fd^2 / f (docs/method.md); 0 = off (plans without the key decode as before) */
+    double fdd_age_tau_s;
 } vn_box;
 
 typedef struct {
@@ -377,9 +399,23 @@ typedef struct {
     double tile_dfdd;        /* tile depth in fdd [Hz/s^2]; <= 0: whole fdd range */
     double halo_hz;          /* SFT read halo; < 0: auto (Doppler 1.06e-4 f_max + filter support) */
     int32_t resampler_impl;  /* ABI 3 (P1): implementation id of ("pass", resampler kind); 0 = "default" */
-    /* ABI 5 (BINARY B0): orbital tile size of binary boxes (plan: prep.tile.da_lts / dtasc_s); <= 0: whole range */
+    /* ABI 5: orbital tile size of binary boxes (plan: prep.tile.da_lts / dtasc_s); <= 0: whole range */
     double tile_da_lts;      /* tile width in a sin i [light-s] */
     double tile_dtasc_s;     /* tile width in T_asc [s] */
+    /* ABI 5 additive: running-median floor estimator (plan: prep.median_bias).
+     * 0 "lal": median of the window incl. the bin itself / LAL bias (E[median]); E[|X|^2/S^] ~ 1.010 and the per-SFT
+     *   weight correlation lift the statistic by kappa ~ 1.011-1.026 in Gaussian noise (legacy).
+     * 1 "unbiased": leave-self-out lower median scaled by 1/E[1/X_(k:n)] (exact E[S/S^] = 1) times the residual
+     *   weight-correlation factor (1 + k_res(W, n_core)): Gaussian-noise statistic scale 1 to ~1e-4.
+     * Plan default: a plan without prep.median_bias decodes to 1 ("unbiased") when data.noise is
+     * "running_median" and to 0 otherwise (the field is unused with known noise). A zero-initialised spec passed
+     * directly to the prep is "lal". */
+    int32_t median_bias;
+    /* ABI 5 additive: fill of masked SFT bins (plan: prep.mask_fill).
+     * 0 "zero" (default): masked bins are zero; 1 "noise": unit-variance complex Gaussian noise, a pure function of
+     * (mask_fill_seed, detector, SFT start, bin) (src/prep/mask_fill.h), CPU and GPU prep. */
+    int32_t mask_fill;
+    uint64_t mask_fill_seed; /* set by the plan decoder from rng.seed when mask_fill = 1 */
 } vn_prep_spec;
 
 typedef struct {
@@ -399,7 +435,7 @@ typedef struct {
     int32_t n_col_fd;        /* drift columns in fd */
     int32_t n_col_fdd;       /* drift columns in fdd (1 = none) */
     int32_t pad_bins;        /* halo bins each side (max shift) */
-    int32_t sc_R;            /* SC-A filter half-width R; 0 = per column from the plan rule */
+    int32_t sc_R;            /* SC-A filter half-width R; 0 = per column from the plan rule (spectra_internal.h) */
     vn_storage storage;
     vn_shift_kind subbin_shift; /* VN_SHIFT_NONE or VN_SHIFT_PER_SEGMENT */
     uint32_t rng_stream;
@@ -410,7 +446,36 @@ typedef struct {
     /* ABI 4 (APPROXIMATE, opt-in): fft_seg power only; a detector term of a segment is used only if it has at least
        ceil(min_valid_frac x n_seg_samp) valid samples (0 = any valid sample, the default) */
     double min_valid_frac;
+    /* ABI 5 (opt-in, CPU only): detector combination of a power provider (fft_seg, sc_a).
+       VN_ANT_PER_DETECTOR (0, default): one chi2_2 term per segment and detector.
+       VN_ANT_AB (1): one chi2_2 term per segment: the detectors projected on the principal axis of the segment's
+       antenna matrix (A, B, C), normalised per sample to unit variance (dominant-response 2-dof statistic).
+       VN_ANT_F (2, sc_a power only; CPU and cuda_sc_a): one chi2_4 term per segment: the 4-dof F-statistic of the
+       a, b demodulated channels with the exact window-weighted 2x2 covariance (no antenna-modulation loss). */
+    int32_t antenna;
+    /* ABI 5 additive (segment weighting, APPROXIMATE, opt-in, CPU only; keep_n = 0 = off, the default): explicit term
+       keep mask of a per-detector power provider (fft_seg / sc_a power, antenna per_detector).  The term of resolved
+       provider segment s and detector d is summed only if keep_mask[s * n_det + d] != 0 (indices >= keep_n: kept).
+       A dropped term behaves exactly like a min_valid_frac-masked term: no FFT, no power, not counted by adapt_dof.
+       Antenna 'f': one entry per resolved segment s (keep_mask[s]); a dropped segment is an empty segment
+       (zero output, seg_active 0, not counted by adapt_dof). */
+    int32_t keep_n;
+    const int32_t *keep_mask;
+    /* ABI 5 additive (per-term weights, opt-in, CPU only; weight_n = 0 = off, the default): the power of the term
+       of resolved provider segment s and detector d is multiplied by term_weight[s * n_det + d] (in (0, 1]; indices
+       >= weight_n: 1).  Per-detector power providers only; the stage null law is then a weighted chi2 sum (no
+       adapt_dof; thresholds and certificate from python/vernier/weighted_chi2.py). */
+    int32_t weight_n;
+    const float *term_weight;
+    /* ABI 5 additive (opt-in, CPU only): per-segment random fd-column offset
+       (VN_SHIFT_NONE = off, default; VN_SHIFT_PER_SEGMENT = uniform shift in [-0.5, 0.5) dfd per segment from
+       VN_RNG_COLUMN_SHIFT, with no-clamping spacing W / (n_col_fd - 1); requires fstat_seg, n_col_fd >= 2, n_col_fdd == 1). */
+    vn_shift_kind col_shift;
 } vn_spectra_spec;
+
+#define VN_ANT_PER_DETECTOR 0
+#define VN_ANT_AB 1
+#define VN_ANT_F 2
 
 typedef struct {
     vn_combiner_kind kind;
@@ -423,6 +488,22 @@ typedef struct {
     int32_t J;               /* MAXPLUS_TRACK: number of allowed jumps (0 or 1) */
     int32_t J_cells;         /* MAXPLUS_TRACK: maximum jump size in cells */
     int32_t impl;            /* ABI 3 (P1): implementation id of (kind, variant); 0 = "default" */
+    /* ABI 5 (APPROXIMATE, opt-in, COH_SEGCOMB rec only; bt_P = 0 = off, the default): shared block table.
+       Children of one parent (a run of equal tpl->parent) read, per block g, the block 2F of the parent group's
+       reference template (fd_ref, fdd_ref = midpoints of the group's (fd, fdd) ranges) at the nearest cell of the grid
+       nu = (c + u_g) / (bt_P T_k) around the child's frequency nu(t_g) at the block centre t_g; stat = sum_g of these
+       genuine block 2F values (null law chi2_4N unchanged). u_g = 0 (bt_shift 0) or U[0,1) per block from the stream
+       (bt_seed, purpose VN_RNG_BLOCKTAB) (bt_shift 1). A group whose fd / fdd half-range exceeds bt_hr_fd / bt_hr_fdd
+       (the certified drift bound; <= 0 = no bound) or that lacks parent ids runs the exact kernel. CPU only: the GPU
+       paths return VN_ENOTIMPL for such stages (host fallback). */
+    int32_t bt_P;
+    int32_t bt_shift;
+    double bt_hr_fd, bt_hr_fdd;
+    uint64_t bt_seed;
+    /* ABI 5 additive: COH_SEGCOMB block statistic (plan: combine.stat). 0 = "2f": sum of the
+       blocks' 2F; 1 = "lmax2": largest eigenvalue of W = sum_b w_b w_b^H, w_b = sqrt(2) M_b^{-1/2} (Fa, Fb)_b
+       (shared polarisation; null law: largest eigenvalue of a complex Wishart CW_2(n_blocks, 2 I)) */
+    int32_t stat;
 } vn_combine_spec;
 
 typedef struct {
@@ -454,6 +535,20 @@ typedef struct {
        fd/fdd padding, whole-column shift only); set by the decoder for fftgrid / rect_fmean banks of power-spectra
        stages. 0: box-centred lattice with the random sub-cell shift (coherent stages, lattices). */
     int32_t anchored;
+    /* ABI 5 additive: A3* lattice orientation of a stage-0 a3star bank. 0 = cube axis
+       [100] along f (default, bit-identical); 1 = body diagonal [111] along f: gen = U^-1 diag(kappa, 1, 1) M (a/2) with
+       M = R S (S a parity-lattice automorphism sending (2,0,0) to (1,1,1), R a rotation; M upper triangular, det 1), so
+       the f step of the uncontracted lattice is sqrt(3)/2 of the [100] step and the lattice stays A3* with covering
+       radius sqrt(mu); the f contraction acts along the whitened f axis (row 0 of M), which only shortens distances. */
+    int32_t orient;
+    /* Additive fields (zero = unused): VN_ENCL_PATTERN children are the points of the refined child lattice
+       gen / pattern_M nearest to y + pattern_M o_j (y = the parent in fine child coordinates, o_j = the pattern
+       offsets in the child lattice's c space, pattern[3 j + d], decoder-owned). pattern_tmax: certified bound on
+       mismatch / mu of a source to its nearest pattern child (incl. the rounding to the fine lattice); the next
+       stage encloses a pattern parent with mu * pattern_tmax instead of the lattice covering mu. */
+    int32_t pattern_k, pattern_M;
+    const double *pattern;
+    double pattern_tmax;
 } vn_bank_spec;
 
 typedef struct {
@@ -564,7 +659,7 @@ typedef struct {
     double band_hz;                 /* W_tile after de-chirping */
     double read_lo_hz, read_hi_hz;  /* SFT band read, incl. Doppler halo and filter support */
     int32_t sky_patch;              /* 0 in v1 */
-    /* ABI 5 (BINARY B0): orbital cell of a binary tile (all 0 for isolated tiles). The tile's band series is resampled
+    /* ABI 5: orbital cell of a binary tile (all 0 for isolated tiles). The tile's band series is resampled
        to the source frame of the centre orbit (a_c, tasc_c, porb_c); orb_* are the cell extents. */
     double orb_a[2], orb_tasc[2], orb_porb[2];
     double a_c, tasc_c, porb_c;
@@ -620,6 +715,8 @@ typedef struct {
     int64_t *k0;              /* [n_seg] first baseband bin index (signed, relative to f_het) */
     uint8_t *seg_active;      /* [n_seg] 0 for empty or ill-conditioned segments */
     float *data;
+    double *col_fd_u;         /* [n_seg] per-segment fd-column shift in [-0.5, 0.5) dfd, or NULL when col_shift == none */
+    double col_dfd;           /* fd-column spacing [Hz/s] */
 } vn_segspectra;
 
 /* Request for lazily computed spectra (zoom, coh_span): one (segment, column, half-open baseband bin range [bin_lo, bin_hi))
@@ -640,7 +737,9 @@ enum {
     VN_SF_CAP_DECLARED = 1u << 0,  /* member of a cluster declared by a cap overflow */
     VN_SF_CLUSTER_HEAD = 1u << 1,  /* loudest member of its cluster */
     VN_SF_OUT_OF_BOX = 1u << 2,    /* outside the nominal final bank: never declared */
-    VN_SF_FOLLOWUP = 1u << 3       /* queued for a dedicated follow-up plan */
+    VN_SF_FOLLOWUP = 1u << 3,      /* queued for a dedicated follow-up plan */
+    VN_SF_DECL_KEPT = 1u << 4      /* one of the loudest members of a declared cluster, kept as a parent of the next
+                                      stage (declare-follow, VERNIER_DECLARE_FOLLOW); the cluster is still reported */
 };
 
 typedef struct {
@@ -663,6 +762,9 @@ typedef struct {
     int32_t lo[VN_NDIM], hi[VN_NDIM];
     uint32_t shift_id;
     int32_t anchored;        /* ABI 3 (I4): nodes on the provider's bins / columns; padding along f only */
+    int32_t orient;          /* ABI 5 additive: vn_bank_spec.orient of an a3star bank (covering ellipsoid) */
+    int32_t is_pattern;      /* ABI 5 additive: 1 = fine Z^3 pattern bank (no A3* parity filter) */
+    double pat_cover_Q[VN_NPHYS][VN_NPHYS]; /* mu * pattern_tmax * G^-1 covering ellipsoid for R2/R3 box padding */
 } vn_bank_tile;
 
 vn_status vn_templates_alloc(vn_arena *a, int64_t cap, vn_templates *out);
@@ -784,7 +886,7 @@ typedef struct {
     int64_t *cluster_size;          /* [n] members of the candidate's cluster (loud clusters are summarised) */
     uint32_t *shift_id;             /* [n] */
     int64_t tile;
-    /* ABI 5 (BINARY B0): orbit of each candidate for binary plans (fd = fdd = 0 there); NULL for isolated plans */
+    /* ABI 5: orbit of each candidate for binary plans (fd = fdd = 0 there); NULL for isolated plans */
     double *a_lts, *tasc_gps, *porb_s; /* [n] */
 } vn_candidates;
 

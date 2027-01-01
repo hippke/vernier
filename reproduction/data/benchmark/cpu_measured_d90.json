@@ -1,0 +1,3503 @@
+{
+ "schema": "vernier-measured-d90-curve/1",
+ "created": "2026-12-27T14:36:47",
+ "device": "reference host EPYC 4565P core (reference)",
+ "rev": "e212561c",
+ "note": "final-run-3 2026-12-27: fig_measured_d90_final_e212561c.json with the measured D90 [CI] / n of the 21 final-run-3 campaign designs replaced (>= 300 sources each, all on main e212561c, same harness / geometry as each previous entry; x3b360/REPORT.md). core_s, D_cert and all other fields unchanged. Previous note: x9eaa9 2026-12-27: merged Fig. 1 CPU points on the MEASURED plans of plan_reconcile_e212561c (Vernier main e212561c).\n\nPer point (source recorded in 'final_src'):\n  - default: fig_measured_d90_stack3.json entry (core_s, D90, CI) as is;\n  - sl_m10_n2_k5_s_41: fig_measured_d90_stack1.json entry (main's plan, figure decision b188; not stack3's rc34 entry);\n  - fr_pt_hp10 / fr_pt_hp20: fig_measured_d90_mtffid.json (family-geometry plans, log 913): D90 + CI of the mtf_fid campaign;\n    core_s = stack1 core_s of the old plan (current code: lr3 adapt_dof ON x speedup_set1) x mtf_fid same-build interleaved A/B ratio\n    (family plan / old plan). The raw mtf_fid core_s is pre-speedup_set1 window-default lowretime (adapt_dof off) and is kept as core_s_mtffid_raw;\n  - cl_hp70 / cl_hp80 / cl_hp85: fig_measured_d90_stack3_rc07_candidates.json (x8e244 rebalanced plans adopted in set 180).\nD_cert = D_P of plan_reconcile_e212561c.json (certificate of the measured plan on main e212561c); the stale D_cert fields of the\nstack files are dropped into D_cert_stale.",
+ "n_points": 29,
+ "points": [
+  {
+   "id": "fr_pt_ab_hm40",
+   "campaign_key": "fr_pt_ab_hm40",
+   "variant": "default",
+   "lambda_max_variant": null,
+   "D_cert": 2.51,
+   "half_decades_h": [
+    -4.0
+   ],
+   "core_s": 0.18176343573369236,
+   "core_h": 5.048984325935899e-05,
+   "core_ci95_pct": 6.2497322102972985,
+   "meas_over_pred": 0.9137838331520757,
+   "D90": 3.1650805196165464,
+   "D90_ci95": [
+    3.086445465724514,
+    3.2793387403829093
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 3.1650805196165464,
+   "geometry": "tile",
+   "W_hz": 20.0,
+   "median_run_s": 0.1,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_ab_hm40",
+   "d90_src": "x93ca6/final/camp (final-run 2026-12-23): xcf7a5 harness, exact antenna patterns, covered-window h0, gapped O3, paired sources (seed 4242), tile geometry",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 0.289132 s x stack ratio B/A 0.6287 [0.6037, 0.6547] (10 interleaved rounds: fr_pt_ab_hm40:4, fr_pt_ab_hm40_abl:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (0.2848 s, anchor chain) x direct interleaved adapt_dof on/off 1.0154 (+-4.0 %, 9 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_ab_hm40.jsonl)",
+   "D_cert_final_db5ec59": 2.68,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; ss: per-segment proven)",
+   "core_s_finalrun_ab2": 0.32202901173844284,
+   "core_ci95_pct_finalrun_ab2": 4.329,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 1.98068319925246e-06,
+    "ci95_pct": 2.3607859969562606,
+    "core_s": 0.28475658225031025,
+    "B_kind": "cells",
+    "n_cells": 74,
+    "fixed_frac": 0.9891541336944214,
+    "maxrss_B": 0.159,
+    "spec": "r_fr_pt_ab_hm40",
+    "tiles_timed": 74
+   },
+   "core_s_new_over_old": 0.8842575416204865,
+   "provisional": false,
+   "pred_core_s": 0.31641226276173934,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 0.28913241032274395,
+   "core_ci95_pct_lr3": 4.685655960722546,
+   "stack1": {
+    "ratio_B_over_A": 0.6286511966292502,
+    "ci95": [
+     0.60368477582739,
+     0.6546501466460493
+    ],
+    "ci95_pct": 4.135671761415893,
+    "rounds": 10,
+    "series": [
+     "fr_pt_ab_hm40:4",
+     "fr_pt_ab_hm40_abl:6"
+    ],
+    "counts_equal_runs_B_vs_A": "740/740",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 0.18176343573369236,
+   "stack1_D90": 3.1650805196165464,
+   "stack1_D_cert": 2.68,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "stack2 leaves the plan unchanged (no window narrows); A == B counts",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 2.68,
+   "figure_plan": "plans/bench_01.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.2609882548273095,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hm35",
+   "campaign_key": "fr_pt_hm35",
+   "variant": "default",
+   "lambda_max_variant": null,
+   "D_cert": 4.39,
+   "half_decades_h": [
+    -3.5
+   ],
+   "core_s": 0.9838516844965745,
+   "core_h": 0.0002732921345823818,
+   "core_ci95_pct": 7.281668004721458,
+   "meas_over_pred": 1.5984290082592765,
+   "D90": 5.392641541180776,
+   "D90_ci95": [
+    5.210354851984011,
+    5.523737478182118
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 5.392641541180776,
+   "geometry": "tile",
+   "W_hz": 20.0,
+   "median_run_s": 0.7,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hm35",
+   "d90_src": "x93ca6/final/camp (final-run 2026-12-23): xcf7a5 harness, exact antenna patterns, covered-window h0, gapped O3, paired sources (seed 4242), tile geometry",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 1.46191 s x stack ratio B/A 0.6730 [0.6489, 0.6980] (6 interleaved rounds: fr_pt_hm35_abl:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (1.412 s, anchor chain) x direct interleaved adapt_dof on/off 1.0351 (+-4.3 %, 5 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hm35.jsonl)",
+   "D_cert_final_db5ec59": 4.43,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; ss: per-segment n/a: antenna 'f')",
+   "core_s_finalrun_ab2": 1.4812557446893024,
+   "core_ci95_pct_finalrun_ab2": 3.906,
+   "lowretime": {
+    "pairs": 7,
+    "ratio": 9.824220675273917e-06,
+    "ci95_pct": 4.492996148276429,
+    "core_s": 1.4123972495044432,
+    "B_kind": "cells",
+    "n_cells": 74,
+    "fixed_frac": 0.8533636379697128,
+    "maxrss_B": 0.236,
+    "spec": "w_fr_pt_hm35_centred",
+    "tiles_timed": 74
+   },
+   "core_s_new_over_old": 0.9535134324833944,
+   "provisional": false,
+   "pred_core_s": 0.9145916840766657,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 1.4619098785408462,
+   "core_ci95_pct_lr3": 6.261205510627388,
+   "stack1": {
+    "ratio_B_over_A": 0.6729906534858163,
+    "ci95": [
+     0.6488687918719975,
+     0.69800925141213
+    ],
+    "ci95_pct": 3.7175253172874845,
+    "rounds": 6,
+    "series": [
+     "fr_pt_hm35_abl:6"
+    ],
+    "counts_equal_runs_B_vs_A": "444/444",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 0.9838516844965745,
+   "stack1_D90": 5.392641541180776,
+   "stack1_D_cert": 4.43,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "stack2 leaves the plan unchanged (no window narrows); A == B counts",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 4.43,
+   "figure_plan": "plans/bench_02.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.2283921506106552,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "sl_m30_n2_k3_t_9",
+   "campaign_key": "sl_m30_n2_k3_t_9",
+   "variant": "default",
+   "lambda_max_variant": null,
+   "D_cert": 5.37,
+   "half_decades_h": [
+    -3.0
+   ],
+   "core_s": 2.178473465270473,
+   "core_h": 0.000605131518130687,
+   "core_ci95_pct": 5.700782071131054,
+   "meas_over_pred": 0.8930578061126605,
+   "D90": 8.344992807945669,
+   "D90_ci95": [
+    8.027827373258267,
+    8.711196384969142
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 8.344992807945669,
+   "geometry": "tile",
+   "W_hz": 20.0,
+   "median_run_s": 0.2,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "sl_m30_n2_k3_t_9",
+   "d90_src": "x93ca6/final/camp (final-run 2026-12-23): xcf7a5 harness, exact antenna patterns, covered-window h0, gapped O3, paired sources (seed 4242), tile geometry",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 3.02788 s x stack ratio B/A 0.7195 [0.6902, 0.7500] (7 interleaved rounds: sl_m30_n2_k3_t_9:7; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (2.992 s, anchor chain) x direct interleaved adapt_dof on/off 1.0122 (+-3.2 %, 4 pairs, same tiles/core; x54911/ab4_out/d_sl_m30_n2_k3_t_9.jsonl)",
+   "D_cert_final_db5ec59": 6.405,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "core_s_finalrun_ab2": 3.166549684236188,
+   "core_ci95_pct_finalrun_ab2": 4.047,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 2.0808101333786605e-05,
+    "ci95_pct": 2.0049643033904996,
+    "core_s": 2.9915151606089623,
+    "B_kind": "cells",
+    "n_cells": 74,
+    "fixed_frac": 0.9557372044203932,
+    "maxrss_B": 0.312,
+    "spec": "w_sl_m30_n2_k3_t_9_centred",
+    "tiles_timed": 74
+   },
+   "core_s_new_over_old": 0.9447238979073698,
+   "provisional": false,
+   "pred_core_s": 3.390460953522018,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 3.0278776208630123,
+   "core_ci95_pct_lr3": 3.8057602155137094,
+   "stack1": {
+    "ratio_B_over_A": 0.7194720982975396,
+    "ci95": [
+     0.6901780400594701,
+     0.7500095195495662
+    ],
+    "ci95_pct": 4.244420502794499,
+    "rounds": 7,
+    "series": [
+     "sl_m30_n2_k3_t_9:7"
+    ],
+    "counts_equal_runs_B_vs_A": "518/518",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 2.178473465270473,
+   "stack1_D90": 8.344992807945669,
+   "stack1_D_cert": 6.405,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "stack2 leaves the plan unchanged (no window narrows); A == B counts",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 6.405,
+   "figure_plan": "plans/bench_03.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.5540023850923033,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hm25",
+   "campaign_key": "fr_pt_hm25",
+   "variant": "window_select",
+   "lambda_max_variant": null,
+   "D_cert": 7.17,
+   "half_decades_h": [
+    -2.5
+   ],
+   "core_s": 6.4041914259033295,
+   "core_h": 0.0017789420627509248,
+   "core_ci95_pct": 7.0143293807509695,
+   "meas_over_pred": 1.1509061290014406,
+   "D90": 13.804757894736841,
+   "D90_ci95": [
+    13.418184571428572,
+    14.289981538461536
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 13.804757894736841,
+   "geometry": "tile",
+   "W_hz": 10.0,
+   "median_run_s": 0.2,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hm25__windef",
+   "d90_src": "x54911/inj_result.json (window-default 2026-12-24): final-run worker (exact patterns, covered-window h0, drop_25 + exact recovery), gap pattern re-anchored at the default window, paired catalogue seed 4242",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 8.08431 s x stack ratio B/A 0.7922 [0.7594, 0.8264] (18 interleaved rounds: fr_pt_hm25:18; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (8.029 s, anchor chain) x direct interleaved adapt_dof on/off 1.0069 (+-4.1 %, 5 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hm25.jsonl)",
+   "D_cert_final_db5ec59": 9.44,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "D90_paired_ratio": 1.136752097898919,
+   "D90_paired_ratio_ci95": [
+    1.0870070860998673,
+    1.1847127534179773
+   ],
+   "D90_centred_rerun": 12.144035555555556,
+   "core_s_centred_rerun": 8.069786363614096,
+   "core_s_ratio_moved_over_centred": 0.9949188527520251,
+   "core_s_ratio_ci95_pct": 5.364211151779874,
+   "core_s_transferred": 8.556196186465936,
+   "core_s_finalrun_centred": 8.599893511715868,
+   "D90_finalrun_centred": 12.037645925565824,
+   "D_cert_finalrun_centred": 8.65,
+   "window_select": {
+    "moved_s": -11155980.0,
+    "gain_first_order": 1.084158,
+    "rank": 2,
+    "W_best": 331837.7027025223,
+    "W_centred": 282319.35135126114
+   },
+   "plan": "plans/bench_04.plan.json",
+   "pred_core_s": 7.024297711752121,
+   "core_s_finalrun_ab2": 8.599893511715868,
+   "core_ci95_pct_finalrun_ab2": 2.928,
+   "lowretime": {
+    "pairs": 5,
+    "ratio": 5.584585494901875e-05,
+    "ci95_pct": 3.6097643478807395,
+    "core_s": 8.028782590840873,
+    "B_kind": "cells",
+    "n_cells": 148,
+    "fixed_frac": 0.812796768878763,
+    "maxrss_B": 0.549,
+    "spec": "w_fr_pt_hm25_moved",
+    "tiles_timed": 148
+   },
+   "core_s_new_over_old": 0.9335909310857216,
+   "provisional": false,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 8.084307288386311,
+   "core_ci95_pct_lr3": 5.528492862545953,
+   "stack1": {
+    "ratio_B_over_A": 0.7921756555572066,
+    "ci95": [
+     0.759392594294465,
+     0.8263739651563573
+    ],
+    "ci95_pct": 4.31701092544885,
+    "rounds": 18,
+    "series": [
+     "fr_pt_hm25:18"
+    ],
+    "counts_equal_runs_B_vs_A": "2628/2664",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 6.4041914259033295,
+   "stack1_D90": 13.804757894736841,
+   "stack1_D_cert": 9.43,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "option Bw (x94f7d only): 1.14x, D90 0.986 [0.969, 0.997] (10:0), equal-D90 1.09x (local slope); main kept; x8b23c (keep_mask, +D90) held back: keep plans not certifiable under set 173's transfer rule",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 9.43,
+   "figure_plan": "plans/bench_04.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.9253497761139249,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hm20",
+   "campaign_key": "fr_pt_hm20",
+   "variant": "window_select",
+   "lambda_max_variant": null,
+   "D_cert": 9.28,
+   "half_decades_h": [
+    -2.0
+   ],
+   "core_s": 21.15615655352669,
+   "core_h": 0.005876710153757413,
+   "core_ci95_pct": 5.322671856402377,
+   "meas_over_pred": 1.2658031361045272,
+   "D90": 16.50285,
+   "D90_ci95": [
+    15.873191578947369,
+    17.387130428571428
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 16.50285,
+   "geometry": "tile",
+   "W_hz": 10.0,
+   "median_run_s": 0.7,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hm20__windef",
+   "d90_src": "x54911/inj_result.json (window-default 2026-12-24): final-run worker (exact patterns, covered-window h0, drop_25 + exact recovery), gap pattern re-anchored at the default window, paired catalogue seed 4242",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 28.4857 s x stack ratio B/A 0.7427 [0.7276, 0.7581] (9 interleaved rounds: fr_pt_hm20_r2:5, fr_pt_hm20_abl:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (26.79 s, anchor chain) x direct interleaved adapt_dof on/off 1.0633 (+-2.3 %, 4 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hm20.jsonl)",
+   "D_cert_final_db5ec59": 13.52,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "D90_paired_ratio": 1.0011601554068639,
+   "D90_paired_ratio_ci95": [
+    0.9568298818990769,
+    1.0506745826933566
+   ],
+   "D90_centred_rerun": 16.483726315789472,
+   "core_s_centred_rerun": 27.43496081160588,
+   "core_s_ratio_moved_over_centred": 0.9764456003484187,
+   "core_s_ratio_ci95_pct": 5.534959955763119,
+   "core_s_transferred": 26.68255565761622,
+   "core_s_finalrun_centred": 27.32620808378394,
+   "D90_finalrun_centred": 16.493102808626446,
+   "D_cert_finalrun_centred": 13.52,
+   "window_select": {
+    "moved_s": 4946663.0,
+    "gain_first_order": 1.049079,
+    "rank": 1,
+    "W_best": 972939.9243242741,
+    "W_centred": 884034.8486485481
+   },
+   "plan": "plans/bench_05.plan.json",
+   "pred_core_s": 22.504022934307354,
+   "core_s_finalrun_ab2": 27.32620808378394,
+   "core_ci95_pct_finalrun_ab2": 2.71,
+   "lowretime": {
+    "pairs": 8,
+    "ratio": 0.00018633465908779703,
+    "ci95_pct": 4.284638559033316,
+    "core_s": 26.788746780223843,
+    "B_kind": "cells",
+    "n_cells": 148,
+    "fixed_frac": 0.927254825722026,
+    "maxrss_B": 0.922,
+    "spec": "w_fr_pt_hm20_moved",
+    "tiles_timed": 148
+   },
+   "core_s_new_over_old": 0.9803316544354707,
+   "provisional": false,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 28.485662805214453,
+   "core_ci95_pct_lr3": 4.900469930815832,
+   "stack1": {
+    "ratio_B_over_A": 0.7426949022809447,
+    "ci95": [
+     0.7275790553448767,
+     0.7581247890823939
+    ],
+    "ci95_pct": 2.077553885729033,
+    "rounds": 9,
+    "series": [
+     "fr_pt_hm20_r2:5",
+     "fr_pt_hm20_abl:4"
+    ],
+    "counts_equal_runs_B_vs_A": "643/643",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 21.15615655352669,
+   "stack1_D90": 16.50285,
+   "stack1_D_cert": 13.52,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "x94f7d changes windows but gains nothing (B/A 0.99): main's plan kept",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 12.56,
+   "figure_plan": "plans/bench_05.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.7783243534482758,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hm15",
+   "campaign_key": "fr_pt_hm15",
+   "variant": "window_select",
+   "lambda_max_variant": null,
+   "D_cert": 14.05,
+   "half_decades_h": [
+    -1.5
+   ],
+   "core_s": 49.72042346040314,
+   "core_h": 0.013811228739000873,
+   "core_ci95_pct": 7.665293417191841,
+   "meas_over_pred": 1.4070002534889245,
+   "D90": 19.599222857142856,
+   "D90_ci95": [
+    18.906059999999997,
+    20.242543759398494
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 19.599222857142856,
+   "geometry": "tile",
+   "W_hz": 10.0,
+   "median_run_s": 1.1,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hm15__windef",
+   "d90_src": "x54911/inj_result.json (window-default 2026-12-24): final-run worker (exact patterns, covered-window h0, drop_25 + exact recovery), gap pattern re-anchored at the default window, paired catalogue seed 4242",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 58.0902 s x stack ratio B/A 0.8559 [0.8170, 0.8967] (10 interleaved rounds: fr_pt_hm15_r2:4, fr_pt_hm15_abl:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (37.21 s, anchor chain) x direct interleaved adapt_dof on/off 1.5610 (+-4.3 %, 10 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hm15.jsonl)",
+   "D_cert_final_db5ec59": 16.08,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "D90_paired_ratio": 1.0715227629513344,
+   "D90_paired_ratio_ci95": [
+    1.0302379625351916,
+    1.1119537515972961
+   ],
+   "D90_centred_rerun": 18.290999999999997,
+   "core_s_centred_rerun": 42.37917558592368,
+   "core_s_ratio_moved_over_centred": 0.87812343791386,
+   "core_s_ratio_ci95_pct": 4.639415787952927,
+   "core_s_transferred": 56.849773868397996,
+   "core_s_finalrun_centred": 64.74007117206078,
+   "D90_finalrun_centred": 18.491999999999997,
+   "D_cert_finalrun_centred": 16.08,
+   "window_select": {
+    "moved_s": 10114038.0,
+    "gain_first_order": 1.059719,
+    "rank": 1,
+    "W_best": 1557090.0810809135,
+    "W_centred": 1386539.5405402184
+   },
+   "plan": "plans/bench_06.plan.json",
+   "pred_core_s": 41.28653624481812,
+   "core_s_finalrun_ab2": 64.74007117206078,
+   "core_ci95_pct_finalrun_ab2": 1.201,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 0.0002588506852795727,
+    "ci95_pct": 4.123481533096274,
+    "core_s": 37.21414736146643,
+    "B_kind": "cells",
+    "n_cells": 148,
+    "fixed_frac": 0.9285022305114595,
+    "maxrss_B": 1.275,
+    "spec": "w_fr_pt_hm15_moved",
+    "tiles_timed": 148
+   },
+   "core_s_new_over_old": 0.5748240106588972,
+   "provisional": false,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 58.090166962138774,
+   "core_ci95_pct_lr3": 6.005165624261144,
+   "stack1": {
+    "ratio_B_over_A": 0.8559180677309681,
+    "ci95": [
+     0.8169971689373411,
+     0.8966931178246225
+    ],
+    "ci95_pct": 4.763896409121093,
+    "rounds": 10,
+    "series": [
+     "fr_pt_hm15_r2:4",
+     "fr_pt_hm15_abl:6"
+    ],
+    "counts_equal_runs_B_vs_A": "204/308",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 49.72042346040314,
+   "stack1_D90": 19.599222857142856,
+   "stack1_D_cert": 16.08,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "x94f7d changes windows but gains nothing (B/A 0.99): main's plan kept",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 16.08,
+   "figure_plan": "plans/bench_06.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.3949624809354344,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "sl_m10_n2_k5_s_41",
+   "campaign_key": "sl_m10_n2_k5_s_41",
+   "variant": "window_select",
+   "lambda_max_variant": null,
+   "D_cert": 17.4,
+   "half_decades_h": [
+    -1.0
+   ],
+   "core_s": 164.9964580834398,
+   "core_h": 0.045832349467622165,
+   "core_ci95_pct": 6.81664185294756,
+   "meas_over_pred": 1.40558015176194,
+   "D90": 23.929743652941173,
+   "D90_ci95": [
+    23.17429154117647,
+    24.89484653333333
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 23.929743652941173,
+   "geometry": "tile",
+   "W_hz": 10.0,
+   "median_run_s": 3.0,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "sl_m10_n2_k5_s_41__windef",
+   "d90_src": "x54911/inj_result.json (window-default 2026-12-24): final-run worker (exact patterns, covered-window h0, drop_25 + exact recovery), gap pattern re-anchored at the default window, paired catalogue seed 4242",
+   "retime_src": "speedup_set1: lr3 core_s 193.17 s x stack ratio B/A 0.8542 [0.8218, 0.8878] (4 interleaved rounds: sl_m10_n2_k5_s_41:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (113.8 s, anchor chain) x direct interleaved adapt_dof on/off 1.6982 (+-4.5 %, 4 pairs, same tiles/core; x54911/ab4_out/d_sl_m10_n2_k5_s_41.jsonl)",
+   "D_cert_final_db5ec59": 20.0981,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "D90_paired_ratio": 1.0389590391130274,
+   "D90_paired_ratio_ci95": [
+    0.9981720532324777,
+    1.0816607961819564
+   ],
+   "D90_centred_rerun": 23.032422599999997,
+   "core_s_centred_rerun": 115.81953092305129,
+   "core_s_ratio_moved_over_centred": 0.9821330843362917,
+   "core_s_ratio_ci95_pct": 5.150783792227642,
+   "core_s_transferred": 212.0051135402031,
+   "core_s_finalrun_centred": 215.86189990073743,
+   "D90_finalrun_centred": 22.91026117369392,
+   "D_cert_finalrun_centred": 19.93,
+   "window_select": {
+    "moved_s": 11207660.0,
+    "gain_first_order": 1.057869,
+    "rank": 1,
+    "W_best": 3685040.8756756783,
+    "W_centred": 3292898.1567566395
+   },
+   "plan": "plans/bench_07.plan.json",
+   "pred_core_s": 137.43058418850396,
+   "core_s_finalrun_ab2": 215.86189990073743,
+   "core_ci95_pct_finalrun_ab2": 4.203,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 0.0007912129534196582,
+    "ci95_pct": 3.223027612810214,
+    "core_s": 113.75019313183887,
+    "B_kind": "cells",
+    "n_cells": 148,
+    "fixed_frac": 0.8367636598545595,
+    "maxrss_B": 2.275,
+    "spec": "w_sl_m10_n2_k5_s_41_moved",
+    "tiles_timed": 37
+   },
+   "core_s_new_over_old": 0.5269581764273644,
+   "provisional": false,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 193.16970138040946,
+   "core_ci95_pct_lr3": 5.5659186810788075,
+   "stack1": {
+    "ratio_B_over_A": 0.8541528868365953,
+    "ci95": [
+     0.8218115427660915,
+     0.8877669832132619
+    ],
+    "ci95_pct": 3.935372331428666,
+    "rounds": 4,
+    "series": [
+     "sl_m10_n2_k5_s_41:4"
+    ],
+    "counts_equal_runs_B_vs_A": "20/52",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "D_cert_stale": 19.94,
+   "figure_plan": "plans/bench_07.plan.json",
+   "final_src": "fig_measured_d90_stack1.json (main's plan, figure decision b188)",
+   "D90_over_D_cert": 1.3752726237322515,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hm05",
+   "campaign_key": "fr_pt_hm05",
+   "variant": "window_select",
+   "lambda_max_variant": null,
+   "D_cert": 20.24,
+   "half_decades_h": [
+    -0.5
+   ],
+   "core_s": 1241.3489394497128,
+   "core_h": 0.34481914984714246,
+   "core_ci95_pct": 5.606200315294592,
+   "meas_over_pred": 2.255842143875849,
+   "D90": 33.512223999999996,
+   "D90_ci95": [
+    32.117439999999995,
+    35.055206836363624
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 33.512223999999996,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 0.6,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hm05__windef",
+   "d90_src": "x54911/inj_result.json (window-default 2026-12-24): final-run worker (exact patterns, covered-window h0, drop_25 + exact recovery), gap pattern re-anchored at the default window, paired catalogue seed 4242",
+   "retime_src": "speedup_set2: figure plan unchanged (main's plan kept); core_s = stack1. speedup_set1: lr3 core_s 1446.92 s x stack ratio B/A 0.8579 [0.8346, 0.8819] (13 interleaved rounds: fr_pt_hm05:9, fr_pt_hm05_abl:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (532.4 s, anchor chain) x direct interleaved adapt_dof on/off 2.7177 (+-4.0 %, 7 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hm05.jsonl)",
+   "D_cert_final_db5ec59": 26.72,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; n2: per-segment proven)",
+   "D90_paired_ratio": 1.0093352647674232,
+   "D90_paired_ratio_ci95": [
+    0.9587899892409122,
+    1.0607011903381718
+   ],
+   "D90_centred_rerun": 33.202271999999994,
+   "core_s_centred_rerun": 645.6332298835324,
+   "core_s_ratio_moved_over_centred": 0.8246286191188358,
+   "core_s_ratio_ci95_pct": 3.665988246639307,
+   "core_s_transferred": 1232.210895111174,
+   "core_s_finalrun_centred": 1494.261618554864,
+   "D90_finalrun_centred": 33.10490813279265,
+   "D_cert_finalrun_centred": 26.72,
+   "window_select": {
+    "moved_s": 10154104.0,
+    "gain_first_order": 1.027588,
+    "rank": 1,
+    "W_best": 6931610.789189339,
+    "W_centred": 6564410.789189339
+   },
+   "plan": "plans/bench_08.plan.json",
+   "pred_core_s": 641.4118376196863,
+   "core_s_finalrun_ab2": 1494.261618554864,
+   "core_ci95_pct_finalrun_ab2": 2.54,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 0.003703271253725531,
+    "ci95_pct": 2.6394282274962766,
+    "core_s": 532.4076388160912,
+    "B_kind": "cells",
+    "n_cells": 740,
+    "fixed_frac": 0.7067894384405349,
+    "maxrss_B": 2.16,
+    "spec": "w_fr_pt_hm05_moved",
+    "tiles_timed": 37
+   },
+   "core_s_new_over_old": 0.35630148844416903,
+   "provisional": false,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 1446.923854883341,
+   "core_ci95_pct_lr3": 4.8584608578192245,
+   "stack1": {
+    "ratio_B_over_A": 0.8579227823635523,
+    "ci95": [
+     0.8345772241167244,
+     0.881921383940712
+    ],
+    "ci95_pct": 2.7972915593923453,
+    "rounds": 13,
+    "series": [
+     "fr_pt_hm05:9",
+     "fr_pt_hm05_abl:4"
+    ],
+    "counts_equal_runs_B_vs_A": "53/92",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 1241.3489394497128,
+   "stack1_D90": 33.512223999999996,
+   "stack1_D_cert": 26.72,
+   "stack2": {
+    "variant": "main",
+    "items": [],
+    "note": "option Bw (x94f7d only): 1.08x, D90 0.992 [0.981, 0.9996] (10:0), equal-D90 1.01x; main kept; x8b23c (keep_mask, +D90) held back: keep plans not certifiable under set 173's transfer rule",
+    "ratio_B_over_A": 1.0
+   },
+   "D_cert_stale": 21.36,
+   "figure_plan": "plans/bench_08.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.6557422924901186,
+   "final3_src": "unchanged (not in the final-run-3 campaign: n = 300 entry kept)"
+  },
+  {
+   "id": "fr_pt_hp00",
+   "campaign_key": "fr_pt_hp00",
+   "variant": "stack2:rc34",
+   "lambda_max_variant": null,
+   "D_cert": 25.62,
+   "half_decades_h": [
+    0.0
+   ],
+   "core_s": 4272.883124408759,
+   "core_h": 1.186911979002433,
+   "core_ci95_pct": 6.777973578191927,
+   "meas_over_pred": 1.9239142811227958,
+   "D90": 37.95309736514912,
+   "D90_ci95": [
+    36.942682539447155,
+    39.15110814784159
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 37.95309736514912,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 1.9,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "fr_pt_hp00",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 6 depths (D 34.27-46.45); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_09.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 6011.05 s x ratio 0.7108 [0.6905, 0.7317] (10 interleaved rounds, series fr_pt_hp00:-rc04; reference host, adapt_dof ON, perf/stack2 1dce803a (Bw) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 6446.47 s x stack ratio B/A 0.9325 [0.9031, 0.9628] (4 interleaved rounds: fr_pt_hp00_abl:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME3: LOWRETIME A0 (1873 s, anchor chain) x direct interleaved adapt_dof on/off 3.4416 (+-4.4 %, 5 pairs, same tiles/core; x54911/ab4_out/d_fr_pt_hp00.jsonl)",
+   "D_cert_final_db5ec59": 28.95,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; per-segment check running (26.71 > 25.62))",
+   "core_s_finalrun_ab2": 5929.058040280137,
+   "core_ci95_pct_finalrun_ab2": 4.58,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 0.013028608307450841,
+    "ci95_pct": 2.689697922184875,
+    "core_s": 1873.0819620764719,
+    "B_kind": "cells",
+    "n_cells": 740,
+    "fixed_frac": 0.5560388932105996,
+    "maxrss_B": 6.226,
+    "spec": "r_fr_pt_hp00",
+    "tiles_timed": 24
+   },
+   "core_s_new_over_old": 0.3159156057085878,
+   "provisional": false,
+   "pred_core_s": 3350.707564603609,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 6446.474135407067,
+   "core_ci95_pct_lr3": 5.167885177260856,
+   "stack1": {
+    "ratio_B_over_A": 0.932456091737384,
+    "ci95": [
+     0.9030759087202155,
+     0.9627921137330782
+    ],
+    "ci95_pct": 3.2533458963382555,
+    "rounds": 4,
+    "series": [
+     "fr_pt_hp00_abl:4"
+    ],
+    "counts_equal_runs_B_vs_A": "4/12",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 6011.054077787805,
+   "stack1_D90": 38.075095366599975,
+   "stack1_D_cert": 28.93,
+   "stack2": {
+    "variant": "Bw",
+    "items": [
+     "rc34"
+    ],
+    "note": "x8b23c held back (keep plans not certifiable under set 173's transfer rule)",
+    "ratio_B_over_A": 0.7108375784204007,
+    "ci95": [
+     0.690528948189865,
+     0.7317434905794086
+    ],
+    "ci95_pct": 2.941025178418988,
+    "rounds": 10,
+    "series": "fr_pt_hp00:-rc04",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 37.837107187499996,
+     "D90_A_ci95": [
+      36.30753910714286,
+      43.02404249999999
+     ],
+     "D90_B": 37.80311678571428,
+     "D90_B_ci95": [
+      36.03561589285714,
+      43.02404249999999
+     ],
+     "ratio_B_over_A": 0.9991016648916294,
+     "ratio_ci95": [
+      0.9870150388561386,
+      1.0
+     ],
+     "A_only": 1,
+     "B_only": 0,
+     "n_src": 75,
+     "n_rel": 4
+    }
+   },
+   "plan": "plans/bench_09.plan.json",
+   "D_cert_stale": 28.93,
+   "figure_plan": "plans/bench_09.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.4813855333781858,
+   "prev_final_e212561c": {
+    "D90": 37.80311678571428,
+    "D90_ci95": [
+     36.03561589285714,
+     43.02404249999999
+    ],
+    "n_sources": 75,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 37.80311678571428,
+    "D90_over_D_cert": 1.4755314904650383,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm Bw): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 75 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 37.837, ratio 0.9991 [0.9870, 1.0000], discordant A-only 1 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp10",
+   "campaign_key": "fr_pt_hp10",
+   "variant": "default",
+   "lambda_max_variant": null,
+   "D_cert": 35.94,
+   "half_decades_h": [
+    1.5
+   ],
+   "core_s": 15454.610670760625,
+   "core_h": 4.292947408544618,
+   "core_ci95_pct": 6.810003409072374,
+   "meas_over_pred": 0.8914012802839532,
+   "D90": 45.7623485723994,
+   "D90_ci95": [
+    44.135190700189554,
+    47.41175344785299
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 45.7623485723994,
+   "geometry": "tile",
+   "W_hz": 0.008,
+   "median_run_s": 0.8,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hp10",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 6 depths (D 40.60-53.15); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_10.plan.json",
+   "retime_src": "stack1 core_s 15439.1 s (old plan, current code) x mtf_fid same-build A/B ratio 1.0010 (+-4.1 %, 7 pairs)",
+   "D_cert_final_db5ec59": 36.91,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; mtf: per-segment n/a: xa2d66 antenna 'f')",
+   "core_s_finalrun_ab2": 31851.993987597987,
+   "core_ci95_pct_finalrun_ab2": 4.376,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 0.13397872990186324,
+    "ci95_pct": 2.59270113739396,
+    "core_s": 19261.69981927999,
+    "B_kind": "cells",
+    "n_cells": 14723,
+    "fixed_frac": 0.7853887960433611,
+    "maxrss_B": 5.189,
+    "spec": "r_fr_pt_hp10",
+    "tiles_timed": 24
+   },
+   "core_s_new_over_old": 0.6047250864978752,
+   "provisional": false,
+   "pred_core_s": 25638.386167740075,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 22854.090254337898,
+   "core_ci95_pct_lr3": 3.503671660917962,
+   "stack1": {
+    "ratio_B_over_A": 0.6755513336982324,
+    "ci95": [
+     0.6488270294163668,
+     0.7033763757838114
+    ],
+    "ci95_pct": 4.118864207291839,
+    "rounds": 11,
+    "series": [
+     "fr_pt_hp10:5",
+     "fr_pt_hp10_abl:6"
+    ],
+    "counts_equal_runs_B_vs_A": "87/97",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "plan": "not-included:fr_pt_hp10__fam.plan.json",
+   "core_s_mtffid_raw": 19281.03688338016,
+   "mtffid_ab": {
+    "pairs": 7,
+    "ratio": 1.0010039126495374,
+    "ci95_pct": 4.139491389766126,
+    "search_ratio": 1.1339959417687562,
+    "pooled_fixed_ratio": 1.0276222166542297,
+    "fixed_frac": 0.7860922752580135
+   },
+   "D_cert_stale": 36.75,
+   "figure_plan": "plans/bench_10.plan.json",
+   "final_src": "D90: fig_measured_d90_mtffid.json; core_s: fig_measured_d90_stack1.json x mtf_fid A/B ratio (log 913)",
+   "D90_over_D_cert": 1.273298513422354,
+   "prev_final_e212561c": {
+    "D90": 45.21475,
+    "D90_ci95": [
+     43.523041666666664,
+     45.96972727272726
+    ],
+    "n_sources": 270,
+    "n_timeouts": 1,
+    "D90_timeouts_as_miss": 45.073712913252706,
+    "D90_over_D_cert": 1.2580620478575404,
+    "d90_src": "fig_measured_d90_mtffid.json: 270-source paired final-run-harness campaign of the family-geometry plan"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp20",
+   "campaign_key": "fr_pt_hp20",
+   "variant": "default",
+   "lambda_max_variant": null,
+   "D_cert": 45.47,
+   "half_decades_h": [
+    2.0
+   ],
+   "core_s": 132610.31808393728,
+   "core_h": 36.83619946776036,
+   "core_ci95_pct": 8.455904906391261,
+   "meas_over_pred": 1.2988207101654465,
+   "D90": 55.334157169240605,
+   "D90_ci95": [
+    53.44049999999999,
+    56.975247546924415
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 55.334157169240605,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 2.9,
+   "build": "perf/stack1 e5da37b0 (speedup_set1 ratio on lr3)",
+   "uid": "fr_pt_hp20",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 6 depths (D 48.79-61.34); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_11.plan.json",
+   "retime_src": "stack1 core_s 118115.5 s (old plan, current code) x mtf_fid same-build A/B ratio 1.1227 (+-4.4 %, 11 pairs)",
+   "D_cert_final_db5ec59": 46.47,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; mtf: per-segment n/a: xa2d66 antenna 'f')",
+   "core_s_finalrun_ab2": 183107.269783986,
+   "core_ci95_pct_finalrun_ab2": 4.691,
+   "lowretime": {
+    "pairs": 4,
+    "ratio": 1.0167078052027214,
+    "ci95_pct": 3.6152444310795673,
+    "core_s": 146168.87741866455,
+    "B_kind": "cells",
+    "n_cells": 95253,
+    "fixed_frac": 0.7069254804300187,
+    "maxrss_B": 6.159,
+    "spec": "r_fr_pt_hp20",
+    "tiles_timed": 24
+   },
+   "core_s_new_over_old": 0.7982691107300209,
+   "provisional": false,
+   "pred_core_s": 134077.32221092182,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 174142.4028510709,
+   "core_ci95_pct_lr3": 5.675843378190559,
+   "stack1": {
+    "ratio_B_over_A": 0.6782697566313715,
+    "ci95": [
+     0.6494608620457091,
+     0.7083565610276936
+    ],
+    "ci95_pct": 4.435816885857968,
+    "rounds": 10,
+    "series": [
+     "fr_pt_hp20:10"
+    ],
+    "counts_equal_runs_B_vs_A": "90/90",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "plan": "not-included:fr_pt_hp20__fam.plan.json",
+   "core_s_mtffid_raw": 164106.29589527784,
+   "mtffid_ab": {
+    "pairs": 11,
+    "ratio": 1.1227170844668664,
+    "ci95_pct": 4.428392291489036,
+    "search_ratio": 1.3868938381590195,
+    "pooled_fixed_ratio": 1.1108791888539986,
+    "fixed_frac": 0.7122627949040353
+   },
+   "D_cert_stale": 46.38,
+   "figure_plan": "plans/bench_11.plan.json",
+   "final_src": "D90: fig_measured_d90_mtffid.json; core_s: fig_measured_d90_stack1.json x mtf_fid A/B ratio (log 913)",
+   "D90_over_D_cert": 1.2169376989056655,
+   "prev_final_e212561c": {
+    "D90": 55.299299999999995,
+    "D90_ci95": [
+     53.44049999999999,
+     57.091714285714275
+    ],
+    "n_sources": 270,
+    "n_timeouts": 7,
+    "D90_timeouts_as_miss": 54.24195796752624,
+    "D90_over_D_cert": 1.2161711018253794,
+    "d90_src": "fig_measured_d90_mtffid.json: 270-source paired final-run-harness campaign of the family-geometry plan"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp25",
+   "campaign_key": "fr_pt_hp25",
+   "variant": "stack2:sc+pc2+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 61.5,
+   "half_decades_h": [
+    2.5
+   ],
+   "core_s": 961492.1434138743,
+   "core_h": 267.08115094829844,
+   "core_ci95_pct": 9.987490236850856,
+   "meas_over_pred": 1.3140346440307247,
+   "D90": 67.69679591233286,
+   "D90_ci95": [
+    64.7697990385237,
+    70.78171142877129
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 67.69679591233286,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 13.0,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "fr_pt_hp25",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 5 depths (D 62.00-78.17); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_12.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 1.17393e+06 s x ratio 0.8190 [0.7728, 0.8680] (12 interleaved rounds, series fr_pt_hp25r:R1b; reference host, adapt_dof ON, perf/stack2 1dce803a (R1b) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 1.22647e+06 s x stack ratio B/A 0.9572 [0.9163, 0.9999] (19 interleaved rounds: fr_pt_hp25:19; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME: anchor 96face8 e1650_jagged x interleaved A/B, B = cellslice (slices of 8 cells of 25064 tiles), 15 pairs, spec r_fr_pt_hp25 (x54911)",
+   "D_cert_final_db5ec59": 64.18,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "core_s_finalrun_ab2": 1103174.944239801,
+   "core_ci95_pct_finalrun_ab2": 3.855,
+   "lowretime": {
+    "pairs": 15,
+    "ratio": 10.770251850437207,
+    "ci95_pct": 4.491715549281383,
+    "core_s": 1295855.9177016385,
+    "B_kind": "cellslice",
+    "n_cells": 25064,
+    "fixed_frac": 0.24815074584897204,
+    "maxrss_B": 4.757,
+    "spec": "r_fr_pt_hp25",
+    "slice_small_over_large_search_per_template_median": 1.2024338097785792,
+    "phi_large": [
+     0.107
+    ],
+    "core_s_slices": 1548405.1705305895,
+    "ci95_pct_slices": 4.31638348648864,
+    "slice_validation": {
+     "factor": 0.836897178054236,
+     "ci95_pct": 1.2104042110516522,
+     "pairs": 4
+    }
+   },
+   "core_s_new_over_old": 1.1746603967647344,
+   "provisional": false,
+   "pred_core_s": 986165.717615082,
+   "core_s_pre_s0k": 1295855.9177016385,
+   "core_ci95_pct_pre_s0k": 4.491715549281383,
+   "s0k": {
+    "eligible": true,
+    "q0": 1,
+    "applied": true,
+    "ratio": 0.9464560671495924,
+    "ci95": [
+     0.9030697906819686,
+     0.9919267550382911
+    ],
+    "pairs": 5,
+    "real_cells": [
+     {
+      "retile": 0.13,
+      "ratio": 0.9464560671495924,
+      "ci95": [
+       0.9030697906819686,
+       0.9919267550382911
+      ],
+      "ci95_pct": 4.804310465845618,
+      "pairs": 5,
+      "n_cells_tiling": 1342833,
+      "cells_timed": 8,
+      "ram_est_gib": 7.54
+     },
+     {
+      "retile": 0.1,
+      "ratio": 0.9679486873206008,
+      "ci95": [
+       0.9387478082448908,
+       0.9980578948433176
+      ],
+      "ci95_pct": 3.110620213356863,
+      "pairs": 4,
+      "n_cells_tiling": 2260996,
+      "cells_timed": 8,
+      "ram_est_gib": 6.03
+     }
+    ],
+    "estimators": {
+     "cellslice": 1.202,
+     "k0": 0.82
+    },
+    "method": "real re-tiled cells (whole cells, cert-law AB6 method), interleaved A/B on one build (perf/stage0k 3bb526b: VERNIER_S0K=0 vs default), reference host core 6, 9 GB cap; ratio of the largest re-tile that fits applied; core_s = old core_s x ratio",
+    "ab_files": [
+     "xc0ce6/real_out/s0kreal_fr_pt_hp25_r0.13.jsonl",
+     "xc0ce6/real_out/s0kreal_fr_pt_hp25_r0.1.jsonl"
+    ]
+   },
+   "core_s_lr3": 1226470.6954604187,
+   "core_ci95_pct_lr3": 6.639529011656409,
+   "stack1": {
+    "ratio_B_over_A": 0.9571637768020218,
+    "ci95": [
+     0.9162516875535608,
+     0.9999026556426998
+    ],
+    "ci95_pct": 4.465158406168768,
+    "rounds": 19,
+    "series": [
+     "fr_pt_hp25:19"
+    ],
+    "counts_equal_runs_B_vs_A": "304/304",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 1173933.3230038967,
+   "stack1_D90": 67.38900000000002,
+   "stack1_D_cert": 45.5,
+   "stack2": {
+    "variant": "R1b",
+    "items": [
+     "sc+pc2",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.8190347139593743,
+    "ci95": [
+     0.7728392376859311,
+     0.8679914657013355
+    ],
+    "ci95_pct": 5.977372009703297,
+    "rounds": 12,
+    "series": "fr_pt_hp25r:R1b",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 70.08456000000001,
+     "D90_A_ci95": [
+      64.69344000000001,
+      74.93656800000001
+     ],
+     "D90_B": 72.10623000000001,
+     "D90_B_ci95": [
+      61.99788,
+      76.14957
+     ],
+     "ratio_B_over_A": 1.0288461538461537,
+     "ratio_ci95": [
+      0.9387755102040817,
+      1.0826771653543308
+     ],
+     "A_only": 1,
+     "B_only": 2,
+     "n_src": 40,
+     "n_rel": 3
+    }
+   },
+   "plan": "plans/bench_12.plan.json",
+   "D_cert_stale": 61.5,
+   "figure_plan": "plans/bench_12.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1007609091436237,
+   "prev_final_e212561c": {
+    "D90": 72.10623000000001,
+    "D90_ci95": [
+     61.99788,
+     76.14957
+    ],
+    "n_sources": 40,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 72.10623000000001,
+    "D90_over_D_cert": 1.1724590243902442,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm R1b): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 40 paired sources x 3 depths (seed 4242 catalogue); arm A (main, figure plan) D90 70.085, ratio 1.0288 [0.9388, 1.0827], discordant A-only 1 / B-only 2"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp30",
+   "campaign_key": "fr_pt_hp30",
+   "variant": "stack2:sc+pc2+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 67.05,
+   "half_decades_h": [
+    3.0
+   ],
+   "core_s": 2313047.4631080646,
+   "core_h": 642.5131841966846,
+   "core_ci95_pct": 9.353327327627747,
+   "meas_over_pred": 1.2986815819679922,
+   "D90": 74.91386288833463,
+   "D90_ci95": [
+    72.3606236369967,
+    78.02166427260597
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 74.91386288833463,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 15.5,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "fr_pt_hp30",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 5 depths (D 68.13-85.91); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_13.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 3.00654e+06 s x ratio 0.7693 [0.7381, 0.8019] (10 interleaved rounds, series fr_pt_hp30r:R1b; reference host, adapt_dof ON, perf/stack2 1dce803a (R1b) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 3.21014e+06 s x stack ratio B/A 0.9366 [0.8971, 0.9778] (15 interleaved rounds: fr_pt_hp30:15; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME: anchor 96face8 e1650_jagged x interleaved A/B, B = cellslice (slices of 8 cells of 38506 tiles), 10 pairs, spec r_fr_pt_hp30 (x54911)",
+   "D_cert_final_db5ec59": 69.48,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "core_s_finalrun_ab2": 3856413.703457882,
+   "core_ci95_pct_finalrun_ab2": 3.431,
+   "lowretime": {
+    "pairs": 10,
+    "ratio": 31.87070035604949,
+    "ci95_pct": 5.5998510014893865,
+    "core_s": 3759798.274784999,
+    "B_kind": "cellslice",
+    "n_cells": 38506,
+    "fixed_frac": 0.09410894478316204,
+    "maxrss_B": 4.712,
+    "spec": "r_fr_pt_hp30",
+    "slice_small_over_large_search_per_template_median": 1.1674044699237558,
+    "phi_large": [
+     0.107,
+     0.134,
+     0.168
+    ],
+    "core_s_slices": 4581950.162821389,
+    "ci95_pct_slices": 4.098557273627668,
+    "slice_validation": {
+     "factor": 0.8205672565565095,
+     "ci95_pct": 3.7501089478142235,
+     "pairs": 5
+    }
+   },
+   "core_s_new_over_old": 0.9749468194799089,
+   "provisional": false,
+   "pred_core_s": 2895088.624485986,
+   "core_s_pre_s0k": 3759798.274784999,
+   "core_ci95_pct_pre_s0k": 5.5998510014893865,
+   "s0k": {
+    "eligible": true,
+    "q0": 1,
+    "applied": true,
+    "ratio": 0.8538071164612233,
+    "ci95": [
+     0.8191803748938582,
+     0.8898975298502291
+    ],
+    "pairs": 5,
+    "real_cells": [
+     {
+      "retile": 0.15,
+      "ratio": 0.8538071164612233,
+      "ci95": [
+       0.8191803748938582,
+       0.8898975298502291
+      ],
+      "ci95_pct": 4.226998427770168,
+      "pairs": 5,
+      "n_cells_tiling": 1553555,
+      "cells_timed": 8,
+      "ram_est_gib": 7.69
+     },
+     {
+      "retile": 0.1,
+      "ratio": 0.8959036738776006,
+      "ci95": [
+       0.8644386925483221,
+       0.9285139591579706
+      ],
+      "ci95_pct": 3.6399320854693995,
+      "pairs": 4,
+      "n_cells_tiling": 3474250,
+      "cells_timed": 8,
+      "ram_est_gib": 5.48
+     }
+    ],
+    "estimators": {
+     "cellslice": 1.111,
+     "k0": 0.739
+    },
+    "method": "real re-tiled cells (whole cells, cert-law AB6 method), interleaved A/B on one build (perf/stage0k 3bb526b: VERNIER_S0K=0 vs default), reference host core 6, 9 GB cap; ratio of the largest re-tile that fits applied; core_s = old core_s x ratio",
+    "ab_files": [
+     "xc0ce6/real_out/s0kreal_fr_pt_hp30_r0.15.jsonl",
+     "xc0ce6/real_out/s0kreal_fr_pt_hp30_r0.1.jsonl"
+    ]
+   },
+   "core_s_lr3": 3210142.5234700623,
+   "core_ci95_pct_lr3": 7.0827131171598,
+   "stack1": {
+    "ratio_B_over_A": 0.9365766035601059,
+    "ci95": [
+     0.8970951072058074,
+     0.9777956955626848
+    ],
+    "ci95_pct": 4.40103797659448,
+    "rounds": 15,
+    "series": [
+     "fr_pt_hp30:15"
+    ],
+    "counts_equal_runs_B_vs_A": "195/210",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 3006544.381575458,
+   "stack1_D90": 74.05703667527257,
+   "stack1_D_cert": 50.78,
+   "stack2": {
+    "variant": "R1b",
+    "items": [
+     "sc+pc2",
+     "rc05",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7693375415585935,
+    "ci95": [
+     0.7380668654864173,
+     0.8019331046128813
+    ],
+    "ci95_pct": 4.236835107286296,
+    "rounds": 10,
+    "series": "fr_pt_hp30r:R1b",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 72.57533400000001,
+     "D90_A_ci95": [
+      69.0207372,
+      81.46182599999999
+     ],
+     "D90_B": 75.9077685,
+     "D90_B_ci95": [
+      72.01992825,
+      82.202367
+     ],
+     "ratio_B_over_A": 1.0459169020152217,
+     "ratio_ci95": [
+      1.0,
+      1.0909696174409402
+     ],
+     "A_only": 0,
+     "B_only": 3,
+     "n_src": 35,
+     "n_rel": 3
+    }
+   },
+   "plan": "plans/bench_13.plan.json",
+   "D_cert_stale": 67.05,
+   "figure_plan": "plans/bench_13.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.117283562838697,
+   "prev_final_e212561c": {
+    "D90": 75.9077685,
+    "D90_ci95": [
+     72.01992825,
+     82.202367
+    ],
+    "n_sources": 35,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 75.9077685,
+    "D90_over_D_cert": 1.1321069127516779,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm R1b): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 35 paired sources x 3 depths (seed 4242 catalogue); arm A (main, figure plan) D90 72.575, ratio 1.0459 [1.0000, 1.0910], discordant A-only 0 / B-only 3"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp35",
+   "campaign_key": "fr_pt_hp35",
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 74.61,
+   "half_decades_h": [
+    3.5
+   ],
+   "core_s": 11640395.023034036,
+   "core_h": 3233.443061953899,
+   "core_ci95_pct": 8.535699621285886,
+   "meas_over_pred": 1.7206420614522366,
+   "D90": 84.85788143129516,
+   "D90_ci95": [
+    81.66217771240449,
+    88.51454395845245
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 84.85788143129516,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 20.3,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "fr_pt_hp35",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 6 depths (D 78.10-103.56); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_14.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 1.21273e+07 s x ratio 0.9599 [0.9059, 1.0170] (12 interleaved rounds, series fr_pt_hp35r:R1a; reference host, adapt_dof ON, perf/stack2 1dce803a (R1a) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 1.82078e+07 s x stack ratio B/A 0.6660 [0.6385, 0.6947] (5 interleaved rounds: fr_pt_hp35:5; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME: anchor 96face8 e1650_jagged x interleaved A/B, B = cellslice (slices of 8 cells of 70896 tiles), 6 pairs, spec r_fr_pt_hp35 (x54911)",
+   "D_cert_final_db5ec59": 76.76,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "core_s_finalrun_ab2": 10764513.45439115,
+   "core_ci95_pct_finalrun_ab2": 2.374,
+   "lowretime": {
+    "pairs": 6,
+    "ratio": 178.28741578339327,
+    "ci95_pct": 4.3390012189376215,
+    "core_s": 18207812.715081073,
+    "B_kind": "cellslice",
+    "n_cells": 70896,
+    "fixed_frac": 0.04230056988364373,
+    "maxrss_B": 4.884,
+    "spec": "r_fr_pt_hp35",
+    "slice_small_over_large_search_per_template_median": 1.178625529199962,
+    "phi_large": [
+     0.107,
+     0.134
+    ],
+    "core_s_slices": 25631819.96791809,
+    "ci95_pct_slices": 4.051198321505534,
+    "slice_validation": {
+     "factor": 0.7103597301272704,
+     "ci95_pct": 1.5181124739136242,
+     "pairs": 4
+    }
+   },
+   "core_s_new_over_old": 1.6914663902114024,
+   "provisional": false,
+   "pred_core_s": 10581987.4586313,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 18207812.715081073,
+   "core_ci95_pct_lr3": 4.3390012189376215,
+   "stack1": {
+    "ratio_B_over_A": 0.6660486302909899,
+    "ci95": [
+     0.6385335390211737,
+     0.6947493761918014
+    ],
+    "ci95_pct": 4.309106662117523,
+    "rounds": 5,
+    "series": [
+     "fr_pt_hp35:5"
+    ],
+    "counts_equal_runs_B_vs_A": "50/50",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 12127288.71947462,
+   "stack1_D90": 84.89372213812742,
+   "stack1_D_cert": 70.03,
+   "stack2": {
+    "variant": "R1a",
+    "items": [
+     "sc",
+     "rc01",
+     "rc05",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.9598513973153204,
+    "ci95": [
+     0.9059041860070045,
+     1.0170112018016986
+    ],
+    "ci95_pct": 5.955068112236184,
+    "rounds": 12,
+    "series": "fr_pt_hp35r:R1a",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 84.89400133333334,
+     "D90_A_ci95": [
+      78.1033,
+      93.38237799999999
+     ],
+     "D90_B": 91.68470266666667,
+     "D90_B_ci95": [
+      78.1033,
+      95.92889100000001
+     ],
+     "ratio_B_over_A": 1.0799903553452486,
+     "ratio_ci95": [
+      1.0,
+      1.1353450459337273
+     ],
+     "A_only": 0,
+     "B_only": 3,
+     "n_src": 40,
+     "n_rel": 3
+    }
+   },
+   "plan": "plans/bench_14.plan.json",
+   "D_cert_stale": 74.61,
+   "figure_plan": "plans/bench_14.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1373526528789057,
+   "prev_final_e212561c": {
+    "D90": 91.68470266666667,
+    "D90_ci95": [
+     78.1033,
+     95.92889100000001
+    ],
+    "n_sources": 40,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 91.68470266666667,
+    "D90_over_D_cert": 1.2288527364517714,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm R1a): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 40 paired sources x 3 depths (seed 4242 catalogue); arm A (main, figure plan) D90 84.894, ratio 1.0800 [1.0000, 1.1353], discordant A-only 0 / B-only 3"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "pf_hp40",
+   "campaign_key": "pf_hp40",
+   "variant": "stack2:rc34",
+   "lambda_max_variant": null,
+   "D_cert": 67.91,
+   "half_decades_h": [
+    4.0
+   ],
+   "core_s": 27357181.118979476,
+   "core_h": 7599.216977494299,
+   "core_ci95_pct": 6.871624428617304,
+   "meas_over_pred": 1.282910366249872,
+   "pred_core_s_r77": 32093219.79390674,
+   "meas_over_pred_r77": 1.282910366249872,
+   "D90": 81.60606999999999,
+   "D90_ci95": [
+    79.08998721842299,
+    85.68275299999998
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 81.60606999999999,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 2.4,
+   "shape": "mtf",
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "pf_hp40",
+   "plan": "plans/bench_15.plan.json",
+   "cert": "not-included:pf_hp40.cert.json",
+   "exec_res": null,
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 73.44-99.56); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_15.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 3.51239e+07 s x ratio 0.7789 [0.7503, 0.8085] (11 interleaved rounds, series pf_hp40:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 4.11727e+07 s x stack ratio B/A 0.8531 [0.8171, 0.8907] (9 interleaved rounds: pf_hp40:9; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor-direct: 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A over 6 interleaved pairs on reference host core 12; B = cellslice (cell slices, plan provider columns kept) on fix/pricefix2; CI = t95 of log ratios (+) 1.96 K_total se = 3.6 %",
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 41172724.35993854,
+   "core_ci95_pct_lr3": 3.6453079092854277,
+   "stack1": {
+    "ratio_B_over_A": 0.8530874981333677,
+    "ci95": [
+     0.817075723287281,
+     0.8906864550368868
+    ],
+    "ci95_pct": 4.407397481007425,
+    "rounds": 9,
+    "series": [
+     "pf_hp40:9"
+    ],
+    "counts_equal_runs_B_vs_A": "144/144",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 35123936.41555473,
+   "stack1_D90": 81.60606999999999,
+   "stack1_D_cert": 72.41,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc34"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.77887571584557,
+    "ci95": [
+     0.7502994504469996,
+     0.8085403506193853
+    ],
+    "ci95_pct": 3.808648051327479,
+    "rounds": 11,
+    "series": "pf_hp40:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 85.68637349999999,
+     "D90_A_ci95": [
+      79.56025116180554,
+      92.7036266
+     ],
+     "D90_B": 84.0542521,
+     "D90_B_ci95": [
+      78.43250061111111,
+      92.214135
+     ],
+     "ratio_B_over_A": 0.9809523809523811,
+     "ratio_ci95": [
+      0.9504085804634823,
+      1.0
+     ],
+     "A_only": 2,
+     "B_only": 0,
+     "n_src": 75,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; mtf: per-segment n/a: xa2d66 antenna 'f')",
+   "stack3_D_cert_before": 70.74,
+   "stack3": true,
+   "D_cert_stale": 67.75,
+   "figure_plan": "plans/bench_15.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.2016797231630099,
+   "prev_final_e212561c": {
+    "D90": 84.0542521,
+    "D90_ci95": [
+     78.43250061111111,
+     92.214135
+    ],
+    "n_sources": 75,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 84.0542521,
+    "D90_over_D_cert": 1.2377301148579003,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 75 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 85.686, ratio 0.9810 [0.9504, 1.0000], discordant A-only 2 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "fr_pt_hp40",
+   "campaign_key": "fr_pt_hp40",
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 81.25,
+   "half_decades_h": [
+    4.0
+   ],
+   "core_s": 51859902.44732709,
+   "core_h": 14405.528457590859,
+   "core_ci95_pct": 9.40482958359548,
+   "meas_over_pred": 2.1894553143291744,
+   "D90": 94.99078061551832,
+   "D90_ci95": [
+    91.9733677292777,
+    98.99199999999996
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 94.99078061551832,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 5.3,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "fr_pt_hp40",
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 9 depths (D 86.60-117.38); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_16.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 6.2645e+07 s x ratio 0.8278 [0.7972, 0.8596] (5 interleaved rounds, series fr_pt_hp40r:R1a; reference host, adapt_dof ON, perf/stack2 1dce803a (R1a) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 7.13054e+07 s x stack ratio B/A 0.8785 [0.8450, 0.9134] (7 interleaved rounds: fr_pt_hp40:7; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: LOWRETIME: anchor 96face8 e1650_jagged x interleaved A/B, B = cellslice (slices of 8 cells of 261180 tiles), 9 pairs, spec r_fr_pt_hp40 (x54911)",
+   "D_cert_final_db5ec59": 86.08,
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "core_s_finalrun_ab2": 65356468.11907773,
+   "core_ci95_pct_finalrun_ab2": 2.923,
+   "lowretime": {
+    "pairs": 9,
+    "ratio": 537.5672623797051,
+    "ci95_pct": 6.142245406682423,
+    "core_s": 76750420.54445116,
+    "B_kind": "cellslice",
+    "n_cells": 261180,
+    "fixed_frac": 0.017325622600260274,
+    "maxrss_B": 5.488,
+    "spec": "r_fr_pt_hp40",
+    "slice_small_over_large_search_per_template_median": 1.0666548557585038,
+    "phi_large": [
+     0.262
+    ],
+    "core_s_slices": 77284351.39080988,
+    "ci95_pct_slices": 4.008211775429449,
+    "slice_validation": {
+     "factor": 0.9930913459613738,
+     "ci95_pct": 4.584016685098424,
+     "pairs": 8
+    }
+   },
+   "core_s_new_over_old": 1.1743354981271932,
+   "provisional": false,
+   "pred_core_s": 35054572.72507371,
+   "core_s_pre_s0k": 76750420.54445116,
+   "core_ci95_pct_pre_s0k": 6.142245406682423,
+   "s0k": {
+    "eligible": true,
+    "q0": 1,
+    "applied": true,
+    "ratio": 0.9290553246317879,
+    "ci95": [
+     0.8901304944545197,
+     0.9696823124295043
+    ],
+    "pairs": 5,
+    "real_cells": [
+     {
+      "retile": 0.25,
+      "ratio": 0.9290553246317879,
+      "ci95": [
+       0.8901304944545197,
+       0.9696823124295043
+      ],
+      "ci95_pct": 4.3729352516028275,
+      "pairs": 5,
+      "n_cells_tiling": 4085502,
+      "cells_timed": 8,
+      "ram_est_gib": 6.61
+     },
+     {
+      "retile": 0.15,
+      "ratio": 0.933573153007347,
+      "ci95": [
+       0.8778808595757099,
+       0.9927985358255949
+      ],
+      "ci95_pct": 6.343946655649146,
+      "pairs": 8,
+      "n_cells_tiling": 11313896,
+      "cells_timed": 8,
+      "ram_est_gib": 4.22
+     }
+    ],
+    "estimators": {
+     "cellslice": 0.921,
+     "k0": 0.86
+    },
+    "method": "real re-tiled cells (whole cells, cert-law AB6 method), interleaved A/B on one build (perf/stage0k 3bb526b: VERNIER_S0K=0 vs default), reference host core 6, 9 GB cap; ratio of the largest re-tile that fits applied; core_s = old core_s x ratio",
+    "ab_files": [
+     "xc0ce6/real_out/s0kreal_fr_pt_hp40_r0.25.jsonl",
+     "xc0ce6/real_out/s0kreal_fr_pt_hp40_r0.15.jsonl"
+    ]
+   },
+   "core_s_lr3": 71305386.87455131,
+   "core_ci95_pct_lr3": 7.61436428449167,
+   "stack1": {
+    "ratio_B_over_A": 0.8785446751214008,
+    "ci95": [
+     0.8450339329666026,
+     0.9133843223011405
+    ],
+    "ci95_pct": 3.9656090539647915,
+    "rounds": 7,
+    "series": [
+     "fr_pt_hp40:7"
+    ],
+    "counts_equal_runs_B_vs_A": "7/28",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 62644967.946108475,
+   "stack1_D90": 96.21544644544555,
+   "stack1_D_cert": 57.18,
+   "stack2": {
+    "variant": "R1a",
+    "items": [
+     "sc",
+     "rc01",
+     "rc05",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.82783827891716,
+    "ci95": [
+     0.7972242242177373,
+     0.8596279380659567
+    ],
+    "ci95_pct": 3.8400808416806598,
+    "rounds": 5,
+    "series": "fr_pt_hp40r:R1a",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 93.5407448888889,
+     "D90_A_ci95": [
+      90.20215599999999,
+      100.22150933333333
+     ],
+     "D90_B": 92.8463184,
+     "D90_B_ci95": [
+      89.9599285353846,
+      101.023488
+     ],
+     "ratio_B_over_A": 0.9925762138230377,
+     "ratio_ci95": [
+      0.9610557561636017,
+      1.0320266435284113
+     ],
+     "A_only": 6,
+     "B_only": 4,
+     "n_src": 75,
+     "n_rel": 4
+    }
+   },
+   "plan": "plans/bench_16.plan.json",
+   "D_cert_stale": 81.25,
+   "figure_plan": "plans/bench_16.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1691172998833024,
+   "prev_final_e212561c": {
+    "D90": 92.8463184,
+    "D90_ci95": [
+     89.9599285353846,
+     101.023488
+    ],
+    "n_sources": 75,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 92.8463184,
+    "D90_over_D_cert": 1.1427239187692309,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm R1a): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 75 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 93.541, ratio 0.9926 [0.9611, 1.0320], discordant A-only 6 / B-only 4"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "pf_hp50",
+   "campaign_key": "pf_hp50",
+   "variant": "stack2:rc34",
+   "lambda_max_variant": null,
+   "D_cert": 69.56,
+   "half_decades_h": [
+    5.0
+   ],
+   "core_s": 74702873.33647294,
+   "core_h": 20750.798149020262,
+   "core_ci95_pct": 9.792470245026418,
+   "meas_over_pred": 0.9591452702130232,
+   "pred_core_s_r77": 121847236.97758175,
+   "meas_over_pred_r77": 0.9591452702130232,
+   "D90": 83.99704708983249,
+   "D90_ci95": [
+    82.29987087770274,
+    86.1794460656602
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 83.99704708983249,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 4.45,
+   "shape": "mtf",
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "pf_hp50",
+   "plan": "plans/bench_17.plan.json",
+   "cert": "not-included:pf_hp50.cert.json",
+   "exec_res": null,
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 76.18-103.27); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_17.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 9.5298e+07 s x ratio 0.7839 [0.7165, 0.8576] (12 interleaved rounds, series pf_hp50:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 1.16869e+08 s x stack ratio B/A 0.8154 [0.7982, 0.8330] (4 interleaved rounds: pf_hp50:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor-direct: 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A over 4 interleaved pairs on reference host core 12; B = cells (real per-tile cells) on fix/pricefix2; CI = t95 of log ratios (+) 1.96 K_total se = 1.7 %",
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 116869201.03557293,
+   "core_ci95_pct_lr3": 1.6925551837421524,
+   "stack1": {
+    "ratio_B_over_A": 0.8154242413610309,
+    "ci95": [
+     0.7981761857540167,
+     0.8330450159585792
+    ],
+    "ci95_pct": 2.1609333772242723,
+    "rounds": 4,
+    "series": [
+     "pf_hp50:4"
+    ],
+    "counts_equal_runs_B_vs_A": "8/20",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 95297979.59290186,
+   "stack1_D90": 84.64506563682849,
+   "stack1_D_cert": 75.63,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc34"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7838872729053858,
+    "ci95": [
+     0.7165338190685423,
+     0.8575718832390002
+    ],
+    "ci95_pct": 9.399898796737837,
+    "rounds": 12,
+    "series": "pf_hp50:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 85.06824585,
+     "D90_A_ci95": [
+      78.72099809999999,
+      95.13951479999999
+     ],
+     "D90_B": 85.06824585,
+     "D90_B_ci95": [
+      78.72099809999999,
+      95.13951479999999
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 42,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; mtf: per-segment n/a: xa2d66 antenna 'f')",
+   "stack3_D_cert_before": 72.78,
+   "stack3": true,
+   "D_cert_stale": 69.38,
+   "figure_plan": "plans/bench_17.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.207548118025194,
+   "prev_final_e212561c": {
+    "D90": 85.06824585,
+    "D90_ci95": [
+     78.72099809999999,
+     95.13951479999999
+    ],
+    "n_sources": 42,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 85.06824585,
+    "D90_over_D_cert": 1.222947755175388,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 42 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 85.068, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "pf_hp45",
+   "campaign_key": "pf_hp45",
+   "variant": "stack2:rc34",
+   "lambda_max_variant": null,
+   "D_cert": 69.05,
+   "half_decades_h": [
+    4.5
+   ],
+   "core_s": 79829199.03473513,
+   "core_h": 22174.777509648648,
+   "core_ci95_pct": 8.202248648299502,
+   "meas_over_pred": 1.8393236992566626,
+   "pred_core_s_r77": 62596797.45345067,
+   "meas_over_pred_r77": 1.8393236992566626,
+   "D90": 83.04749894948016,
+   "D90_ci95": [
+    80.36523961309878,
+    85.91269846738463
+   ],
+   "n_sources": 300,
+   "n_timeouts": 15,
+   "D90_timeouts_as_miss": 82.291033,
+   "geometry": "tile",
+   "W_hz": 0.002,
+   "median_run_s": 2.3,
+   "shape": "mtf",
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "pf_hp45",
+   "plan": "plans/bench_18.plan.json",
+   "cert": "not-included:pf_hp45.cert.json",
+   "exec_res": null,
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 74.06-100.40); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_18.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 9.78731e+07 s x ratio 0.8156 [0.7696, 0.8645] (12 interleaved rounds, series pf_hp45:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 1.15136e+08 s x stack ratio B/A 0.8501 [0.8169, 0.8846] (11 interleaved rounds: pf_hp45:11; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor-direct: 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A over 7 interleaved pairs on reference host core 12; B = cellslice (cell slices, plan provider columns kept) on fix/pricefix2; CI = t95 of log ratios (+) 1.96 K_total se = 3.9 %",
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 115135773.05370092,
+   "core_ci95_pct_lr3": 3.85826028236433,
+   "stack1": {
+    "ratio_B_over_A": 0.8500669439656986,
+    "ci95": [
+     0.8168500942912177,
+     0.884634542216948
+    ],
+    "ci95_pct": 4.066456000510499,
+    "rounds": 11,
+    "series": [
+     "pf_hp45:11"
+    ],
+    "counts_equal_runs_B_vs_A": "176/176",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 97873114.74088778,
+   "stack1_D90": 82.29177680916219,
+   "stack1_D_cert": 74.29,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc34"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.815639711130859,
+    "ci95": [
+     0.7695594536010769,
+     0.8644791968451235
+    ],
+    "ci95_pct": 5.987874921704117,
+    "rounds": 12,
+    "series": "pf_hp45:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 83.9372994,
+     "D90_A_ci95": [
+      76.80347833333335,
+      90.52236500000001
+     ],
+     "D90_B": 82.291033,
+     "D90_B_ci95": [
+      76.117534,
+      88.46453199999999
+     ],
+     "ratio_B_over_A": 0.9803869505956491,
+     "ratio_ci95": [
+      0.9338180596328848,
+      1.0
+     ],
+     "A_only": 2,
+     "B_only": 0,
+     "n_src": 40,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; mtf: per-segment n/a: xa2d66 antenna 'f')",
+   "stack3_D_cert_before": 71.8,
+   "stack3": true,
+   "D_cert_stale": 68.88,
+   "figure_plan": "plans/bench_18.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.2027154083921818,
+   "prev_final_e212561c": {
+    "D90": 82.291033,
+    "D90_ci95": [
+     76.117534,
+     88.46453199999999
+    ],
+    "n_sources": 40,
+    "n_timeouts": 5,
+    "D90_timeouts_as_miss": 82.291033,
+    "D90_over_D_cert": 1.1917600724112962,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 40 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 83.937, ratio 0.9804 [0.9338, 1.0000], discordant A-only 2 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp45",
+   "campaign_key": "cl_hp45",
+   "variant": "stack2:rc05+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 97.71,
+   "half_decades_h": [
+    4.5
+   ],
+   "core_s": 465992666.9514797,
+   "core_h": 129442.40748652213,
+   "core_ci95_pct": 5.530898728784906,
+   "meas_over_pred": 10.837360762583296,
+   "D90": 113.2428237189319,
+   "D90_ci95": [
+    109.81287225755962,
+    116.29706375880257
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 113.2428237189319,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 7.2,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp45",
+   "plan": "plans/bench_19.plan.json",
+   "cert": "not-included:xr_pt_hp45_r100.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 1,
+    "cf": 1,
+    "price_factor": 1.19,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 101.40-137.45); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_19.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 6.05329e+08 s x ratio 0.7698 [0.7379, 0.8032] (12 interleaved rounds, series cl_hp45:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 8.78277e+08 s x stack ratio B/A 0.6892 [0.6778, 0.7009] (4 interleaved rounds: cl_hp45:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (4 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.131-0.164 and 0.262-0.328 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: wedge-fix (mean of both slice sizes); the search cost per template agrees between the two sizes (+5.2 %). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 48.06 / 46.31 (phi 0.052-0.131), s1 44.03 / 46.31; s2 (phi x0.4, larger slice; wedge-fix mean 9.02e+08 s) 8.911e+08 s, s2/s1 = 1.015 (agree within +-4.1 %, 4 pairs) | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 589260339.534073,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 878276967.1394867,
+   "core_ci95_pct_lr3": 2.9933712164404755,
+   "stack1": {
+    "ratio_B_over_A": 0.6892236426123627,
+    "ci95": [
+     0.6777518577805256,
+     0.70088960152977
+    ],
+    "ci95_pct": 1.6926231481540377,
+    "rounds": 4,
+    "series": [
+     "cl_hp45:4"
+    ],
+    "counts_equal_runs_B_vs_A": "8/16",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 605329250.5144154,
+   "stack1_D90": 112.66538761921615,
+   "stack1_D_cert": 94.73,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc05",
+     "rc08+cc1"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7698168666977088,
+    "ci95": [
+     0.7378535839409022,
+     0.8031647757094085
+    ],
+    "ci95_pct": 4.331927560219961,
+    "rounds": 12,
+    "series": "cl_hp45:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 117.594269625,
+     "D90_A_ci95": [
+      111.95842668750001,
+      125.77861868181817
+     ],
+     "D90_B": 116.6078935,
+     "D90_B_ci95": [
+      111.95842668750001,
+      123.13005400000002
+     ],
+     "ratio_B_over_A": 0.9916120391908085,
+     "ratio_ci95": [
+      0.9597188044764343,
+      1.0213909116388769
+     ],
+     "A_only": 3,
+     "B_only": 1,
+     "n_src": 75,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 97.71,
+   "figure_plan": "plans/bench_19.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1589686185542105,
+   "prev_final_e212561c": {
+    "D90": 116.6078935,
+    "D90_ci95": [
+     111.95842668750001,
+     123.13005400000002
+    ],
+    "n_sources": 75,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 116.6078935,
+    "D90_over_D_cert": 1.19340797768908,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 75 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 117.594, ratio 0.9916 [0.9597, 1.0214], discordant A-only 3 / B-only 1"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp50",
+   "campaign_key": "cl_hp50",
+   "variant": "stack2:rc05+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 99.34,
+   "half_decades_h": [
+    5.0
+   ],
+   "core_s": 473223150.5082566,
+   "core_h": 131450.8751411824,
+   "core_ci95_pct": 6.436514345431045,
+   "meas_over_pred": 7.4636845147387385,
+   "D90": 113.56450892573635,
+   "D90_ci95": [
+    110.08205108587131,
+    116.7215268494031
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 113.56450892573635,
+   "geometry": "tile",
+   "W_hz": 0.0005,
+   "median_run_s": 8.1,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp50",
+   "plan": "plans/bench_20.plan.json",
+   "cert": "not-included:xr_pt_hp50_r125.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.51,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, tile geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 102.96-139.57); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_20.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 6.26119e+08 s x ratio 0.7558 [0.7259, 0.7869] (11 interleaved rounds, series cl_hp50:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 8.5672e+08 s x stack ratio B/A 0.7308 [0.7012, 0.7617] (4 interleaved rounds: cl_hp50:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (4 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.084-0.084 and 0.168-0.168 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: wedge-fix (mean of both slice sizes); the search cost per template agrees between the two sizes (-4.7 %). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 47.01 / 45.86 (phi 0.034-0.067), s1 45.29 / 43.15; s2 (phi x0.4, larger slice; wedge-fix mean 8.934e+08 s) 8.714e+08 s, s2/s1 = 1.017 (agree within +-5.0 %, 4 pairs) | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 415150212.8252247,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 856720311.7315788,
+   "core_ci95_pct_lr3": 2.58024652067339,
+   "stack1": {
+    "ratio_B_over_A": 0.73083256530653,
+    "ci95": [
+     0.7012040893891347,
+     0.7617129543237936
+    ],
+    "ci95_pct": 4.225371238665554,
+    "rounds": 4,
+    "series": [
+     "cl_hp50:4"
+    ],
+    "counts_equal_runs_B_vs_A": "24/32",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 626119103.1729997,
+   "stack1_D90": 114.399794,
+   "stack1_D_cert": 95.66,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc05",
+     "rc08+cc1"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7558037250582064,
+    "ci95": [
+     0.7259451477864048,
+     0.7868904042594921
+    ],
+    "ci95_pct": 4.113062448705396,
+    "rounds": 11,
+    "series": "cl_hp50:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 119.30305228571429,
+     "D90_A_ci95": [
+      112.76537457142855,
+      128.12859833333331
+     ],
+     "D90_B": 118.21343933333333,
+     "D90_B_ci95": [
+      114.39979399999999,
+      125.84072999999998
+     ],
+     "ratio_B_over_A": 0.9908668476497023,
+     "ratio_ci95": [
+      0.9556863241027111,
+      1.025050169433594
+     ],
+     "A_only": 3,
+     "B_only": 1,
+     "n_src": 60,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 99.34,
+   "figure_plan": "plans/bench_20.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1431901442091439,
+   "prev_final_e212561c": {
+    "D90": 118.21343933333333,
+    "D90_ci95": [
+     114.39979399999999,
+     125.84072999999998
+    ],
+    "n_sources": 60,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 118.21343933333333,
+    "D90_over_D_cert": 1.1899883162203877,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 60 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 119.303, ratio 0.9909 [0.9557, 1.0251], discordant A-only 3 / B-only 1"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp55",
+   "campaign_key": "cl_hp55",
+   "variant": "stack2:rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 104.75,
+   "half_decades_h": [
+    5.5
+   ],
+   "core_s": 690293401.2509618,
+   "core_h": 191748.16701415606,
+   "core_ci95_pct": 5.948717739261471,
+   "meas_over_pred": 1.2632673482838637,
+   "D90": 111.02074813722612,
+   "D90_ci95": [
+    107.68635760757812,
+    118.25606118186523
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 111.02074813722612,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 1.0,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp55",
+   "plan": "plans/bench_21.plan.json",
+   "cert": "not-included:xr_pt_hp55_r125.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.51,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 100.29-135.94); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_21.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 7.95035e+08 s x ratio 0.8683 [0.8335, 0.9045] (9 interleaved rounds, series cl_hp55n:Bn; reference host, adapt_dof ON, perf/stack2 1dce803a (Bn) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 1.31397e+09 s x stack ratio B/A 0.6051 [0.5807, 0.6304] (11 interleaved rounds: cl_hp55:11; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (8 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.084-0.084 and 0.168-0.168 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: larger slice only (search x K_cell / ev0 of the phi_max slice), because the search cost per template still changes between the two s1 sizes (-8.3 %; wedge-fix's mean would give 1.359e+09 s). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 15.51 / 11.80 (phi 0.034-0.067), s1 10.91 / 10.01; s2 (phi x0.4, larger slice; wedge-fix mean 1.713e+09 s) 1.545e+09 s, s2/s1 = 1.176 (DISAGREE within +-2.1 %, 4 pairs); s3 (phi 0.75 and 1 x phi_max, wedge-fix mean) 1.336e+09 s, s3/s1 = 1.017 (DISAGREE within +-1.0 %, 4 pairs); s3 per-template ns 10.34 (phi 0.126-0.126) / 10.10 | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 706131831.9933027,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 1313973679.4988937,
+   "core_ci95_pct_lr3": 0.6386501807848042,
+   "stack1": {
+    "ratio_B_over_A": 0.6050617728777412,
+    "ci95": [
+     0.5807244896516125,
+     0.6304189947587457
+    ],
+    "ci95_pct": 4.19084844187112,
+    "rounds": 11,
+    "series": [
+     "cl_hp55:11"
+    ],
+    "counts_equal_runs_B_vs_A": "44/44",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 795035244.0322896,
+   "stack1_D90": 111.42707513241068,
+   "stack1_D_cert": 102.67,
+   "stack2": {
+    "variant": "Bn",
+    "items": [
+     "rc08+cc1"
+    ],
+    "note": "xf819e dropped (D90 8:0)",
+    "ratio_B_over_A": 0.8682550948935367,
+    "ci95": [
+     0.833472079091444,
+     0.9044896988395388
+    ],
+    "ci95_pct": 4.173267068527253,
+    "rounds": 9,
+    "series": "cl_hp55n:Bn",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 115.605136625,
+     "D90_A_ci95": [
+      109.08150508881577,
+      125.00169190639201
+     ],
+     "D90_B": 115.605136625,
+     "D90_B_ci95": [
+      109.08150508881577,
+      125.00169190639201
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 104.75,
+   "figure_plan": "plans/bench_21.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.0598639440307982,
+   "prev_final_e212561c": {
+    "D90": 115.605136625,
+    "D90_ci95": [
+     109.08150508881577,
+     125.00169190639201
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 115.605136625,
+    "D90_over_D_cert": 1.1036289892601432,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm Bn): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 115.605, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp60",
+   "campaign_key": "cl_hp60",
+   "variant": "stack2:rc05+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 112.41,
+   "half_decades_h": [
+    6.0
+   ],
+   "core_s": 2190872003.039171,
+   "core_h": 608575.5563997697,
+   "core_ci95_pct": 6.645112366441069,
+   "meas_over_pred": 1.2446263561360524,
+   "D90": 127.87252258273172,
+   "D90_ci95": [
+    123.4543787822228,
+    131.87057435759294
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 127.87252258273172,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.7,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp60",
+   "plan": "plans/bench_22.plan.json",
+   "cert": "not-included:xr_pt_hp60_r100.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.51,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 116.45-157.86); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_22.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 2.7549e+09 s x ratio 0.7953 [0.7663, 0.8254] (5 interleaved rounds, series cl_hp60q:Bq; reference host, adapt_dof ON, perf/stack2 1dce803a (Bq) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 4.25997e+09 s x stack ratio B/A 0.6467 [0.6281, 0.6658] (4 interleaved rounds: cl_hp60:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (12 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.131-0.164 and 0.262-0.328 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: larger slice only (search x K_cell / ev0 of the phi_max slice), because the search cost per template still changes between the two s1 sizes (-9.3 %; wedge-fix's mean would give 4.497e+09 s). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 6.67 / 5.60 (phi 0.052-0.131), s1 5.36 / 4.86; s2 (phi x0.4, larger slice; wedge-fix mean 5.333e+09 s) 4.913e+09 s, s2/s1 = 1.153 (DISAGREE within +-4.6 %, 4 pairs); s3 (phi 0.75 and 1 x phi_max, wedge-fix mean) 4.264e+09 s, s3/s1 = 1.001 (agree within +-4.9 %, 4 pairs); s3 per-template ns 4.96 (phi 0.197-0.246) / 4.74 | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 1614086852.4467876,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 4259970200.367657,
+   "core_ci95_pct_lr3": 4.594774389749336,
+   "stack1": {
+    "ratio_B_over_A": 0.6466952268575402,
+    "ci95": [
+     0.6281392162629817,
+     0.6657994049924633
+    ],
+    "ci95_pct": 2.9541238811603865,
+    "rounds": 4,
+    "series": [
+     "cl_hp60:4"
+    ],
+    "counts_equal_runs_B_vs_A": "8/8",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 2754902395.133123,
+   "stack1_D90": 129.3912209863322,
+   "stack1_D_cert": 111.46,
+   "stack2": {
+    "variant": "Bq",
+    "items": [
+     "rc05",
+     "rc08+cc1"
+    ],
+    "note": "x4ac64 dropped on cl_hp60: full B D90 0.979 [0.961, 0.999] (6:0, mostly x4ac64); Bq 0.994 [0.979, 1.000] (3:0)",
+    "ratio_B_over_A": 0.7952630216263264,
+    "ci95": [
+     0.7662673996729114,
+     0.8253558403191882
+    ],
+    "ci95_pct": 3.784008293422403,
+    "rounds": 5,
+    "series": "cl_hp60q:Bq",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 130.202695625,
+     "D90_A_ci95": [
+      124.35790041499999,
+      135.87368207794114
+     ],
+     "D90_B": 129.393914,
+     "D90_B_ci95": [
+      123.84509435133927,
+      134.78579150000002
+     ],
+     "ratio_B_over_A": 0.9937882881677857,
+     "ratio_ci95": [
+      0.9785492014610403,
+      1.0
+     ],
+     "A_only": 3,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 112.41,
+   "figure_plan": "plans/bench_22.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1375546889309822,
+   "prev_final_e212561c": {
+    "D90": 129.393914,
+    "D90_ci95": [
+     123.84509435133927,
+     134.78579150000002
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 129.393914,
+    "D90_over_D_cert": 1.1510889956409571,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm Bq): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 130.203, ratio 0.9938 [0.9785, 1.0000], discordant A-only 3 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "pf_hp65",
+   "campaign_key": "pf_hp65",
+   "variant": "stack2:rc02+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 117.21,
+   "half_decades_h": [
+    6.5
+   ],
+   "core_s": 4143917742.982434,
+   "core_h": 1151088.261939565,
+   "core_ci95_pct": 6.226069618783844,
+   "meas_over_pred": 0.7930644470904012,
+   "pred_core_s_r77": 11254717847.634487,
+   "meas_over_pred_r77": 0.7930644470904012,
+   "D90": 133.54658096522311,
+   "D90_ci95": [
+    129.83369401409877,
+    136.94310607222974
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 133.54658096522311,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "shape": "sc_bcc",
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "pf_hp65",
+   "plan": "plans/bench_23.plan.json",
+   "cert": "not-included:pf_hp65.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 1,
+    "cc": 1,
+    "pf": 1,
+    "cf": 1,
+    "price_factor": 1.0,
+    "price_source": "production rows (per kernel: q0 stride class, (P/4)^p_exp, cc^cc_exp; rows r77, xcf689)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 119.08-161.42); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_23.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 5.6653e+09 s x ratio 0.7315 [0.7024, 0.7618] (5 interleaved rounds, series pf_hp65n:Bn; reference host, adapt_dof ON, perf/stack2 1dce803a (Bn) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 8.92572e+09 s x stack ratio B/A 0.6347 [0.6268, 0.6427] (4 interleaved rounds: pf_hp65:4; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor-direct: 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A over 4 interleaved pairs on reference host core 12; B = cellslice (cell slices, plan provider columns kept) on fix/pricefix2; CI = t95 of log ratios (+) 1.96 K_total se = 4.5 %",
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 8925716586.992716,
+   "core_ci95_pct_lr3": 4.472378790944358,
+   "stack1": {
+    "ratio_B_over_A": 0.6347169499012499,
+    "ci95": [
+     0.6267938177495311,
+     0.642740236236555
+    ],
+    "ci95_pct": 1.2640731174034858,
+    "rounds": 4,
+    "series": [
+     "pf_hp65:4"
+    ],
+    "counts_equal_runs_B_vs_A": "0/8",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 5665303607.779011,
+   "stack1_D90": 132.30981692545646,
+   "stack1_D_cert": 113.33,
+   "stack2": {
+    "variant": "Bn",
+    "items": [
+     "rc02",
+     "rc08"
+    ],
+    "note": "xf819e dropped (D90 11:1)",
+    "ratio_B_over_A": 0.7314555458762056,
+    "ci95": [
+     0.7023573545134635,
+     0.7617592556764522
+    ],
+    "ci95_pct": 4.1429325365146985,
+    "rounds": 5,
+    "series": "pf_hp65n:Bn",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 134.40102936842106,
+     "D90_A_ci95": [
+      128.41955617647056,
+      138.9255805
+     ],
+     "D90_B": 134.831939,
+     "D90_B_ci95": [
+      129.3712318888889,
+      138.9255805
+     ],
+     "ratio_B_over_A": 1.0032061482981482,
+     "ratio_ci95": [
+      0.9957029822662358,
+      1.0183481699878425
+     ],
+     "A_only": 2,
+     "B_only": 3,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "stack3_D_cert_before": 113.33,
+   "stack3": true,
+   "D_cert_stale": 117.21,
+   "figure_plan": "plans/bench_23.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1393787301870415,
+   "prev_final_e212561c": {
+    "D90": 134.831939,
+    "D90_ci95": [
+     129.3712318888889,
+     138.9255805
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 134.831939,
+    "D90_over_D_cert": 1.1503450132241277,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm Bn): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 134.401, ratio 1.0032 [0.9957, 1.0183], discordant A-only 2 / B-only 3"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp70",
+   "campaign_key": "cl_hp70",
+   "variant": "stack2:rc02+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 128.93,
+   "half_decades_h": [
+    7.0
+   ],
+   "core_s": 9110019339.82599,
+   "core_h": 2530560.927729442,
+   "core_ci95_pct": 6.263708874700565,
+   "meas_over_pred": 1.3658999540767196,
+   "D90": 135.55543272762372,
+   "D90_ci95": [
+    131.37074210735634,
+    139.7765991942942
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 135.55543272762372,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp70",
+   "plan": "plans/bench_24.plan.json",
+   "cert": "not-included:xr_pt_hp70_r125.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 1,
+    "cc": 1,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.32,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 121.65-164.90); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_24.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 2.37666e+10 s x ratio 0.7046 [0.6773, 0.7330] (5 interleaved rounds, series cl_hp70:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 4.51447e+10 s x stack ratio B/A 0.5265 [0.5043, 0.5496] (6 interleaved rounds: cl_hp70:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (8 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.205-0.32 and 0.41-0.64 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: larger slice only (search x K_cell / ev0 of the phi_max slice), because the search cost per template still changes between the two s1 sizes (-22.3 %; wedge-fix's mean would give 5.323e+10 s). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 6.49 / 6.19 (phi 0.082-0.256), s1 5.83 / 4.53; s2 (phi x0.4, larger slice; wedge-fix mean 6.525e+10 s) 6.444e+10 s, s2/s1 = 1.427 (DISAGREE within +-2.4 %, 4 pairs); s3 (phi 0.75 and 1 x phi_max, wedge-fix mean) 4.519e+10 s, s3/s1 = 1.001 (agree within +-2.2 %, 4 pairs); s3 per-template ns 4.52 (phi 0.307-0.48) / 4.38 | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 39825639343.52044,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 45144712094.052315,
+   "core_ci95_pct_lr3": 1.9275094650867786,
+   "stack1": {
+    "ratio_B_over_A": 0.5264525945903169,
+    "ci95": [
+     0.5043023416605787,
+     0.5495757434682192
+    ],
+    "ci95_pct": 4.392256608763945,
+    "rounds": 6,
+    "series": [
+     "cl_hp70:6"
+    ],
+    "counts_equal_runs_B_vs_A": "0/12",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 23766550813.9467,
+   "stack1_D90": 135.1654858323193,
+   "stack1_D_cert": 127.24,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc02",
+     "rc05",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7046188238107893,
+    "ci95": [
+     0.677334080140981,
+     0.7330026665204279
+    ],
+    "ci95_pct": 4.02825495863568,
+    "rounds": 5,
+    "series": "cl_hp70:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 136.85616299999998,
+     "D90_A_ci95": [
+      131.41347199999998,
+      143.05520036999997
+     ],
+     "D90_B": 136.75680352941174,
+     "D90_B_ci95": [
+      131.41347199999998,
+      142.76805149999998
+     ],
+     "ratio_B_over_A": 0.9992739861442101,
+     "ratio_ci95": [
+      0.9937792427776667,
+      1.0
+     ],
+     "A_only": 2,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "stack3_rc07": {
+    "status": "CANDIDATE, not adopted",
+    "ab": "reference host core 10/12, 2 rounds x 4 cells, cell slices, main 4fc4e9b1 lib, rc07/ab_est.py",
+    "D90_ratio": 0.9993541854801195,
+    "D90_ratio_ci95": [
+     0.9945970705612754,
+     1.0
+    ],
+    "discordant_A_only_B_only": [
+     4,
+     0
+    ],
+    "core_s_rule": "stack2 core_s x interleaved B/A (4 pairs, CI +5.1 %, cell slices)",
+    "ab_ratio": 0.544,
+    "ab_ratio_ci95": [
+     0.518,
+     0.572
+    ],
+    "ab_pairs": 4
+   },
+   "D_cert_stale": 128.93,
+   "figure_plan": "plans/bench_24.plan.json",
+   "final_src": "fig_measured_d90_stack3_rc07_candidates.json (x8e244 rebalanced plan, adopted b180)",
+   "D90_over_D_cert": 1.0513878284931646,
+   "prev_final_e212561c": {
+    "D90": 136.668484,
+    "D90_ci95": [
+     130.9442745,
+     141.92349600000003
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 136.75680352941174,
+    "D90_over_D_cert": 1.0600208174978671,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 136.856, ratio 0.9993 [0.9938, 1.0000], discordant A-only 2 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "pf_hp70c",
+   "campaign_key": "pf_hp70c",
+   "variant": "stack2:rc02+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 126.72,
+   "half_decades_h": [
+    7.0
+   ],
+   "core_s": 11361057461.795242,
+   "core_h": 3155849.2949431227,
+   "core_ci95_pct": 6.173168893420978,
+   "meas_over_pred": 0.7570364855253163,
+   "pred_core_s_r77": 35062891891.604805,
+   "meas_over_pred_r77": 0.7570364855253163,
+   "D90": 135.764631,
+   "D90_ci95": [
+    130.298023497992,
+    140.82328526548898
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 135.764631,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "shape": "sc_bcc",
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "pf_hp70c",
+   "plan": "plans/bench_25.plan.json",
+   "cert": "not-included:pf_hp70c.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 1,
+    "cc": 1,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.0,
+    "price_source": "production rows (per kernel: q0 stride class, (P/4)^p_exp, cc^cc_exp; rows r77, xcf689)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 122.18-165.63); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_25.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 1.60198e+10 s x ratio 0.7092 [0.6943, 0.7244] (4 interleaved rounds, series pf_hp70cf:-rc16; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 2.65439e+10 s x stack ratio B/A 0.6035 [0.5764, 0.6319] (10 interleaved rounds: pf_hp70c:4, pf_hp70c_abl:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor-direct: 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A over 5 interleaved pairs on reference host core 12; B = cellslice (cell slices, plan provider columns kept) on fix/pricefix2; CI = t95 of log ratios (+) 1.96 K_total se = 3.4 %",
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 26543888449.974613,
+   "core_ci95_pct_lr3": 3.3720631857861174,
+   "stack1": {
+    "ratio_B_over_A": 0.6035221447658744,
+    "ci95": [
+     0.5764110741276295,
+     0.6319083646580859
+    ],
+    "ci95_pct": 4.703426400902555,
+    "rounds": 10,
+    "series": [
+     "pf_hp70c:4",
+     "pf_hp70c_abl:6"
+    ],
+    "counts_equal_runs_B_vs_A": "10/20",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 16019824487.7548,
+   "stack1_D90": 135.76054263250322,
+   "stack1_D_cert": 120.97,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc02",
+     "rc05",
+     "rc08"
+    ],
+    "note": "x5685c dropped (with x4ac64: 3.06x slower)",
+    "ratio_B_over_A": 0.7091873865708943,
+    "ci95": [
+     0.6942726642263661,
+     0.7244225146494754
+    ],
+    "ci95_pct": 2.148251416631486,
+    "rounds": 4,
+    "series": "pf_hp70cf:-rc16",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 135.764631,
+     "D90_A_ci95": [
+      129.9425177142857,
+      141.41997849999998
+     ],
+     "D90_B": 135.764631,
+     "D90_B_ci95": [
+      130.48160227777777,
+      141.41997849999998
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0056006623045006
+     ],
+     "A_only": 1,
+     "B_only": 1,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "stack3_D_cert_before": 120.97,
+   "stack3": true,
+   "D_cert_stale": 126.72,
+   "figure_plan": "plans/bench_25.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.0713749289772727,
+   "prev_final_e212561c": {
+    "D90": 135.764631,
+    "D90_ci95": [
+     130.48160227777777,
+     141.41997849999998
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 135.764631,
+    "D90_over_D_cert": 1.0713749289772727,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 135.765, ratio 1.0000 [1.0000, 1.0056], discordant A-only 1 / B-only 1"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp65",
+   "campaign_key": "cl_hp65",
+   "variant": "stack2:rc05+rc16+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 120.15,
+   "half_decades_h": [
+    6.5
+   ],
+   "core_s": 12727630217.310114,
+   "core_h": 3535452.8381416984,
+   "core_ci95_pct": 4.507228235922531,
+   "meas_over_pred": 2.8074547228479214,
+   "D90": 134.7652808139991,
+   "D90_ci95": [
+    131.39211325320971,
+    139.12263666434777
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 134.7652808139991,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp65",
+   "plan": "plans/bench_26.plan.json",
+   "cert": "not-included:xr_pt5_hp65_r100.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 1,
+    "cf": 1,
+    "price_factor": 1.19,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 120.92-163.91); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_26.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 1.61943e+10 s x ratio 0.7859 [0.7712, 0.8009] (10 interleaved rounds, series cl_hp65:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 2.58758e+10 s x stack ratio B/A 0.6258 [0.6067, 0.6456] (5 interleaved rounds: cl_hp65:5; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (4 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.256-0.32 and 0.512-0.64 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: wedge-fix (mean of both slice sizes); the search cost per template agrees between the two sizes (+2.5 %). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 7.62 / 7.21 (phi 0.102-0.256), s1 6.83 / 7.00; s2 (phi x0.4, larger slice; wedge-fix mean 2.734e+10 s) 2.667e+10 s, s2/s1 = 1.031 (DISAGREE within +-2.8 %, 4 pairs) | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 19572378399.364,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 25875781150.60433,
+   "core_ci95_pct_lr3": 2.585530493050291,
+   "stack1": {
+    "ratio_B_over_A": 0.6258479018071252,
+    "ci95": [
+     0.6066638414308767,
+     0.6456386048533104
+    ],
+    "ci95_pct": 3.1622224807400956,
+    "rounds": 5,
+    "series": [
+     "cl_hp65:5"
+    ],
+    "counts_equal_runs_B_vs_A": "10/20",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 16194303340.72608,
+   "stack1_D90": 134.35499100000004,
+   "stack1_D_cert": 119.31,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc05",
+     "rc16",
+     "rc08+cc1"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.7859325560058,
+    "ci95": [
+     0.7712375212225625,
+     0.8009075876010938
+    ],
+    "ci95_pct": 1.9053837992662803,
+    "rounds": 10,
+    "series": "cl_hp65:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 135.8476916666667,
+     "D90_A_ci95": [
+      129.876889,
+      141.42567836842105
+     ],
+     "D90_B": 135.8476916666667,
+     "D90_B_ci95": [
+      129.876889,
+      141.42567836842105
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 120.15,
+   "figure_plan": "plans/bench_26.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.1216419543404004,
+   "prev_final_e212561c": {
+    "D90": 135.8476916666667,
+    "D90_ci95": [
+     129.876889,
+     141.42567836842105
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 135.8476916666667,
+    "D90_over_D_cert": 1.1306507837425441,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 135.848, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp75",
+   "campaign_key": "cl_hp75",
+   "variant": "stack2:rc02+rc05+rc08",
+   "lambda_max_variant": null,
+   "D_cert": 130.59,
+   "half_decades_h": [
+    7.5
+   ],
+   "core_s": 22914683391.231796,
+   "core_h": 6365189.830897721,
+   "core_ci95_pct": 5.362577813640188,
+   "meas_over_pred": 1.2576549715176495,
+   "D90": 135.4006373433216,
+   "D90_ci95": [
+    131.63943299055467,
+    141.59616299999996
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 135.4006373433216,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp75",
+   "plan": "plans/bench_27.plan.json",
+   "cert": "not-included:xr_pt_hp75_r125.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 1,
+    "cc": 1,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.32,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 121.37-164.53); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_27.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 3.31922e+10 s x ratio 0.6904 [0.6694, 0.7120] (5 interleaved rounds, series cl_hp75:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 8.06568e+10 s x stack ratio B/A 0.4115 [0.3961, 0.4275] (7 interleaved rounds: cl_hp75:7; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (8 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.205-0.256 and 0.41-0.512 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: larger slice only (search x K_cell / ev0 of the phi_max slice), because the search cost per template still changes between the two s1 sizes (-31.7 %; wedge-fix's mean would give 9.938e+10 s). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 4.35 / 4.08 (phi 0.082-0.205), s1 4.11 / 2.81; s2 (phi x0.4, larger slice; wedge-fix mean 1.207e+11 s) 1.164e+11 s, s2/s1 = 1.444 (DISAGREE within +-2.1 %, 4 pairs); s3 (phi 0.75 and 1 x phi_max, wedge-fix mean) 8.011e+10 s, s3/s1 = 0.993 (agree within +-4.8 %, 4 pairs); s3 per-template ns 2.78 (phi 0.307-0.384) / 2.78 | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 66183411598.80336,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 80656807448.05203,
+   "core_ci95_pct_lr3": 1.9654918706055817,
+   "stack1": {
+    "ratio_B_over_A": 0.4115233429733767,
+    "ci95": [
+     0.3961481308815845,
+     0.42749529433626315
+    ],
+    "ci95_pct": 3.881177492261889,
+    "rounds": 7,
+    "series": [
+     "cl_hp75:7"
+    ],
+    "counts_equal_runs_B_vs_A": "7/14",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 33192159034.58232,
+   "stack1_D90": 134.85542892250433,
+   "stack1_D_cert": 128.97,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc02",
+     "rc05",
+     "rc08"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.6903643528387953,
+    "ci95": [
+     0.6693769113084023,
+     0.7120098282728834
+    ],
+    "ci95_pct": 3.1353698007554165,
+    "rounds": 5,
+    "series": "cl_hp75:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 134.851032,
+     "D90_A_ci95": [
+      129.460086,
+      141.200434726161
+     ],
+     "D90_B": 134.851032,
+     "D90_B_ci95": [
+      129.460086,
+      141.200434726161
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "D_cert_stale": 130.59,
+   "figure_plan": "plans/bench_27.plan.json",
+   "final_src": "fig_measured_d90_stack3.json",
+   "D90_over_D_cert": 1.0368377160833264,
+   "prev_final_e212561c": {
+    "D90": 134.851032,
+    "D90_ci95": [
+     129.460086,
+     141.200434726161
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 134.851032,
+    "D90_over_D_cert": 1.032629083390765,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 134.851, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp80",
+   "campaign_key": "cl_hp80",
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 132.7,
+   "half_decades_h": [
+    8.0
+   ],
+   "core_s": 84294247610.8068,
+   "core_h": 23415068.780779663,
+   "core_ci95_pct": 7.087243322193704,
+   "meas_over_pred": 1.3806787706943493,
+   "D90": 137.5551003333976,
+   "D90_ci95": [
+    133.53002629555567,
+    140.73302442879645
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 137.5551003333976,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp80",
+   "plan": "plans/bench_28.plan.json",
+   "cert": "not-included:xr_pt_hp80_r100.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.51,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 124.25-168.43); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_28.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 3.01287e+11 s x ratio 0.5629 [0.5329, 0.5946] (12 interleaved rounds, series cl_hp80g:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 4.73204e+11 s x stack ratio B/A 0.6367 [0.6116, 0.6628] (5 interleaved rounds: cl_hp80:5; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (4 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.164-0.256 and 0.328-0.512 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: wedge-fix (mean of both slice sizes); the search cost per template agrees between the two sizes (+3.1 %). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 3.03 / 2.45 (phi 0.066-0.205), s1 2.38 / 2.45; s2 (phi x0.4, larger slice; wedge-fix mean 5.336e+11 s) 4.763e+11 s, s2/s1 = 1.007 (agree within +-1.6 %, 4 pairs) | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 528109104182.27026,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 473203551814.58295,
+   "core_ci95_pct_lr3": 1.3064387858698472,
+   "stack1": {
+    "ratio_B_over_A": 0.636697039236757,
+    "ci95": [
+     0.6116236234743528,
+     0.6627983357968701
+    ],
+    "ci95_pct": 4.099484519576535,
+    "rounds": 5,
+    "series": [
+     "cl_hp80:5"
+    ],
+    "counts_equal_runs_B_vs_A": "5/10",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 301287300396.6623,
+   "stack1_D90": 138.05952004826514,
+   "stack1_D_cert": 132.75,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc01",
+     "rc02",
+     "rc05",
+     "rc08+cc1"
+    ],
+    "note": "x5685c dropped (x4ac64 x x5685c substitutes)",
+    "ratio_B_over_A": 0.562938204797877,
+    "ci95": [
+     0.5329252556866365,
+     0.5946414042861491
+    ],
+    "ci95_pct": 5.631737057117148,
+    "rounds": 12,
+    "series": "cl_hp80g:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 139.37485714285714,
+     "D90_A_ci95": [
+      132.13218571428573,
+      144.100125
+     ],
+     "D90_B": 139.37485714285714,
+     "D90_B_ci95": [
+      132.13218571428573,
+      144.100125
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "stack3_rc07": {
+    "status": "CANDIDATE, not adopted",
+    "ab": "reference host core 10/12, 2 rounds x 4 cells, cell slices, main 4fc4e9b1 lib, rc07/ab_est.py",
+    "D90_ratio": 0.9905660377358491,
+    "D90_ratio_ci95": [
+     0.9673363988881646,
+     1.0
+    ],
+    "discordant_A_only_B_only": [
+     4,
+     0
+    ],
+    "core_s_rule": "stack2 core_s x interleaved B/A (4 pairs, CI within +-5 %, cell slices)",
+    "ab_ratio": 0.497,
+    "ab_ratio_ci95": [
+     0.485,
+     0.51
+    ],
+    "ab_pairs": 4
+   },
+   "D_cert_stale": 132.7,
+   "figure_plan": "plans/bench_28.plan.json",
+   "final_src": "fig_measured_d90_stack3_rc07_candidates.json (x8e244 rebalanced plan, adopted b180)",
+   "D90_over_D_cert": 1.0365870409449707,
+   "prev_final_e212561c": {
+    "D90": 138.06,
+    "D90_ci95": [
+     130.626,
+     142.662
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 139.37485714285714,
+    "D90_over_D_cert": 1.0403918613413716,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 139.375, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  },
+  {
+   "id": "cl_hp85",
+   "campaign_key": "cl_hp85",
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "lambda_max_variant": null,
+   "D_cert": 132.95,
+   "half_decades_h": [
+    8.5
+   ],
+   "core_s": 133991815712.76297,
+   "core_h": 37219948.80910082,
+   "core_ci95_pct": 4.3177608366872455,
+   "meas_over_pred": 0.9933086402876478,
+   "D90": 136.917486,
+   "D90_ci95": [
+    132.3205300293419,
+    140.90664774148001
+   ],
+   "n_sources": 300,
+   "n_timeouts": 0,
+   "D90_timeouts_as_miss": 136.917486,
+   "geometry": "subbox",
+   "W_hz": null,
+   "median_run_s": 0.6,
+   "build": "perf/stack2 1dce803a (speedup_set2 ratio on stack1)",
+   "uid": "cl_hp85",
+   "plan": "plans/bench_29.plan.json",
+   "cert": "not-included:xr_pt_hp85_r100.cert.json",
+   "exec_res": {
+    "shift": "coarse",
+    "pc": 2,
+    "cc": 2,
+    "pf": 2,
+    "cf": 1,
+    "price_factor": 1.51,
+    "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+    "price_provisional": false
+   },
+   "d90_src": "final-run-3 (x3b360, Vernier main e212561c, 2026-12-27): speedup_set2 harness (worker_s2.py -> worker_windef.py -> final-run worker; exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, subbox geometry as the previous entry, 300 paired sources of the seed-4242 catalogue x 7 depths (D 123.23-167.03); agg2 D90 (isotonic + log-linear 0.9 crossing, 2000 bootstrap resamples over sources); timeouts as detections; figure plan plans/bench_29.plan.json",
+   "retime_src": "speedup_set2: stack1 core_s 5.64705e+11 s x ratio 0.5609 [0.5523, 0.5697] (4 interleaved rounds, series cl_hp85:B; reference host, adapt_dof ON, perf/stack2 1dce803a (B) vs main 6dfd0173 (figure plan)). stack1: speedup_set1: lr3 core_s 8.83431e+11 s x stack ratio B/A 0.6392 [0.6158, 0.6636] (6 interleaved rounds: cl_hp85:6; reference host, adapt_dof ON, perf/stack1 vs main 880b9a3f). lr3: anchor 96face8 on e1650_jagged (reference-switch quiet time 143,766.85 s) x geometric-mean interleaved B/A (4 pairs, reference host cores 4-7; wedge-fix real-cell slice method, estimator: anchor-direct (wedge-fix sect. 4): time = 143,766.85 s (96face8 on e1650_jagged, reference-switch quiet) x geometric-mean B/A; A = anchor slices in the anchor's own conditions (no hugetlb, no wisdom), B = pick on cert-law tree2 (hugetlb, wisdom); interleaved ABBA on one reference host core (4-7), MemoryMax 8 GiB per worker. B metric = cell slices: 8 real per-tile cells (one per equal-count stratum, seed 1) cut by phi in f, fd, fdd, plan provider columns kept; fixed part linear in series+spectra size to the full cell; search x exact K_cell / ev0; total = N_cells x mean(fixed) + K_total x sum(search)/sum(K_cell), K_total from stratified twin counts. Scale s1 = phi 0.164-0.205 and 0.328-0.41 (largest phi with slice RAM est <= 6 GiB, and half). Estimator: wedge-fix (mean of both slice sizes); the search cost per template agrees between the two sizes (+0.9 %). CI = t95 of the log ratios (+) 1.96 x K_total se.); validation: (b) per-template search ns (load-normalised) s2 3.12 / 2.58 (phi 0.066-0.164), s1 2.50 / 2.53; s2 (phi x0.4, larger slice; wedge-fix mean 1.009e+12 s) 9.144e+11 s, s2/s1 = 1.035 (DISAGREE within +-1.8 %, 4 pairs) | (a) cl_hp45 re-tiled x0.2 (8 real cells, est 3.33-5.57 GiB, run whole; slices phi 0.131-0.410 of them): real cells / wedge-fix slice estimate = 1.054 +-1.2 % (4 pairs); search ns/template real cells 47.63 vs slices 45.14 | cl_hp70 re-tiled x0.35 (8 real cells, est 2.64-3.87 GiB, run whole; slices phi 0.164-0.328 of them): real cells / wedge-fix slice estimate = 0.685 +-3.2 % (5 pairs); search ns/template real cells 4.63 vs slices 6.98 | cl_hp75 re-tiled x0.35 (8 real cells, est 3.05-4.24 GiB, run whole; slices phi 0.131-0.262 of them): real cells / wedge-fix slice estimate = 0.608 +-1.3 % (4 pairs); search ns/template real cells 2.83 vs slices 4.86 (xcc957/ab6_results.json)",
+   "core_s_ab5_v5chain": 950290919011.585,
+   "s0k": {
+    "eligible": false
+   },
+   "core_s_lr3": 883430740692.0337,
+   "core_ci95_pct_lr3": 1.3046172817879853,
+   "stack1": {
+    "ratio_B_over_A": 0.6392180539015725,
+    "ci95": [
+     0.6157686986965104,
+     0.6635603941847932
+    ],
+    "ci95_pct": 3.8081434237727363,
+    "rounds": 6,
+    "series": [
+     "cl_hp85:6"
+    ],
+    "counts_equal_runs_B_vs_A": "0/12",
+    "specs": "xd5f91/ab/specs (reference host ~/stack1_ab/specs)"
+   },
+   "stack1_core_s": 564704878821.9865,
+   "stack1_D90": 136.917486,
+   "stack1_D_cert": 133.02,
+   "stack2": {
+    "variant": "B",
+    "items": [
+     "rc01",
+     "rc02",
+     "rc05",
+     "rc08+cc1"
+    ],
+    "note": "",
+    "ratio_B_over_A": 0.5609399416565629,
+    "ci95": [
+     0.5523141524075633,
+     0.5697004445279527
+    ],
+    "ci95_pct": 1.5617541595484008,
+    "rounds": 4,
+    "series": "cl_hp85:B",
+    "specs": "x485fb/ab/specs (reference host ~/stack2_work/specs)",
+    "inj": {
+     "D90_A": 136.91748600000003,
+     "D90_A_ci95": [
+      131.2813503529412,
+      142.05243211875003
+     ],
+     "D90_B": 136.91748600000003,
+     "D90_B_ci95": [
+      131.2813503529412,
+      142.05243211875003
+     ],
+     "ratio_B_over_A": 1.0,
+     "ratio_ci95": [
+      1.0,
+      1.0
+     ],
+     "A_only": 0,
+     "B_only": 0,
+     "n_src": 150,
+     "n_rel": 4
+    }
+   },
+   "D_cert_src": "plan_reconcile_e212561c.json D_P (main e212561c, measured plan, proven=True; closed form (no executed-plan entry needed))",
+   "stack3_rc07": {
+    "status": "CANDIDATE, not adopted",
+    "ab": "reference host core 10/12, 2 rounds x 4 cells, cell slices, main 4fc4e9b1 lib, rc07/ab_est.py",
+    "D90_ratio": 1.0,
+    "D90_ratio_ci95": [
+     0.9934138903892314,
+     1.0
+    ],
+    "discordant_A_only_B_only": [
+     4,
+     0
+    ],
+    "core_s_rule": "stack2 core_s x interleaved B/A (4 pairs, CI within +-5 %, cell slices)",
+    "ab_ratio": 0.423,
+    "ab_ratio_ci95": [
+     0.408,
+     0.438
+    ],
+    "ab_pairs": 4
+   },
+   "D_cert_stale": 132.95,
+   "figure_plan": "plans/bench_29.plan.json",
+   "final_src": "fig_measured_d90_stack3_rc07_candidates.json (x8e244 rebalanced plan, adopted b180)",
+   "D90_over_D_cert": 1.0298419405791652,
+   "prev_final_e212561c": {
+    "D90": 136.91748600000003,
+    "D90_ci95": [
+     130.52986560000002,
+     141.7092077527941
+    ],
+    "n_sources": 150,
+    "n_timeouts": 0,
+    "D90_timeouts_as_miss": 136.91748600000003,
+    "D90_over_D_cert": 1.0298419405791654,
+    "d90_src": "speedup_set2 paired injections (x485fb/inj_final.json, arm B): final-run worker via worker_s2.py (exec_res cc honoured, window-default re-anchoring), exact antenna patterns, covered-window h0, gapped O3, 150 paired sources x 4 depths (seed 4242 catalogue); arm A (main, figure plan) D90 136.917, ratio 1.0000 [1.0000, 1.0000], discordant A-only 0 / B-only 0"
+   },
+   "final3_src": "x3b360/result.json"
+  }
+ ]
+}

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: per-segment sub-bin residuals are i.i.d. uniform (R8 Lemma S3 b)
 
 Sub-part Tg (group Ct), package `TgSegResid`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S3 (b): "Given (w, v), the R_s are independent and uniform on [-1/2, 1/2]"; R9 Lemma FDMT-0.
+Source: the R8 segment-law notes, Lemma S3 (b): "Given (w, v), the R_s are independent and uniform on [-1/2, 1/2]"; R9 Lemma FDMT-0.
 
 ## Statement
 For independent shifts `u_s ~ U[0,1)` (product law) and ANY fixed `X : Fin M → ℝ` (the template bin positions,

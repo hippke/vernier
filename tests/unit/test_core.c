@@ -117,6 +117,30 @@ static void test_arena(void) {
         CHECK(p1[0] == (uint8_t)(0xA0 + iter) && p2[0] == (uint8_t)(0x50 + iter));
         vn_arena_destroy(r);
     }
+    /* Intra-tile pool mremap reuse, prefaulted prefix tracking, and drain on tile exit */
+    {
+        extern void vn_x_arena_tile_begin(size_t max_bytes);
+        extern void vn_x_arena_tile_end(void);
+        extern size_t vn_x_arena_prefaulted_bytes(const vn_arena *a, const void *ptr);
+        vn_x_arena_tile_begin(32u << 20);
+        vn_arena *t1 = NULL, *t2 = NULL;
+        CHECK(vn_arena_create(16u << 20, &t1) == VN_OK && t1);
+        uint8_t *q1 = vn_arena_alloc(t1, 6u << 20, 64);
+        CHECK(q1 && ((uintptr_t)q1 % 64) == 0);
+        memset(q1, 0x33, 6u << 20);
+        vn_arena_destroy(t1);
+        CHECK(vn_arena_create(16u << 20, &t2) == VN_OK && t2);
+        uint8_t *q2 = vn_arena_alloc(t2, 12u << 20, 64);
+        CHECK(q2 && ((uintptr_t)q2 % 64) == 0);
+        CHECK(vn_arena_used(t2) == (12u << 20) && vn_arena_peak(t2) == (12u << 20));
+#if defined(__linux__) && !defined(VN_GPU)
+        CHECK(vn_x_arena_prefaulted_bytes(t2, q2) >= (6u << 20));
+#endif
+        memset(q2, 0x77, 12u << 20);
+        CHECK(q2[0] == 0x77 && q2[(12u << 20) - 1] == 0x77);
+        vn_arena_destroy(t2);
+        vn_x_arena_tile_end();
+    }
 }
 
 static void test_philox(void) {

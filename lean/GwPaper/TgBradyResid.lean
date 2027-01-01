@@ -7,7 +7,7 @@ import GwPaper.TgBradyPeriod
 # Tg: the residual of the Brady path about the end-to-end drift line (R9 FDMT-1 as corrected by the R9 audit notes, m1)
 
 Sub-part Tg (group Ct), package `TgBradyResid`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma FDMT-1 items 2-3; the R9 audit notes, m1 ("with D_e as the drift label, items 3-4 hold").
+Source: the R9 FDMT / coherent-block notes, Lemma FDMT-1 items 2-3; the R9 audit notes, m1 ("with D_e as the drift label, items 3-4 hold").
 
 ## Statement
 * `tg_brady_resid`: `p_d(s) - d s/(2^L - 1) = Σ_{k<L} bit_{L-1-k}(s) · bradyW L d k` (all `d`, `L ≥ 1`).

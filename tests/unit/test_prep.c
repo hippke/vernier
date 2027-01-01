@@ -763,6 +763,47 @@ int main(void) {
         CHECK(vn_sft_read(nofile, 1, "H1", 1, 2, ar, &rr, NULL) == VN_EIO, "sft_read missing file");
         vn_arena_destroy(ar);
     }
+    /* 10. AVX-512 12-tap WLS twin bit-identity vs AVX2 (merged=0/1, small + NT-stride, non-multiple-of-8 length) */
+    {
+        const char *old_env = getenv("VERNIER_AVX512");
+        char saved[32] = {0};
+        if (old_env) { strncpy(saved, old_env, sizeof(saved) - 1); }
+        const int64_t n_cases[2] = {0, 70005}; /* 0 = default (~4800), 70005 = > VN_PREP_NT_MIN with odd tail */
+        for (int ci = 0; ci < 2; ci++) {
+            for (int mg = 0; mg <= 1; mg++) {
+                vn_prep_opts o;
+                memset(&o, 0, sizeof o);
+                if (n_cases[ci] > 0) {
+                    o.flags = VN_PREP_OPT_N;
+                    o.n_samp = n_cases[ci];
+                }
+                vn_prep_spec sp = {VN_RESAMP_WLS, 12, 1.25, VN_DECHIRP_TILE_CENTRE, mg, VN_NOISE_KNOWN, 101, 0, 0, 0, -1, 0, 0, 0};
+                vn_box box; memset(&box, 0, sizeof box); box.ref_time_gps = TREF;
+                vn_tile_geom tile; memset(&tile, 0, sizeof tile); tile.f_c = F_C; tile.band_hz = BAND;
+                vn_arena *a0 = NULL, *a1 = NULL;
+                vn_bandseries b0, b1;
+                vn_arena_create(0, &a0); vn_arena_create(0, &a1);
+                setenv("VERNIER_AVX512", "0", 1);
+                vn_status s0 = vn__prep_bandseries_opts(d, &sp, &box, &tile, n_cases[ci] > 0 ? &o : NULL, a0, &b0, NULL);
+                setenv("VERNIER_AVX512", "1", 1);
+                vn_status s1 = vn__prep_bandseries_opts(d, &sp, &box, &tile, n_cases[ci] > 0 ? &o : NULL, a1, &b1, NULL);
+                CHECK(s0 == VN_OK && s1 == VN_OK && b0.n_samp == b1.n_samp && b0.stride == b1.stride, "wls512 status/dims");
+                if (s0 == VN_OK && s1 == VN_OK && b0.stride == b1.stride) {
+                    size_t n_data = (size_t)b0.n_det * (size_t)b0.n_chan * (size_t)b0.stride * sizeof(float);
+                    size_t n_w    = (size_t)b0.n_det * (size_t)(mg ? 3 : 2) * (size_t)b0.stride * sizeof(float);
+                    size_t n_v    = (size_t)b0.n_det * (size_t)((b0.n_samp + 63) / 64) * sizeof(uint64_t);
+                    CHECK(memcmp(b0.re, b1.re, n_data) == 0, "wls512 re != avx2");
+                    CHECK(memcmp(b0.im, b1.im, n_data) == 0, "wls512 im != avx2");
+                    CHECK(memcmp(b0.weight, b1.weight, n_w) == 0, "wls512 weight != avx2");
+                    CHECK(memcmp(b0.valid, b1.valid, n_v) == 0, "wls512 valid != avx2");
+                }
+                vn_arena_destroy(a0); vn_arena_destroy(a1);
+            }
+        }
+        if (old_env) setenv("VERNIER_AVX512", saved, 1);
+        else unsetenv("VERNIER_AVX512");
+        printf("  wls512 vs avx2 (merged=0/1, small + NT stride 70005): bit-identical check done\n");
+    }
     vn_arena_destroy(aref);
     vn_data_free(d);
     for (int X = 0; X < 2; X++) { free(bins[X]); free(TB[X].delay); free(TB[X].ddelay); free(TB[X].a); free(TB[X].b); }

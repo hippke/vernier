@@ -1,0 +1,118 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "coherent_prefix",
+  "atlas_id": "unify-0525",
+  "family": "C",
+  "label": "M2_C: ",
+  "planfix": {
+   "version": 2,
+   "cap_size_share": 0.05,
+   "basis": [
+    "stage0"
+   ]
+  },
+  "target_name": "kbench"
+ },
+ "box": {
+  "sky": {
+   "ra": 2.0,
+   "dec": 0.3
+  },
+  "ref_time_gps": 1243350018.0,
+  "f": [
+   250.0,
+   250.2
+  ],
+  "fd": {
+   "rule": "range",
+   "lo": -1e-08,
+   "hi": 1e-09
+  },
+  "fdd": {
+   "rule": "range",
+   "lo": 0.0,
+   "hi": 0.0
+  },
+  "rect_at_fmax": "per_tile",
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1238166018.0,
+   1248534018.0
+  ],
+  "T_read": 10368000.0,
+  "T_sft": 1800.0,
+  "layout_sha256": "2d5f7e7d0e82f09a6baf45f759698d0bbb01347893b5cff7ee0287e469c9dfcf",
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": true,
+  "tile": {
+   "df_hz": 0.19999999999998863,
+   "halo_hz": "auto"
+  }
+ },
+ "spectra": [
+  {
+   "id": "coarse",
+   "kind": "coh_span",
+   "emit": "complex",
+   "T_seg": 10368000.0,
+   "segments": {
+    "select": "central",
+    "count": 1
+   },
+   "P": 2,
+   "subbin_shift": "none",
+   "storage": "f32"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 10368000.0,
+   "L": 10368000.0,
+   "N": 1,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "COH_DIRECT",
+    "variant": "span_fft"
+   },
+   "bank": {
+    "kind": "a3star",
+    "metric": "coh",
+    "mu": 0.3,
+    "shift": "uniform_cell",
+    "rng_stream": 0
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 74.92466984665828
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "paper-M2",
+  "objective": "wall_s",
+  "budget": 6885763690.707559
+ }
+}

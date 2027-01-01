@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * vernier/phase_model.h -- the template -> phase map (BINARY B0, ABI 5, 2026-12-21; docs/IFACE_binary.md).
+ * vernier/phase_model.h -- the template -> phase map (ABI 5).
  *
  * A phase model maps a template and an SSB time to the signal phase (cycles) and to the local Taylor coefficients
  * (f_I, fd_I, fdd_I) of the track at that time. Two models exist:

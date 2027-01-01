@@ -4,7 +4,7 @@ import GwPaper.CdGamG
 import GwPaper.CdVolK
 
 /-!
-# CdMu1: `ovMom 1 ≤ mu1B` (package; U5 PROOFS Lemma I3, Parseval part)
+# CdMu1: `ovMom 1 ≤ mu1B` (package; the U5 correlated-field notes, Lemma I3, Parseval part)
 
 Mathematics. Fix `θ ∈ Kbox`. For `θ' ∈ Kbox`: `θ'₁ - θ₁ ∈ [-f₁/τ - θ₁, -θ₁]` and `θ'₂ - θ₂ ∈ [-θ₂, 5f₁/τ² - θ₂]`
 (from `-θ'₀/τ ≤ θ'₁ ≤ 0`, `0 ≤ θ'₂ ≤ 5θ'₀/τ²`, `θ'₀ ≤ f₁`), a rectangle `R_θ` of area `5 f₁²/τ³`. Hence

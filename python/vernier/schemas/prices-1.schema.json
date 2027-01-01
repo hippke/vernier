@@ -17,7 +17,7 @@
       "type": "object", "required": ["radix", "m_lo", "m_hi"], "additionalProperties": false, "properties": {
         "radix": {"enum": [1, 3, 5, 9]}, "m_lo": {"type": "integer", "minimum": 0}, "m_hi": {"type": "integer", "maximum": 39},
         "b_per_nlog2n": {"type": "number", "minimum": 0}, "ns_per_nlog2n": {"type": "number", "minimum": 0}}}},
-    "kernels": {"type": "array", "description": "ABI 3 (PANEL P2): shape-resolved kernel prices measured on this table's host / device (vernier bench kernels); the planner prices a plan by exact (kernel, variant, impl, device, shape) key, else the nearest shape of the same kernel/variant, else the scalar unit prices",
+    "kernels": {"type": "array", "description": "ABI 3: shape-resolved kernel prices measured on this table's host / device (vernier bench kernels); the planner prices a plan by exact (kernel, variant, impl, device, shape) key, else the nearest shape of the same kernel/variant, else the scalar unit prices",
       "items": {"type": "object", "required": ["kernel", "variant", "impl", "shape", "device", "unit", "ns"],
         "additionalProperties": false, "properties": {
           "kernel": {"type": "string"}, "variant": {"type": "string"},

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: average over a cell partition (Theorem S, E_cells)
 
 Sub-part Tg (group Ct), package `TgCellAvg`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Theorem S ("the expectation over n1 x n2 = 16 x 16 equal cells of the uniform (f - f_k, fd - fd_j)"); `twins.law_tail_bound` (cell weights), `cert.PowerCertifier.stage_miss` (tail_bound mode).
+Source: the R8 segment-law notes, Theorem S ("the expectation over n1 x n2 = 16 x 16 equal cells of the uniform (f - f_k, fd - fd_j)"); `twins.law_tail_bound` (cell weights), `cert.PowerCertifier.stage_miss` (tail_bound mode).
 
 ## Statement
 If `g ≥ B_i` on each of finitely many disjoint measurable cells `C_i`, then `Σ_i P(C_i) B_i ≤ ∫⁻ g dP`.

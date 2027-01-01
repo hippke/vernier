@@ -1,0 +1,293 @@
+{
+ "device": "A100-SXM4-40GB (cloud cloud session = the cloud runtime, VERNIER_GPU_BUDGET_MB=38000)",
+ "build": "Vernier main 6450cd70 sources (session build of e25c2c9a, GPU=1 CUDA_ARCH=sm_80, CUDA 13.0)",
+ "rev": "6450cd70",
+ "note": "xa3449: one point, the old Fig. 1 plan fr_pt_hp50 (frozen x31711/plan), a100-speed's method (r112 measure_a100s.py, budget 38000 MB, raw plan, gapped O3 noise, index-stratified tile sample, per-tile min, card time = n_tiles x mean, one host thread; passes combined by IVW, CI95 = max(IVW, half pass spread)). D90 = old final-run value, to be re-measured. | D90 re-measured 12-29 (project).",
+ "n_points": 1,
+ "points": [
+  {
+   "id": "fr_pt_hp50",
+   "gpu_h": 1686.1502577170313,
+   "gpu_s": 6070140.927781313,
+   "D90": 110.17692003549621,
+   "D90_ci95": [
+    105.39293975402661,
+    114.77249999999998
+   ],
+   "D90_source": "x31711 campaign on reference host, main 6450cd70, 300 sources x 9 depths (2700 cells, 0 timeouts), agg2 (2026-12-29)",
+   "D_cert": 72.79,
+   "D_cert_rev": "6450cd70 (AtlasShapeAdapter.certify of the frozen plan, proven; same on e212561c)",
+   "D_cert_old": 102.02,
+   "D_cert_old_rev": "db5ec59 (x93ca6 recheck cert)",
+   "cpu_core_s": null,
+   "cpu_core_s_note": "final-run calibrated 1.57e8 core-s (r51) is too low per wedge-fix RED FLAG 2 (stage-0 cells 0.51x of the executed count; like-for-like A/B 4.28e8 +-15 %); no CPU figure point is implied",
+   "cpu_core_s_finalrun": 157046096.73810586,
+   "cpu_core_s_wedgefix_est": 428000000.0,
+   "cpu_over_gpu_wedgefix_est": 70.51,
+   "rev": "6450cd70",
+   "build": "session tree /content/as2/tree_final (a100-speed-2 e25c2c9a build, sources verified identical to main 6450cd70: 203 files of src/include/python/Makefile/setup.py/pyproject.toml)",
+   "gpu_s_ci95_pct": 1.31,
+   "n_tiles": 706288,
+   "n_tiles_timed": [
+    12,
+    16,
+    43
+   ],
+   "fit_mode": "raw",
+   "tiling_selected": false,
+   "tiling_note": "tile-size scan (raw + fit 0.9..0.06 of 38 GB, 6 tiles each, two orders): raw is the fastest tiling; no fit within 10 % faster (a100-speed rule) -> raw kept",
+   "tile_scan_rel_to_raw": {
+    "0.0": 1.0,
+    "0.9": 1.0353,
+    "0.7": 1.0672,
+    "0.5": 1.0431,
+    "0.35": 1.0516,
+    "0.25": 1.181,
+    "0.15": 1.1718,
+    "0.1": 1.1778,
+    "0.06": 1.421
+   },
+   "tile_scan": {
+    "0.0": [
+     {
+      "order": "a",
+      "n_tiles": 706288,
+      "df_hz": 0.069,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 24973,
+      "k": 6,
+      "tile_s": 8.53234204083492,
+      "gpu_s": 6026290.795337213
+     },
+     {
+      "order": "b",
+      "n_tiles": 706288,
+      "df_hz": 0.069,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 24973,
+      "k": 6,
+      "tile_s": 8.520523785333353,
+      "gpu_s": 6017943.703295523
+     }
+    ],
+    "0.9": [
+     {
+      "order": "a",
+      "n_tiles": 922970,
+      "df_hz": 0.0528,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 21445,
+      "k": 6,
+      "tile_s": 6.745897631499247,
+      "gpu_s": 6226261.13694486
+     },
+     {
+      "order": "b",
+      "n_tiles": 922970,
+      "df_hz": 0.0528,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 21445,
+      "k": 6,
+      "tile_s": 6.764320069333432,
+      "gpu_s": 6243264.494392678
+     }
+    ],
+    "0.7": [
+     {
+      "order": "a",
+      "n_tiles": 1556921,
+      "df_hz": 0.0313,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 16741,
+      "k": 6,
+      "tile_s": 4.130841404166858,
+      "gpu_s": 6431393.729816869
+     },
+     {
+      "order": "b",
+      "n_tiles": 1556921,
+      "df_hz": 0.0313,
+      "dfd": 2.2505744186100105e-09,
+      "est_mb": 16741,
+      "k": 6,
+      "tile_s": 4.12469562599775,
+      "gpu_s": 6421825.238724043
+     }
+    ],
+    "0.5": [
+     {
+      "order": "a",
+      "n_tiles": 1598777,
+      "df_hz": 0.0605,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 12207,
+      "k": 6,
+      "tile_s": 3.9271520686670556,
+      "gpu_s": 6278640.402887309
+     },
+     {
+      "order": "b",
+      "n_tiles": 1598777,
+      "df_hz": 0.0605,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 12207,
+      "k": 6,
+      "tile_s": 3.9310730776669516,
+      "gpu_s": 6284909.221893135
+     }
+    ],
+    "0.35": [
+     {
+      "order": "a",
+      "n_tiles": 2803622,
+      "df_hz": 0.0345,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 8619,
+      "k": 6,
+      "tile_s": 2.253828331167218,
+      "gpu_s": 6318882.693483698
+     },
+     {
+      "order": "b",
+      "n_tiles": 2803622,
+      "df_hz": 0.0345,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 8619,
+      "k": 6,
+      "tile_s": 2.2640030525011148,
+      "gpu_s": 6347408.76605928
+     }
+    ],
+    "0.25": [
+     {
+      "order": "a",
+      "n_tiles": 5656323,
+      "df_hz": 0.0171,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 6235,
+      "k": 6,
+      "tile_s": 1.2496555265012528,
+      "gpu_s": 7068455.296626146
+     },
+     {
+      "order": "b",
+      "n_tiles": 5656323,
+      "df_hz": 0.0171,
+      "dfd": 1.1252872093050053e-09,
+      "est_mb": 6235,
+      "k": 6,
+      "tile_s": 1.2651912710001245,
+      "gpu_s": 7156330.485557238
+     }
+    ],
+    "0.15": [
+     {
+      "order": "a",
+      "n_tiles": 8799464,
+      "df_hz": 0.0219,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 4070,
+      "k": 6,
+      "tile_s": 0.7974492153334722,
+      "gpu_s": 7017125.662155137
+     },
+     {
+      "order": "b",
+      "n_tiles": 8799464,
+      "df_hz": 0.0219,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 4070,
+      "k": 6,
+      "tile_s": 0.8065008638332074,
+      "gpu_s": 7096775.317269211
+     }
+    ],
+    "0.1": [
+     {
+      "order": "a",
+      "n_tiles": 15055470,
+      "df_hz": 0.0256,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 2964,
+      "k": 6,
+      "tile_s": 0.464540428831242,
+      "gpu_s": 6993874.490055899
+     },
+     {
+      "order": "b",
+      "n_tiles": 15055470,
+      "df_hz": 0.0256,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 2964,
+      "k": 6,
+      "tile_s": 0.4776720498339273,
+      "gpu_s": 7191577.216113198
+     }
+    ],
+    "0.06": [
+     {
+      "order": "a",
+      "n_tiles": 38159782,
+      "df_hz": 0.0101,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 1884,
+      "k": 6,
+      "tile_s": 0.21835947383321277,
+      "gpu_s": 8332549.9191101035
+     },
+     {
+      "order": "b",
+      "n_tiles": 38159782,
+      "df_hz": 0.0101,
+      "dfd": 5.626436046525026e-10,
+      "est_mb": 1884,
+      "k": 6,
+      "tile_s": 0.2301423170029011,
+      "gpu_s": 8782180.6458056
+     }
+    ]
+   },
+   "df_hz": 0.069,
+   "vram_est_mb": 24973.4,
+   "budget_mb": 38000,
+   "gpu_s_passes": [
+    6047190.534704,
+    6137945.011264,
+    6059372.113794
+   ],
+   "gpu_s_ci95_pct_passes": [
+    6.11,
+    3.42,
+    1.46
+   ],
+   "pass_files": [
+    "timing_raw_p1.jsonl",
+    "timing_raw_p2.jsonl",
+    "timing_raw_p3.jsonl"
+   ],
+   "pass_spread_pct": 1.5,
+   "a100_1224_gpu_s": 5493600.192209626,
+   "a100_1224_gpu_h": 1526.0000533915627,
+   "a100_1224_rev": "7fb3522",
+   "a100_1224_same_plan": true,
+   "a100_1224_over_new": 0.905,
+   "cl_hp55_gpu_s": 15283476.996283775,
+   "cl_hp55_gpu_h": 4245.410276745493,
+   "cl_hp55_D90": 111.02074813722612,
+   "cl_hp55_rev": "e25c2c9a",
+   "cl_hp55_over_hp50": 2.518,
+   "half_decades_h": [
+    5.0
+   ],
+   "variant": "default (final-run final design, old Fig. 1 plan set)",
+   "plan": "plans/a100_extra_01.plan.json",
+   "plan_file_sha256": "124c2bfe4e8cb12ef27b1c1a98351b8b36e32f26de1883533dde14daeb5e8f3b",
+   "plan_sha": "79929d05cab3864d",
+   "d90_src": "xce3af/fig/fig_measured_d90_final.json (final-run, db5ec59, n 299)",
+   "host": "cloud A100 host (Xeon 2.20 GHz), one thread on vCPU 0 (taskset -c 0)",
+   "windef_shift_s": 0.0,
+   "parity": "per-tile stage counts vs 12-24 (7fb3522) equal to rounding; CPU vs GPU: see REPORT.md"
+  }
+ ],
+ "excluded": []
+}

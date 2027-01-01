@@ -4,8 +4,8 @@ import GwExponent.Algebra.YeDefs
 /-!
 # Part Yb: definitions (local densities of the k-fold signed sums, sect. B1)
 
-Designer: Yb (r54_arch, 2026-12-23). Source: `EXTENSION.md` sect. B1, interface
-`YbMain.lean` (frozen by the Ye architect).
+Source: `EXTENSION.md` sect. B1, interface
+`YbMain.lean` (frozen with group Ye).
 
 All definitions are complete (no `sorry`).
 

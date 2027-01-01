@@ -48,6 +48,21 @@ When `device="gpu"` is requested without a GPU-calibrated price table, `plan_sea
 equivalent time using a reference throughput factor (`25×` one CPU core) and binds `design.device = "gpu"`. You can
 also run any CPU-planned `Design` on a GPU by passing `device="gpu"` to `design.run(...)`.
 
+### Device-aware planning (`device="a100"`, `"l4"`, `"rtx5060"`)
+
+The measured CPU/GPU speed ratio is not a constant: it runs from about 1 for tiny, prep-bound tiles to about 60 for
+large SC-BCC tiles, and the best tile size on a card differs from the CPU's memory fit. Naming the card plans with a
+measured whole-tile price model of that card and chooses the tiling inside the price:
+
+```python
+design = vernier.plan_search(target, data, budget="20 gpu-hours", device="a100")   # or "l4", "rtx5060"
+design.report["gpu"]   # device, predicted gpu_s, chosen tiling, host share, all tilings considered
+result = design.run(data, device="gpu")
+```
+
+The certificate is unchanged by device pricing (planning only). Model, accuracy and low-level use:
+[GPU planning](gpu_planning.md).
+
 ## Device-resident whole-tile executor
 
 By default (`VERNIER_GPU_EXEC=2`), when every spectra provider and combiner in a plan has a CUDA implementation,
@@ -78,6 +93,15 @@ device allocations to the active VRAM budget.
 
 - **`VERNIER_GPU_BUDGET_MB`**: optionally caps the usable VRAM budget in MiB (e.g., `VERNIER_GPU_BUDGET_MB=3072` to
   share an 8 GiB desktop GPU cleanly).
+- **`VERNIER_GPU_SLAB_MB`**: cuFFT slab cap of the fstat_seg / sc_a spectra in MiB (8 ... 4096). Defaults: 64 MiB on
+  cards with a budget >= 12 GiB; 8 MiB below (the FFT buffer plus cuFFT work area stay in a <= 32 MiB L2). Results
+  do not depend on it (only the cuFFT batch count changes). `VERNIER_GPU_SLAB_LOWVRAM=legacy` restores the older
+  8 / 16 / 32 MiB rule for < 12 GiB cards.
+- **`VERNIER_GPU_DEINT_GUARD=legacy`**: INCOH_DIRECT at an integer stage-0 stride q0 = 2..8 de-interleaves the power
+  spectrum once into a unit-stride copy when it fits the budget minus a loop reserve (160 MiB, 768 MiB on >= 12 GiB
+  cards), and frees the copy before the survivor sort. `legacy` restores the older rule (one third of the budget
+  after a 512 MiB reserve, no early free). The two kernels sum the same terms in a different fp32 order (rounding
+  class: isolated threshold-edge survivor flips).
 - **`VERNIER_GPU_MEM_SKIP`**: GPU tests marked `@pytest.mark.gpu_mem(gib)` skip automatically when `nvidia-smi`
   reports fewer than `gib` GiB free; set `VERNIER_GPU_MEM_SKIP=0` to force running them.
 - **Do not use `prlimit --as` or `ulimit -v`**: CUDA reserves more than 15 GiB of virtual address space at
@@ -97,15 +121,14 @@ survivor counts agree within the floating-point rounding class and recover the s
 For the one-year directed search benchmark ($f \in [20, 1500]\,\mathrm{Hz}$, $\tau = 330\,\mathrm{yr}$, gapped O3
 data; see [Performance](performance.md) for full details and CPU reference timings):
 
-- **NVIDIA A100 (40 GiB VRAM, measured)**: 6–70× faster than a single AMD EPYC 4565P core (4.3 GHz) from
-  $D_{90} \approx 16\,\mathrm{Hz}^{-1/2}$ upward (about as fast as one CPU core below $D_{90} \approx 2$ where fixed
-  launch overhead dominates):
-  - $D_{90} = 17$ in 5 s, $25.5$ in 4 min, $37.2$ in 15 min, $49$ in 3 h, $81$ in 130 h, and $135.5$ in
-    $2.0 \times 10^5$ card-hours (full search time = number of tiles × mean measured tile time; depths from CPU
-    injections of the same plans).
-- **NVIDIA RTX 5060 (capped at 3 GiB VRAM, measured)**: 5–17× faster than one AMD EPYC 4565P core above
-  $D_{90} = 59$, reaching $D_{90} = 128.9$ in $3.2 \times 10^5$ card-hours and $D_{90} = 135.7$ in $2.4 \times 10^6$
-  card-hours with tiles fitted to 3 GiB.
-- **NVIDIA B200 (estimated, not measured)**: scaling the measured A100 curve by the ratio of memory bandwidths
-  ($8.0 / 1.555\,\mathrm{TB\,s}^{-1} \approx 5.1\times$, uncertain by a factor of a few) gives $D_{90} = 37$ in
-  ~3 min and $D_{90} = 43$ in ~17 min.
+The graphics cards were timed on the same final plan set as the CPU curve (full search time = number of tiles × mean
+measured tile time; depths measured with CPU injections of the same plans; Vernier 0.2.0):
+
+- **NVIDIA A100 (40 GB, measured)**: 4–62× faster than one AMD EPYC 4565P core (4.3 GHz), plan for plan,
+  between $D_{90} \approx 16$ and $95\,\mathrm{Hz}^{-1/2}$ (about as fast as one CPU core at the lowest depths,
+  where fixed launch overhead dominates): $D_{90} = 16.5$ in 6 s, $38.0$ in 7 min, $55.3$ in 5.2 h, $84.9$ in 52 h,
+  $133.5$ in $2.4 \times 10^4$ card-hours and $137.6$ in $8.6 \times 10^5$ card-hours.
+- **NVIDIA RTX 5060 (3.4 GB VRAM budget, measured)**: 8–13× faster than one AMD EPYC 4565P core between $D_{90} = 68$
+  and $95$, reaching $D_{90} = 137.6$ in $2.1 \times 10^6$ card-hours.
+- **NVIDIA B200 (estimated, not measured)**: the A100 curve divided by the ratio of memory bandwidths
+  ($8.0 / 1.555\,\mathrm{TB\,s}^{-1} \approx 5.1\times$; uncertain by a factor of a few).

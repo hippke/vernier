@@ -10,7 +10,7 @@ Statements (`w(x) = x e^{-x}` on `(0, ∞)`):
 * `cc_integral_lag_pow_lt`: `∫ L_m x^j w = 0` for `j < m`;
 * `cc_lag_orth`: `∫ L_m L_n w = δ_{mn} (m+1)`.
 
-Source: U5 PROOFS Lemma I2/I4 ("orthogonal Laguerre polynomials, norm m+1").
+Source: the U5 correlated-field notes, Lemma I2/I4 ("orthogonal Laguerre polynomials, norm m+1").
 
 ## Proof plan
 1. `cc_integral_lag_pow`: unfold `lagL`, `Finset.sum_mul`, `integral_finsetSum` (each term integrable by

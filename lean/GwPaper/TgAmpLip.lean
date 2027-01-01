@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: Lipschitz bounds of the segment amplitude in the residuals x and y
 
 Sub-part Tg (group Ct), package `TgAmpLip`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S4 (Lipschitz margins `(pi/2) h_x/2 + (pi/12) h_y/2`), N2 PROOFS Theorem SC-A item 3 and Lemma C2-SC/D4 item 3 (`L_x = pi/sqrt 3`, `L_y = pi/sqrt 180` for unit-norm windows).
+Source: the R8 segment-law notes, Lemma S4 (Lipschitz margins `(pi/2) h_x/2 + (pi/12) h_y/2`), the N2-family notes, Theorem SC-A item 3 and Lemma C2-SC/D4 item 3 (`L_x = pi/sqrt 3`, `L_y = pi/sqrt 180` for unit-norm windows).
 
 ## Statement
 For every finite law `ν`, bounded measurable window `w` and constants `c, z`:

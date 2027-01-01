@@ -12,7 +12,7 @@ High-level Python interface
   :func:`upper_limit`, :class:`UpperLimit`
 - Certified design atlas: :func:`atlas`, :class:`Atlas`, :class:`AtlasEntry`
 """
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 ABI_VERSION = 5   # C ABI version (include/vernier.h)
 PLAN_SCHEMA = "vernier-plan/1"
 CERT_SCHEMA = "vernier-cert/1"
@@ -33,6 +33,7 @@ _LAZY_EXPORTS = {
     "Certificate": ("._design", "Certificate"),
     "Design": ("._design", "Design"),
     "plan_search": ("._design", "plan_search"),
+    "MeasuredDepthWarning": (".depth_model", "MeasuredDepthWarning"),
     "Injection": ("._inject", "Injection"),
     "InjectionResult": ("._inject", "InjectionResult"),
     "Sensitivity": ("._inject", "Sensitivity"),
@@ -78,6 +79,7 @@ __all__ = [
     "Injection",
     "InjectionResult",
     "LineMask",
+    "MeasuredDepthWarning",
     "SearchResult",
     "Sensitivity",
     "Target",

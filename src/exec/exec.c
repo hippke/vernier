@@ -94,6 +94,12 @@ int vn_x_exec_global_surv_dedup(void) {
     return 1;
 }
 
+static int zero_parent_skip_enabled(void) {
+    const char *e = getenv("VERNIER_ZERO_PARENT_SKIP");
+    if (e && e[0] == '0' && e[1] == '\0') return 0;
+    return 1;
+}
+
 static inline uint64_t surv_key_hash(int32_t c0, int32_t c1, int32_t c2, int32_t c3, uint32_t sid) {
     uint64_t h = 14695981039346656037ull;
     h = (h ^ (uint32_t)c0) * 1099511628211ull;
@@ -396,6 +402,19 @@ static vn_status stash_alloc(vn_x_stash *s, int64_t n) {
  * occurrence (smallest parent index) of each (c[0..3], shift_id), then sorted canonically by (c[0..3], shift_id).
  * Duplicates evaluate the same template on the same data and have bit-identical statistics (verified when
  * VERNIER_DEDUP_CHECK=1/2). */
+/* Appends stash s at out[w..w + s->n) unchanged (flags, cluster, aux zero). */
+static void stash_append(vn_survivors *out, int64_t w, const vn_x_stash *s) {
+    size_t n = (size_t)s->n;
+    for (int d = 0; d < VN_NDIM; d++) memcpy(out->t.c[d] + w, s->c[d], n * 4);
+    for (int d = 0; d < VN_NPHYS; d++) memcpy(out->t.lam[d] + w, s->lam[d], n * 8);
+    memcpy(out->t.parent + w, s->parent, n * 8);
+    memcpy(out->t.shift_id + w, s->shift_id, n * 4);
+    memcpy(out->stat + w, s->stat, n * 4);
+    memset(out->flags + w, 0, n * 4);
+    memset(out->cluster + w, 0, n * 4);
+    if (out->aux) memset(out->aux + w, 0, n * 4);
+}
+
 static vn_status merge_stashes(const vn_x_prims *P, vn_x_stash *sts, int64_t nb, int32_t k, int allow_xfft_tol,
                                vn_arena *A, size_t stash_peak, size_t *extra_peak, vn_survivors *out) {
     int64_t total = 0, nonempty = 0;
@@ -410,6 +429,34 @@ static vn_status merge_stashes(const vn_x_prims *P, vn_x_stash *sts, int64_t nb,
     int dedup = vn_x_exec_global_surv_dedup() && nonempty > 1 && total > 1;
     const char *chk_env = getenv("VERNIER_DEDUP_CHECK");
     int dedup_chk = (chk_env && chk_env[0] >= '1' && chk_env[0] <= '9') ? (chk_env[0] - '0') : 0;
+    const int gpu_active = vn_gpu_is_active_backend();
+
+    /* GPU backend: concatenate the batches, then sort and de-duplicate on the device in one CUB sort
+     * (vn_gpu_survivors_sort_dedup: stable on the concatenation index, so it keeps the same first occurrence as the
+     * hash below and yields the same canonical order) instead of the host hash probe, which was 14-23 % of deep A100
+     * tiles. If the device refuses (key spans > 64 bits), the hash below de-duplicates the concatenation in place. */
+    vn_x_stash view;
+    if (dedup && !dedup_chk && gpu_active && P == &vn_x_prims_real && total <= INT32_MAX) {
+        int64_t w0 = 0;
+        for (int64_t b = 0; b < nb; b++) {
+            if (sts[b].n > 0) stash_append(out, w0, &sts[b]);
+            w0 += sts[b].n;
+            free(sts[b].mem);
+            sts[b].mem = NULL;
+        }
+        out->t.n = total;
+        st = vn_gpu_survivors_sort_dedup(out, A);
+        if (st != VN_ENOTIMPL && st != VN_EBACKEND) return st;
+        memset(&view, 0, sizeof view);
+        view.n = total;
+        for (int d = 0; d < VN_NDIM; d++) view.c[d] = out->t.c[d];
+        for (int d = 0; d < VN_NPHYS; d++) view.lam[d] = out->t.lam[d];
+        view.parent = out->t.parent;
+        view.shift_id = out->t.shift_id;
+        view.stat = out->stat;
+        sts = &view; /* in place: the loop below reads index j and writes w <= j */
+        nb = 1;
+    }
     int32_t *ht32 = NULL;
     int64_t *ht64 = NULL;
     uint64_t hmask = 0;
@@ -433,7 +480,6 @@ static vn_status merge_stashes(const vn_x_prims *P, vn_x_stash *sts, int64_t nb,
     }
 
     int64_t w = 0, n_dups = 0, stat_diff = 0, stat_tol_diff = 0, lam_diff = 0;
-    const int gpu_active = vn_gpu_is_active_backend();
     double max_stat_rel = 0.0;
     for (int64_t b = 0; b < nb; b++) {
         vn_x_stash *s = &sts[b];
@@ -516,14 +562,7 @@ static vn_status merge_stashes(const vn_x_prims *P, vn_x_stash *sts, int64_t nb,
                 w++;
             }
         } else {
-            for (int d = 0; d < VN_NDIM; d++) memcpy(out->t.c[d] + w, s->c[d], n * 4);
-            for (int d = 0; d < VN_NPHYS; d++) memcpy(out->t.lam[d] + w, s->lam[d], n * 8);
-            memcpy(out->t.parent + w, s->parent, n * 8);
-            memcpy(out->t.shift_id + w, s->shift_id, n * 4);
-            memcpy(out->stat + w, s->stat, n * 4);
-            memset(out->flags + w, 0, n * 4);
-            memset(out->cluster + w, 0, n * 4);
-            if (out->aux) memset(out->aux + w, 0, n * 4);
+            stash_append(out, w, s);
             w += (int64_t)n;
         }
         free(s->mem);
@@ -574,7 +613,7 @@ typedef struct {
 
 /* Segment subsets: a stage with segments "list" sees only the provider
  * segments whose midpoints fall into its listed blocks of length T_k (window partition into floor(W / T_k) centred
- * blocks, as the decoder's stage_centre). Exactly N_k G segments must result (G = combine.G, 1 if unset). A contiguous
+ * blocks; the decoder's stage_centre takes the same segments). Exactly N_k G segments must result (G = combine.G, 1 if unset). A contiguous
  * run becomes a pointer view; otherwise (or for complex spectra with several detector rows) the selected segments are
  * copied into the arena. Other selections pass the provider's spectra unchanged (the combiners take the central
  * N_k G segments themselves). */
@@ -1372,7 +1411,334 @@ out:
     return st;
 }
 
-/* ---- SHARED1: shared (full-bank) evaluation of an incoherent list stage k >= 1 -------------------------------------
+/* ---- F-stat stream: group-streamed fstat_seg spectra in L3 + streamed COH_SEGCOMB/rec --------------------- */
+static int fstat_stream_env_flag(const char *name, int def) {
+    const char *e = getenv(name);
+    if (!e || !e[0]) return def;
+    return strcmp(e, "0") != 0;
+}
+
+static size_t fstat_stream_min_bytes(void) {
+    const char *e = getenv("VERNIER_FSTAT_STREAM_MIN_MB");
+    if (!e || !e[0]) return 64u * 1024u * 1024u;
+    long v = strtol(e, NULL, 10);
+    if (v <= 0) return 0u;
+    return (size_t)v * 1024u * 1024u;
+}
+
+static int64_t fstat_stream_env_limit(const char *name, int64_t def) {
+    const char *e = getenv(name);
+    if (!e || !e[0]) return def;
+    long v = strtol(e, NULL, 10);
+    return (v <= 0) ? INT64_MAX : (int64_t)v;
+}
+
+static int fstat_stream_eligible(const vn_plan *p, int32_t k, int32_t si, const vn_x_dev_ops *dev,
+                                 const vn_x_prims *P) {
+    if (!fstat_stream_env_flag("VERNIER_FSTAT_STREAM", 1)) return 0;
+    if (k <= 0 || P != &vn_x_prims_real || dev != NULL || vn_gpu_is_active_backend()) return 0;
+    const vn_stage_spec *S = &p->stages[k];
+    const vn_spectra_spec *SS = &p->spectra[si];
+    if (SS->kind != VN_SPEC_FSTAT_SEG || SS->emit != VN_EMIT_COMPLEX || SS->lazy || SS->weight_n > 0) return 0;
+    if (SS->read_factor > 1.0) return 0;
+    /* stack2 review: the streamed fill (fstat_seg.c stream demod: col_fd[c] only) and the stream kernels
+     * (fd0 / vn_col_lookup_find) ignore col_fd_u, i.e. they would evaluate a col_shift stage on unshifted columns
+     * while its certificate uses the col_avg law of the per-segment random shift: eager path only. */
+    if (SS->col_shift != VN_SHIFT_NONE) return 0;
+    if (S->combine.kind != VN_COMB_COH_SEGCOMB ||
+        (S->combine.variant != VN_VAR_AUTO && S->combine.variant != VN_VAR_SEG_REC))
+        return 0;
+    if (S->combine.bt_P > 0 || S->combine.stat != 0) return 0;
+    if (S->segments.kind == VN_SEGSEL_LIST) return 0;
+    if (S->combine.G < 2 || S->combine.N < 1) return 0;
+    if (!fstat_stream_env_flag("VERNIER_FSTAT_STREAM_MULTISTAGE", 1) &&
+        p->spectra_info[si].last_stage > k)
+        return 0;
+    return 1;
+}
+
+static vn_status fstat_stream_fill_cb(void *fill_ctx, int32_t s_lo, int32_t s_hi,
+                                      const uint8_t *col_mask, const int64_t *slot_lo, const int64_t *slot_hi,
+                                      const uint64_t *bin_mask_all, int64_t bin_mask_words,
+                                      float *blk_data, vn_counters *cnt) {
+    return vn_spec_fstat_stream_fill((vn_fstat_stream_ctx *)fill_ctx, s_lo, s_hi,
+                                     col_mask, slot_lo, slot_hi, bin_mask_all, bin_mask_words, blk_data, cnt);
+}
+
+static vn_status children_stage_fstat_stream(exec_ctx *X, int k, const vn_bank_tile *bank,
+                                             const vn_survivors *parents, vn_survivors *out,
+                                             vn_counters *C, vn_conformance *cf) {
+    const vn_plan *p = X->p;
+    const vn_stage_spec *S = &p->stages[k], *prev = &p->stages[k - 1];
+    const int32_t si = S->spectra;
+    const vn_spectra_spec *SS = &p->spectra[si];
+    const int64_t np = parents->t.n;
+    const int64_t m = S->bank.m_max > 0 ? S->bank.m_max : 64;
+    int64_t bp = VN_X_CHILD_TARGET / m;
+    if (bp < 1) bp = 1;
+    if (bp > VN_X_MAX_BATCH) bp = VN_X_MAX_BATCH;
+    const int64_t nb = (np + bp - 1) / bp;
+
+    cf->evaluated[k] = 0;
+    cf->max_children[k] = 0;
+    X->stage_extra_peak = 0;
+
+    if (nb == 0) {
+        if (fstat_stream_env_flag("VERNIER_FSTAT_STREAM_SKIP_EMPTY", 1))
+            return vn_survivors_alloc(X->A, 0, k, out);
+        return VN_ENOTIMPL;
+    }
+
+    vn_counters C_loc;
+    memset(&C_loc, 0, sizeof C_loc);
+    vn_arena *A_meta = NULL;
+    vn_arena *A_work = NULL;
+    vn_fstat_stream_ctx *sctx = NULL;
+    vn_x_stash *sts = NULL;
+    vn_templates *btpl = NULL;
+    int64_t *batch_offs = NULL;
+    vn_status st = VN_OK;
+
+    if ((st = vn_arena_create(0, &A_meta)) != VN_OK) goto out;
+
+    vn_segspectra sp_meta;
+    memset(&sp_meta, 0, sizeof sp_meta);
+    float *blk_data = NULL;
+    size_t blk_bytes = 0;
+    const int32_t G = S->combine.G > 0 ? S->combine.G : 1;
+    vn_rng_stream rs = vn_rng_stream_make(p->seed, (uint32_t)si, VN_RNG_TILE_BOX, VN_RNG_SUBBIN_SHIFT, SS->rng_stream);
+    double t_init0 = vn_x_now_ns();
+    st = vn_spec_fstat_stream_init(SS, X->bs, X->geom, &rs, A_meta, &sp_meta, G, &sctx, &blk_data, &blk_bytes);
+    C_loc.ns[VN_P_SPECTRA] += vn_x_now_ns() - t_init0;
+    if (st != VN_OK) goto out;
+
+    const size_t full_cube_bytes = (size_t)sp_meta.n_seg * (size_t)sp_meta.n_col * (size_t)sp_meta.stride * 4u * sizeof(float);
+    const size_t min_bytes = fstat_stream_min_bytes();
+    const int force_for_limit = (X->limit > 0 &&
+                                 (X->live_other + vn_arena_used(X->A) + full_cube_bytes) >= X->limit);
+    if (!force_for_limit && (full_cube_bytes < min_bytes || (min_bytes > 0 && blk_bytes >= full_cube_bytes))) {
+        st = VN_ENOTIMPL;
+        goto out;
+    }
+    /* Zero-regression multi-stage guard: when provider si is shared with later stages (last_stage > k),
+     * streaming only wins when stage k has few parents (so later stages are empty or tiny and avoid
+     * recomputing fstat_seg). Overridden automatically when eager would exceed X->limit. */
+    const int64_t max_ms_parents = fstat_stream_env_limit("VERNIER_FSTAT_STREAM_MAX_MS_PARENTS", 128);
+    if (!force_for_limit && p->spectra_info[si].last_stage > k && np > max_ms_parents) {
+        st = VN_ENOTIMPL;
+        goto out;
+    }
+    const int64_t max_stream_tpl = fstat_stream_env_limit("VERNIER_FSTAT_STREAM_MAX_TPL", 131072);
+
+    if (X->limit) {
+        size_t live = X->live_other + vn_arena_used(X->A) + vn_arena_used(A_meta) + blk_bytes;
+        if (live >= X->limit) { st = VN_ENOMEM; goto out; }
+    }
+
+    sts = calloc((size_t)nb, sizeof *sts);
+    btpl = calloc((size_t)nb, sizeof *btpl);
+    batch_offs = malloc((size_t)(nb + 1) * sizeof *batch_offs);
+    if (!sts || !btpl || !batch_offs) { st = VN_ENOMEM; goto out; }
+
+    size_t work_lim = 0, stash_lim = 0;
+    if (X->limit) {
+        size_t used = X->live_other + vn_arena_used(X->A) + vn_arena_used(A_meta) + blk_bytes;
+        size_t avail = X->limit > used ? X->limit - used : 0;
+        work_lim = avail / 2;
+        stash_lim = avail / 2;
+        if (work_lim == 0) { st = VN_ENOMEM; goto out; }
+    }
+    if ((st = vn_arena_create(work_lim, &A_work)) != VN_OK) goto out;
+
+    const float x = S->select.x;
+    const int prune_en = fstat_stream_env_flag("VERNIER_FSTAT_STREAM_PRUNE", 1);
+    const int64_t MAX_SUPER_TPL = 8000000LL;
+    vn__region reg_tf;
+    const int have_reg_tf = (k == p->n_stages - 1 &&
+                             vn__region_make(bank, &p->box, X->geom, 1, &reg_tf) == VN_OK);
+
+    int64_t ev_tot = 0, mx_tot = 0;
+    size_t stash_bytes = 0, stash_peak = 0, work_peak = 0;
+
+    int64_t b_cur = 0;
+    while (b_cur < nb) {
+        size_t mk_w = vn_arena_mark(A_work);
+        int64_t b_start = b_cur;
+        int64_t sub_tot = 0;
+        batch_offs[0] = 0;
+
+        while (b_cur < nb) {
+            int64_t b = b_cur;
+            int64_t i0 = b * bp, i1 = i0 + bp < np ? i0 + bp : np;
+            vn_templates tpl;
+            memset(&tpl, 0, sizeof tpl);
+            double ch_ns_prev = C_loc.ns[VN_P_CHILDREN];
+            double t0 = vn_x_now_ns();
+            int64_t mx_un = 0;
+            st = X->P->children(S, bank, prev, parents, i0, i1, &p->box, X->geom, A_work, &tpl, &C_loc, &mx_un);
+            if (st == VN_OK && k == p->n_stages - 1 && tpl.n > 0) {
+                int64_t w = 0;
+                for (int64_t j = 0; j < tpl.n; j++) {
+                    int inside = 0;
+                    if (have_reg_tf) {
+                        int32_t c3 = tpl.c[3] ? tpl.c[3][j] : 0;
+                        if (c3 == 0) {
+                            int64_t Npt[3] = {
+                                (int64_t)(tpl.c[0] ? tpl.c[0][j] : 0) + reg_tf.nt[0],
+                                (int64_t)(tpl.c[1] ? tpl.c[1][j] : 0) + reg_tf.nt[1],
+                                (int64_t)(tpl.c[2] ? tpl.c[2][j] : 0) + reg_tf.nt[2],
+                            };
+                            inside = vn__region_contains(bank, &reg_tf, Npt);
+                        }
+                    } else {
+                        int32_t c[VN_NDIM];
+                        for (int d = 0; d < VN_NDIM; d++) c[d] = tpl.c[d] ? tpl.c[d][j] : 0;
+                        inside = X->P->bank_contains(bank, &p->box, X->geom, c, 1);
+                    }
+                    if (!inside) continue;
+                    if (w != j) {
+                        for (int d = 0; d < VN_NDIM; d++)
+                            if (tpl.c[d]) tpl.c[d][w] = tpl.c[d][j];
+                        for (int d = 0; d < VN_NPHYS; d++)
+                            if (tpl.lam[d]) tpl.lam[d][w] = tpl.lam[d][j];
+                        tpl.parent[w] = tpl.parent[j];
+                        if (tpl.shift_id) tpl.shift_id[w] = tpl.shift_id[j];
+                    }
+                    w++;
+                }
+                tpl.n = w;
+            }
+            C_loc.ns[VN_P_CHILDREN] = ch_ns_prev + (vn_x_now_ns() - t0);
+            if (st != VN_OK) goto out;
+
+            int64_t mx = 0;
+            if (tpl.n > 0) {
+                size_t mk_p = vn_arena_mark(A_work);
+                int32_t *per = vn_arena_alloc(A_work, (size_t)(i1 - i0) * sizeof *per, 0);
+                if (!per) { st = VN_ENOMEM; goto out; }
+                memset(per, 0, (size_t)(i1 - i0) * sizeof *per);
+                for (int64_t j = 0; j < tpl.n; j++) {
+                    int64_t q = tpl.parent[j] - i0;
+                    if (q < 0 || q >= i1 - i0) { st = VN_EINTERNAL; goto out; }
+                    if (++per[q] > mx) mx = per[q];
+                }
+                vn_arena_release(A_work, mk_p);
+            }
+            if (mx_un > mx) mx = mx_un;
+            if (mx > mx_tot) mx_tot = mx;
+            ev_tot += tpl.n;
+            if (S->bank.m_max > 0 && mx > S->bank.m_max) { st = VN_ECONFORM; goto out; }
+
+            btpl[b] = tpl;
+            sub_tot += tpl.n;
+            batch_offs[b - b_start + 1] = sub_tot;
+            b_cur++;
+            if (!force_for_limit && b_start == 0 && ev_tot > max_stream_tpl) {
+                st = VN_ENOTIMPL;
+                goto out;
+            }
+            if (sub_tot >= MAX_SUPER_TPL && b_cur < nb) break;
+        }
+
+        const int64_t sub_nb = b_cur - b_start;
+        if (sub_tot > 0) {
+            vn_templates all_tpl;
+            memset(&all_tpl, 0, sizeof all_tpl);
+            if (sub_nb == 1) {
+                all_tpl = btpl[b_start];
+            } else {
+                all_tpl.n = sub_tot;
+                all_tpl.cap = sub_tot;
+                for (int d = 0; d < VN_NPHYS; d++) {
+                    all_tpl.lam[d] = vn_arena_alloc(A_work, (size_t)sub_tot * sizeof(double), 64);
+                    if (!all_tpl.lam[d]) { st = VN_ENOMEM; goto out; }
+                }
+                for (int64_t sb = 0; sb < sub_nb; sb++) {
+                    const vn_templates *bt = &btpl[b_start + sb];
+                    if (bt->n <= 0) continue;
+                    int64_t off = batch_offs[sb];
+                    for (int d = 0; d < VN_NPHYS; d++) {
+                        if (bt->lam[d]) memcpy(all_tpl.lam[d] + off, bt->lam[d], (size_t)bt->n * sizeof(double));
+                        else memset(all_tpl.lam[d] + off, 0, (size_t)bt->n * sizeof(double));
+                    }
+                }
+            }
+
+            float *stat = vn_arena_alloc(A_work, (size_t)sub_tot * sizeof *stat, 64);
+            if (!stat) { st = VN_ENOMEM; goto out; }
+
+            double sp_ns = 0.0, cb_ns = 0.0;
+            st = vn_x_coh_segcomb_list_stream(&S->combine, &sp_meta, &all_tpl, batch_offs, sub_nb, stat,
+                                              fstat_stream_fill_cb, sctx, blk_data, G, prune_en,
+                                              &C_loc, &sp_ns, &cb_ns);
+            if (st != VN_OK) {
+                if (st == VN_ENOTIMPL && b_start > 0) st = VN_EINTERNAL;
+                goto out;
+            }
+            C_loc.ns[VN_P_SPECTRA] += sp_ns;
+            C_loc.ns[VN_P_COMBINE_LIST] += cb_ns;
+
+            for (int64_t sb = 0; sb < sub_nb; sb++) {
+                int64_t b = b_start + sb;
+                const vn_templates *bt = &btpl[b];
+                if (bt->n <= 0) continue;
+                const float *bstat = stat + batch_offs[sb];
+                int64_t npass = 0;
+                for (int64_t j = 0; j < bt->n; j++) npass += VN_PASSES(bstat[j], x);
+                if (npass > 0) {
+                    st = stash_alloc(&sts[b], npass);
+                    if (st != VN_OK) goto out;
+                    stash_bytes += sts[b].bytes;
+                    if (stash_bytes > stash_peak) stash_peak = stash_bytes;
+                    if (stash_lim && stash_bytes > stash_lim) { st = VN_ENOMEM; goto out; }
+                    vn_x_stash *o = &sts[b];
+                    int64_t w = 0;
+                    for (int64_t j = 0; j < bt->n; j++) {
+                        if (!VN_PASSES(bstat[j], x)) continue;
+                        for (int d = 0; d < VN_NDIM; d++) o->c[d][w] = bt->c[d] ? bt->c[d][j] : 0;
+                        for (int d = 0; d < VN_NPHYS; d++) o->lam[d][w] = bt->lam[d] ? bt->lam[d][j] : 0.0;
+                        o->parent[w] = bt->parent[j];
+                        o->shift_id[w] = bt->shift_id ? bt->shift_id[j] : 0;
+                        o->stat[w] = bstat[j];
+                        w++;
+                    }
+                }
+            }
+        }
+
+        size_t wp = vn_arena_peak(A_work);
+        if (wp > work_peak) work_peak = wp;
+        vn_arena_release(A_work, mk_w);
+    }
+
+    vn_counters_add(C, &C_loc);
+    cf->evaluated[k] = ev_tot;
+    cf->max_children[k] = mx_tot;
+    {
+        size_t meta_pk = vn_arena_peak(A_meta);
+        size_t extra_pk = blk_bytes + meta_pk + work_peak + stash_peak;
+        X->stage_extra_peak = extra_pk;
+        /* Free streaming buffer & work arenas before merging survivors into X->A to lower simultaneous RSS. */
+        vn_spec_fstat_stream_free(sctx); sctx = NULL;
+        vn_arena_destroy(A_work); A_work = NULL;
+        vn_arena_destroy(A_meta); A_meta = NULL;
+        st = merge_stashes(X->P, sts, nb, k, 0, X->A, stash_peak, &X->stage_extra_peak, out);
+    }
+
+out:
+    if (sts) {
+        for (int64_t b = 0; b < nb; b++) free(sts[b].mem);
+        free(sts);
+    }
+    free(btpl);
+    free(batch_offs);
+    vn_spec_fstat_stream_free(sctx);
+    vn_arena_destroy(A_work);
+    vn_arena_destroy(A_meta);
+    return st;
+}
+
+/* ---- Shared (full-bank) evaluation of an incoherent list stage k >= 1 -------------------------------------
  * Same output as children_stage, bit for bit, for INCOH_DIRECT stages on FFT-grid rect_window children:
  *  1. one full-bank pass of the stage's combiner over the clip box G of the children rule (vn__children_rect_geom), with
  *     the stage threshold -> passing cells P (stat >= x);
@@ -1420,7 +1786,7 @@ static int shared_env_flag(const char *name, int dflt) {
     return e[0] != '0';
 }
 
-/* SHARED1 step 2 (see shared_stage): parent windows -> mask bits and (batch, first parent) records of passing cells */
+/* Shared stage, step 2 (see shared_stage): parent windows -> mask bits and (batch, first parent) records of passing cells */
 static __attribute__((noinline)) vn_status shared_parent_pass(const vn__rect_children_geom *Gp, const vn_survivors *parents,
                                                               int64_t n0, int64_t n1, int64_t n2, int64_t bp, int dedup,
                                                               int want_mask, uint64_t *restrict W,
@@ -1539,11 +1905,11 @@ static inline uint64_t sh_extract64(const uint64_t *row, int64_t nw, int64_t off
     return lo | hi;
 }
 
-/* SHARED1 step 2, fast variant (default; VERNIER_SHARED_PP=1 selects the plain pass): one bit per parent position r on
+/* Shared stage, step 2, fast variant (default; VERNIER_SHARED_PP=1 selects the plain pass): one bit per parent position r on
  * the box E = G - window (R) and one bit per position that can reach a passing cell (I = P - window). Only parents with
  * an I bit run the exact window pass (shared_parent_pass on an index list, same records); the parent mask is the
  * dilation of R by the window (popcount = distinct evaluated cells). Buffers R, I, D1, cand are caller-owned and reused
- * across c0 strips (SHARED1-TILE). */
+ * across c0 strips (strip tiling, below). */
 static __attribute__((noinline)) vn_status shared_parent_pass_v2_strip(
     const vn__rect_children_geom *Gp, const vn_survivors *parents, const int64_t *p_idx, int64_t p_nidx,
     int64_t n0, int64_t n1, int64_t n2, int64_t bp, int dedup, int want_mask, uint64_t *W, const uint64_t *hkey,
@@ -1791,7 +2157,7 @@ static __attribute__((noinline)) vn_status shared_stage(exec_ctx *X, int k, cons
     const int64_t npass = fb.t.n;
     if (npass > INT32_MAX) return VN_ENOTIMPL;
 
-    /* 2. SHARED1-TILE: partition step 2 along c0 (frequency) into disjoint strips so bitmaps stay bounded (~80 MiB)
+    /* 2. Strip tiling: partition step 2 along c0 (frequency) into disjoint strips so bitmaps stay bounded (~80 MiB)
      * regardless of total grid size (supports grids > 2^32 cells with identical output and union count). */
     const int want_mask = shared_env_flag("VERNIER_SHARED_MASK", 1);
     const uint64_t tile_cells = shared_tile_cells_limit();
@@ -2180,8 +2546,66 @@ static int cmp_u32(const void *a, const void *b) {
  * chain entry), cluster = the stage-k cluster id and cluster_size = the declared cluster's size at stage k. Declared
  * clusters of the final stage are already in the final survivors (members are never dropped). */
 static int is_declared_head(const vn_survivors *s, int64_t i) {
-    const uint32_t want = VN_SF_CAP_DECLARED | VN_SF_CLUSTER_HEAD;
-    return s->flags && (s->flags[i] & want) == want;
+    return s->flags && (s->flags[i] & VN_SF_CLUSTER_HEAD) && (s->flags[i] & (VN_SF_CAP_DECLARED | VN_SF_DECL_KEPT));
+}
+
+/* Declare-follow: members of a declared cluster are not parents of the next stage (vn_children skips
+ * VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP), so before this pass a loud signal whose cluster overflowed a cap at stage
+ * k < K-1 ended as a declared candidate with no final-stage statistic. Now the n_keep loudest members of every
+ * declared cluster (ties: lower index = coordinate order) are re-flagged VN_SF_DECL_KEPT and stay parents; the
+ * cluster is still emitted as a declared candidate (its head is among the kept members, is_declared_head). The
+ * other members stay declared. Next-stage work per declared cluster is <= n_keep m_{k+1} children (re-declared and
+ * re-capped if it overflows again). Certificate: unchanged. Size: every run with an overflow is already charged to
+ * alpha by the cap Markov term; the kept parents are stage-k survivors, inside every survivor / evaluated bound.
+ * Runs without an overflow are bit-identical. n_keep = VERNIER_DECLARE_FOLLOW (default 25 = keep the 25 loudest
+ * members per cluster; 0 = off, the old behaviour). */
+#define VN_DECLARE_FOLLOW_DEFAULT 25
+static int64_t declare_follow_n(void) {
+    const char *e = getenv("VERNIER_DECLARE_FOLLOW");
+    if (!e || !e[0]) return VN_DECLARE_FOLLOW_DEFAULT;
+    long v = strtol(e, NULL, 10);
+    return v > 0 ? (int64_t)v : 0;
+}
+
+typedef struct {
+    uint32_t cl;
+    float stat;
+    int64_t i;
+} decl_row;
+
+static int decl_row_cmp(const void *a, const void *b) {
+    const decl_row *x = (const decl_row *)a, *y = (const decl_row *)b;
+    if (x->cl != y->cl) return x->cl < y->cl ? -1 : 1;
+    if (x->stat != y->stat) return x->stat > y->stat ? -1 : 1;   /* louder first */
+    return x->i < y->i ? -1 : (x->i > y->i);
+}
+
+static vn_status declare_follow(vn_survivors *s, int64_t n_keep) {
+    if (n_keep <= 0 || !s->flags || !s->cluster || s->t.n <= 0) return VN_OK;
+    int64_t n = s->t.n, nd = 0;
+    for (int64_t i = 0; i < n; i++) nd += (s->flags[i] & VN_SF_CAP_DECLARED) != 0;
+    if (nd == 0) return VN_OK;
+    decl_row *r = (decl_row *)malloc(sizeof(decl_row) * (size_t)nd);
+    if (!r) return VN_ENOMEM;
+    int64_t m = 0;
+    for (int64_t i = 0; i < n; i++)
+        if (s->flags[i] & VN_SF_CAP_DECLARED) {
+            r[m].cl = s->cluster[i];
+            r[m].stat = isnan(s->stat[i]) ? -INFINITY : s->stat[i];
+            r[m].i = i;
+            m++;
+        }
+    qsort(r, (size_t)nd, sizeof *r, decl_row_cmp);
+    int64_t run = 0;
+    for (int64_t j = 0; j < nd; j++) {
+        run = (j > 0 && r[j].cl == r[j - 1].cl) ? run + 1 : 0;
+        if (run < n_keep) {
+            uint32_t *f = &s->flags[r[j].i];
+            *f = (*f & ~(uint32_t)(VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP)) | VN_SF_DECL_KEPT;
+        }
+    }
+    free(r);
+    return VN_OK;
 }
 
 int64_t vn_x_count_candidates(const vn_plan *p, const vn_survivors *surv) {
@@ -2380,6 +2804,34 @@ void vn_x_compute_span_window(double ref_t, double T_want, double d_lo, double d
     *hi_out = hi;
 }
 
+/* SSB interval [lo, hi] of the segments the non-zoom spectra providers select (vn_x_provider_partition: the planned
+ * partition of the read span, the one stage_centre and the certificates use). 0 if none. */
+int vn_x_plan_block_span(const vn_plan *p, double *lo, double *hi) {
+    double a = INFINITY, b = -INFINITY;
+    for (int32_t j = 0; j < p->n_spectra; j++) {
+        const vn_spectra_spec *sj = &p->spectra[j];
+        vn_x_partition q;
+        if (sj->kind == VN_SPEC_ZOOM || p->spectra_info[j].first_stage < 0 || !vn_x_provider_partition(p, sj, &q)) continue;
+        int64_t g0 = q.g0, g1 = q.g0 + q.n_sel; /* selected segments [g0, g1) */
+        if (q.list) {
+            g0 = q.n_total;
+            g1 = 0;
+            for (int64_t i = 0; i < q.n_sel; i++) {
+                if (q.list[i] < g0) g0 = q.list[i];
+                if (q.list[i] + 1 > g1) g1 = (int64_t)q.list[i] + 1;
+            }
+        }
+        if (g1 <= g0) continue;
+        const double t0 = p->box.ref_time_gps + q.x0;
+        if (t0 + (double)g0 * sj->T_seg < a) a = t0 + (double)g0 * sj->T_seg;
+        if (t0 + (double)g1 * sj->T_seg > b) b = t0 + (double)g1 * sj->T_seg;
+    }
+    if (!(b > a)) return 0;
+    *lo = a;
+    *hi = b;
+    return 1;
+}
+
 void vn_x_data_base_span(const vn_x_prims *P, const vn_plan *p, const vn_data *d,
                          int *have_d_span, double *d_lo, double *d_hi,
                          int *base_sliced, double *base_lo, double *base_hi) {
@@ -2396,7 +2848,90 @@ void vn_x_data_base_span(const vn_x_prims *P, const vn_plan *p, const vn_data *d
             *base_sliced = 1;
             vn_x_compute_span_window(p->box.ref_time_gps, p->T_read, *d_lo, *d_hi, base_lo, base_hi);
         }
+        /* The plan partitions its read span (vn_x_provider_partition: floor(T_bs / T_seg) centred segments), the spectra
+         * providers partition the band series, whose grid is the data's SSB span [t0 + delay(t0), t1 + delay(t1)].
+         * Data covering exactly the window in detector time give an SSB span shorter than the window by
+         * delay(t0) - delay(t1) (|delay| <= ~500 s), and gaps at the window edges shorten it further, so a provider
+         * whose n_seg T_seg fills the window finds too few segments (spectra.c resolve_segments: VN_EINVAL). Only in
+         * that case (runs that resolve all their segments are unchanged), extend the base band series to the blocks
+         * the providers select (vn_x_plan_block_span; the whole window when they fill it) with zero-weight samples,
+         * as far as the timing tables reach (vn_x_base_window_span; base_sliced = 2: vn_x_prep_bandseries_span_mode 1). */
+        double tau_lo = 0.0, tau_hi = 0.0;
+        const char *e_ext = getenv("VERNIER_BASE_EXTEND");   /* "0": off (diagnostics / A-B) */
+        if (!(e_ext && e_ext[0] == '0') && !*base_sliced && p->window_gps[1] > p->window_gps[0] &&
+            vn_x_data_ssb_span(d, &tau_lo, &tau_hi) == VN_OK) {
+            const double W = p->window_gps[1] - p->window_gps[0];
+            double need = 0.0;
+            for (int32_t j = 0; j < p->n_spectra; j++) {
+                const vn_spectra_spec *sj = &p->spectra[j];
+                /* zoom providers re-prep their own read span; unused providers are never resolved */
+                if (!(sj->T_seg > 0.0) || sj->kind == VN_SPEC_ZOOM || p->spectra_info[j].first_stage < 0) continue;
+                int64_t n_req;
+                if (sj->segments.kind == VN_SEGSEL_LIST) n_req = (int64_t)floor(W / sj->T_seg + 1e-9);
+                else n_req = sj->segments.count > 0 ? sj->segments.count : sj->n_seg;
+                if (n_req < 2) continue;   /* resolve_segments admits a single segment on any band series */
+                if ((double)n_req * sj->T_seg > need) need = (double)n_req * sj->T_seg;
+            }
+            double lo = 0.0, hi = 0.0, c_lo = 0.0, c_hi = 0.0;
+            if (need > 0.0 && (tau_hi - tau_lo) < need + 1.0 && vn_x_plan_block_span(p, &c_lo, &c_hi) &&
+                vn_x_base_window_span(d, c_lo, c_hi, &lo, &hi) == VN_OK) {
+                if (hi - lo > tau_hi - tau_lo) {
+                    *base_sliced = 2;
+                    *base_lo = lo;
+                    *base_hi = hi;
+                }
+            }
+        }
     }
+}
+
+/* GPS edges [t_lo[s], t_hi[s]) of the segments that spectra provider `spectra` resolves on the base band
+ * series of `tile` (the executor's own geometry: vn_plan_tile, the I10 tile rate, vn_x_data_base_span and the band
+ * series grid, without preparing it). Edges are the provider's sample ranges t0 + j dt. Returns n_seg (fills
+ * min(n_seg, cap) entries) or -1 (bad arguments, a zoom / read_factor provider, or a geometry error). Lets
+ * vernier.followup compute expected signal weights on the segments the engine uses (test hook, not in the ABI). */
+int32_t vn_x_plan_segments(const vn_plan *p, const vn_data *d, int64_t tile, int32_t spectra, double *t_lo,
+                           double *t_hi, int32_t cap) {
+    if (!p || !d || spectra < 0 || spectra >= p->n_spectra || cap < 0 || (cap > 0 && (!t_lo || !t_hi))) return -1;
+    const vn_spectra_spec *sp = &p->spectra[spectra];
+    if (sp->kind == VN_SPEC_ZOOM) return -1;
+    vn_tile_geom geom;
+    if (vn_plan_tile(p, d, tile, &geom) != VN_OK) return -1;
+    vn_prep_spec prep = p->prep;
+    double tile_fs = vn_x_tile_fs(p, &geom);
+    if (tile_fs < 0.0) return -1;
+    if (geom.band_hz > 0.0) prep.fs_over_band = tile_fs / geom.band_hz;
+    int have_d_span = 0, base_sliced = 0;
+    double d_lo = 0.0, d_hi = 0.0, base_lo = 0.0, base_hi = 0.0;
+    vn_x_data_base_span(&vn_x_prims_real, p, d, &have_d_span, &d_lo, &d_hi, &base_sliced, &base_lo, &base_hi);
+    vn_bandseries bs;
+    memset(&bs, 0, sizeof bs);
+    if (vn_x_bandseries_grid(d, &prep, &p->box, &geom, base_sliced ? (base_sliced == 2) : -1, base_lo, base_hi,
+                             &bs.t0_gps, &bs.n_samp, &bs.dt) != VN_OK)
+        return -1;
+    bs.ref_time_gps = p->box.ref_time_gps;
+    bs.stride = bs.n_samp;
+    bs.n_det = 1;
+    bs.n_chan = 1;
+    int64_t *j0 = NULL, *j1 = NULL;
+    int32_t n = vn_x_spectra_segment_ranges(sp, &bs, NULL, NULL, 0);
+    if (n < 0 || cap == 0) return n;
+    int32_t m = n < cap ? n : cap;
+    j0 = (int64_t *)malloc(sizeof(int64_t) * (size_t)m);
+    j1 = (int64_t *)malloc(sizeof(int64_t) * (size_t)m);
+    if (!j0 || !j1) {
+        free(j0);
+        free(j1);
+        return -1;
+    }
+    if (vn_x_spectra_segment_ranges(sp, &bs, j0, j1, m) != n) n = -1;
+    for (int32_t s = 0; n >= 0 && s < m; s++) {
+        t_lo[s] = bs.t0_gps + (double)j0[s] * bs.dt;
+        t_hi[s] = bs.t0_gps + (double)j1[s] * bs.dt;
+    }
+    free(j0);
+    free(j1);
+    return n;
 }
 
 vn_status vn_x_exec_validate_hdr(const vn_x_prims *P, const vn_plan *p, const vn_data *d,
@@ -2446,6 +2981,7 @@ static void prep_cache_key(const vn_plan *p, const vn_prep_spec *prep, const vn_
     vn_sha256_update(&h, &prep->merge_detectors, sizeof prep->merge_detectors);
     vn_sha256_update(&h, &prep->noise, sizeof prep->noise);
     vn_sha256_update(&h, &prep->median_bins, sizeof prep->median_bins);
+    if (prep->median_bias != 0) vn_sha256_update(&h, &prep->median_bias, sizeof prep->median_bias); /* old keys kept */
     vn_sha256_update(&h, &prep->tile_df_hz, sizeof prep->tile_df_hz);
     vn_sha256_update(&h, &prep->tile_dfd, sizeof prep->tile_dfd);
     vn_sha256_update(&h, &prep->tile_dfdd, sizeof prep->tile_dfdd);
@@ -2465,6 +3001,11 @@ static void prep_cache_key(const vn_plan *p, const vn_prep_spec *prep, const vn_
     if (sliced) {
         vn_sha256_update(&h, &span_lo, sizeof span_lo);
         vn_sha256_update(&h, &span_hi, sizeof span_hi);
+    }
+    if (prep->mask_fill != 0) { /* noise-filled masks give a different band series (zero fill: key unchanged) */
+        const char ftag[] = "mask_fill=noise";
+        vn_sha256_update(&h, ftag, sizeof ftag);
+        vn_sha256_update(&h, &prep->mask_fill_seed, sizeof prep->mask_fill_seed);
     }
     unsigned char dg[32];
     vn_sha256_final(&h, dg);
@@ -2672,6 +3213,10 @@ void vn_x_inject_bandseries_host(vn_bandseries *bs, const vn_plan *p, const vn_t
         double Car = gamma * (ar0 * cp0 - ai0 * sp0), Cai = gamma * (ar0 * sp0 + ai0 * cp0);
         double Cbr = gamma * (br0 * cp0 - bi0 * sp0), Cbi = gamma * (br0 * sp0 + bi0 * cp0);
         double df = inj[q].f - bs->f_het, dfd = inj[q].fd - fd_tr, dfdd = inj[q].fdd - fdd_tr;
+        const double fddd24 = inj[q].fddd / 24.0;
+        const double *dphi = (inj[q].dphi && inj[q].n_dphi > 0 && inj[q].dphi_dt > 0.0) ? inj[q].dphi : NULL;
+        const int64_t n_dphi = inj[q].n_dphi;
+        const double dphi_t0 = inj[q].dphi_t0, dphi_rdt = dphi ? 1.0 / inj[q].dphi_dt : 0.0;
 #pragma omp parallel for num_threads(nthr) schedule(static) if (n_samp > 4096 && nthr > 1)
         for (int64_t j = 0; j < n_samp; j++) {
             if (bs->merged) {
@@ -2679,6 +3224,18 @@ void vn_x_inject_bandseries_host(vn_bandseries *bs, const vn_plan *p, const vn_t
             }
             double t = t0_rel + (double)j * dt;
             double cyc = frac_prod(df, t) + frac_prod(0.5 * dfd * t, t) + frac_prod(dfdd * t * t / 6.0, t);
+            if (fddd24 != 0.0) cyc += frac_prod(fddd24 * t * t * t, t);
+            if (dphi) {
+                double u = (t - dphi_t0) * dphi_rdt, dp;
+                if (u <= 0.0) dp = dphi[0];
+                else if (u >= (double)(n_dphi - 1)) dp = dphi[n_dphi - 1];
+                else {
+                    int64_t i0 = (int64_t)u;
+                    double w = u - (double)i0;
+                    dp = dphi[i0] + w * (dphi[i0 + 1] - dphi[i0]);
+                }
+                cyc += dp * (0.5 / M_PI);
+            }
             double ph = 2.0 * M_PI * (cyc - floor(cyc));
             double pr = cos(ph), pi_ = sin(ph);
             double er_a = Car * pr - Cai * pi_, ei_a = Car * pi_ + Cai * pr;
@@ -2956,6 +3513,32 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
                     st = VN_EINVAL;
                     goto done;
                 }
+                if (Sp->weight_n > 0) {
+                    /* Weighted adapt_dof: x_k = the weighted chi2 quantile at q_t over the ACTIVE terms'
+                     * weight levels (gapseg.c vn_x_wchi2_isf); the null law of the tile's statistic is exactly
+                     * sum_l w_l chi2(d_l active), so every tile keeps the per-template tail q_t. */
+                    double wl[VN_WCHI2_MAX_LEVELS];
+                    int64_t dl[VN_WCHI2_MAX_LEVELS];
+                    int nl = vn_x_spectra_active_levels(Sp, &bs_v, (n_prov - N) / 2, N, wl, dl, VN_WCHI2_MAX_LEVELS);
+                    if (nl < 0) {
+                        vn_x_set_error("tile %lld: stage %d adapt_dof: weighted levels unavailable (> %d distinct weights?)",
+                                       (long long)tile, k, VN_WCHI2_MAX_LEVELS);
+                        free(valid_copy);
+                        st = VN_EINVAL;
+                        goto done;
+                    }
+                    int64_t dof = 0;
+                    for (int l = 0; l < nl; l++) dof += dl[l];
+                    if (dof >= 1 && dof < (int64_t)sel->dof) {
+                        double xa = vn_x_wchi2_isf(sel->q_t, wl, dl, nl);
+                        if (!isfinite(xa)) { free(valid_copy); st = VN_EINVAL; goto done; }
+                        float xf = (float)xa;
+                        if ((double)xf < xa) xf = nextafterf(xf, INFINITY);
+                        if (xf < sel->x) sel->x = xf;
+                        dof_adapt[k] = (int32_t)dof;
+                    }
+                    continue;
+                }
                 int64_t terms = vn_x_spectra_active_terms(Sp, &bs_v, (n_prov - N) / 2, N);
                 if (terms < 0) { free(valid_copy); st = VN_EINVAL; goto done; }
                 int64_t dof = 2 * terms;
@@ -2981,8 +3564,13 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
         double t0;
         vn_arena *A_bs = A_bs_io ? *A_bs_io : NULL;
 
-        /* Allocate each spectra provider in its own arena so it can be freed as soon as its last_stage ends. */
-        int need = (k == 0 || !SS->lazy) && !have_sp[si];
+        /* Allocate each spectra provider in its own arena so it can be freed as soon as its last_stage ends.
+         * Skip computing an eager spectra provider at k > 0 when stage k-1 produced zero survivors: no child
+         * can be evaluated at stage k or any later stage, so the spectra output is never read (bit-identical).
+         * The zero-parent skip also suppresses the group-streamed F-stat provider (nothing to stream). */
+        const int no_parents = (k > 0 && surv[k - 1].t.n == 0 && zero_parent_skip_enabled());
+        int want_stream = !have_sp[si] && !no_parents && fstat_stream_eligible(p, k, si, dev, P);
+        int need = (k == 0 || (!SS->lazy && !no_parents)) && !have_sp[si] && !want_stream;
         if (need) {
             size_t live_before = live_tile_bytes(A_surv, A_bs, A_sp);
             if (limit && live_before >= limit) {
@@ -2996,7 +3584,14 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
             if (dev && dev->before_spectra) {
                 int any_segsel_list = 0;
                 for (int32_t j = 0; j < K; j++) {
-                    if (p->stages[j].spectra == si && p->stages[j].segments.kind == VN_SEGSEL_LIST) {
+                    /* host-read spectra: a segment list, or a host-only combiner (shared block table,
+                     * lmax2) whose stage the device executor hands to the host loop; device-only spectra would
+                     * leave the host a 64-byte placeholder */
+                    const vn_stage_spec *Sj = &p->stages[j];
+                    if (Sj->spectra == si &&
+                        (Sj->segments.kind == VN_SEGSEL_LIST ||
+                         (Sj->combine.kind == VN_COMB_COH_SEGCOMB &&
+                          (Sj->combine.bt_P > 0 || (Sj->combine.stat != 0 && Sj->combine.stat != 1))))) {
                         any_segsel_list = 1;
                         break;
                     }
@@ -3044,8 +3639,8 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
             }
         }
         /* Free/evict the base band series early once neither this stage nor later stages need it. */
-        int stage_k_needs_bs = (k > 0 && SS->lazy && !have_sp[si] && !want_zoom_bs);
-        if (!stage_k_needs_bs && !bs_still_needed(p, k, have_sp)) {
+        int stage_k_needs_bs = (k > 0 && (SS->lazy || want_stream) && !have_sp[si] && !want_zoom_bs && !no_parents);
+        if (no_parents || (!stage_k_needs_bs && !bs_still_needed(p, k, have_sp))) {
             if (!bs_evicted) {
                 if (dev && dev->evict_bandseries) dev->evict_bandseries(dev_ctx, bs, 0);
                 bs_evicted = 1;
@@ -3101,7 +3696,7 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
         cf.dof_used[k] = dof_adapt[k];
         vn_bank_tile bank;
         memset(&bank, 0, sizeof bank);
-        /* R7 streams; a nested shift (Q14 map_offset_coarse) reuses the coarse (parent) stage's draws */
+        /* R7 streams; a nested shift (map_offset_coarse) reuses the coarse (parent) stage's draws */
         int ks = (S->bank.shift == VN_SHIFT_NESTED && k > 0) ? k - 1 : k;
         vn_rng_stream rb = vn_rng_stream_make(p->seed, (uint32_t)ks, VN_RNG_TILE_BOX,
                                               ks ? VN_RNG_CHILD_SHIFT : VN_RNG_BANK_SHIFT,
@@ -3141,7 +3736,7 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
         } else {
             vn_segspectra vk;
             const vn_segspectra *full = NULL;
-            if (have_sp[si]) {
+            if (have_sp[si] && !no_parents) {
                 if (dev && dev->before_combine_list) {
                     st = dev->before_combine_list(dev_ctx, &sp[si]);
                     if (st != VN_OK) goto done;
@@ -3152,7 +3747,44 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
             }
             const vn_bandseries *bs_use = A_bs_zoom ? &bs_zoom : bs;
             exec_ctx X = {P, p, geom, bs_use, A_st, live_stage, limit, nthr, in_tile_pool, 0, dev, dev_ctx};
-            /* SHARED1: shared (full-bank) evaluation of an incoherent list stage, EXACT twin of children_stage.
+            int streamed = 0;
+            if (want_stream && !have_sp[si]) {
+                st = children_stage_fstat_stream(&X, k, &bank, &surv[k - 1], &cur, C, &cf);
+                if (st == VN_OK) {
+                    streamed = 1;
+                } else if (st == VN_ENOTIMPL) {
+                    /* Seamless fallback to eager spectra + children_stage. */
+                    st = VN_OK;
+                    size_t live_fb = live_tile_bytes(A_surv, A_bs, A_sp) + vn_arena_used(A_st);
+                    if (limit && live_fb >= limit) {
+                        vn_x_set_error("tile %lld: spectra %s: %s", (long long)tile, p->spectra_info[si].id,
+                                       vn_strerror(VN_ENOMEM));
+                        st = VN_ENOMEM;
+                        goto done;
+                    }
+                    size_t sp_lim = limit ? (limit - live_fb) : 0;
+                    if ((st = vn_arena_create(sp_lim, &A_sp[si])) != VN_OK) goto done;
+                    vn_rng_stream rs = vn_rng_stream_make(p->seed, (uint32_t)si, VN_RNG_TILE_BOX, VN_RNG_SUBBIN_SHIFT,
+                                                          SS->rng_stream);
+                    t0 = vn_x_now_ns();
+                    st = P->spectra(SS, bs_use, geom, &rs, A_sp[si], &sp[si], C);
+                    C->ns[VN_P_SPECTRA] += vn_x_now_ns() - t0;
+                    size_t sp_pk = live_fb + vn_arena_peak(A_sp[si]);
+                    if (sp_pk > peak_tile) peak_tile = sp_pk;
+                    if (st != VN_OK) {
+                        exec_wrap_error(st, "tile %lld: spectra %s", (long long)tile, p->spectra_info[si].id);
+                        goto done;
+                    }
+                    have_sp[si] = 1;
+                    evicted_sp[si] = 0;
+                    st = stage_view(p, S, &sp[si], A_st, nthr, &vk);
+                    if (st != VN_OK) goto done;
+                    full = &vk;
+                    X.live_other = live_tile_bytes(A_surv, A_bs, A_sp) + vn_arena_used(A_bs_zoom);
+                }
+            }
+            if (!streamed && st == VN_OK) {
+            /* Shared (full-bank) evaluation of an incoherent list stage, EXACT twin of children_stage.
              * Plan selects it (combine.variant "shared"); VERNIER_SHARED_STAGES=<k,...|all> adds stages,
              * VERNIER_SHARED_STAGES=none forces the list path (A/B). */
             const char *sh_env = getenv("VERNIER_SHARED_STAGES");
@@ -3207,6 +3839,7 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
                 if (bpc < 1) bpc = 1;
                 if (bpc > VN_X_MAX_BATCH) bpc = VN_X_MAX_BATCH;
                 shared_check_report(tile, k, &cur, &cur_sh, cf.evaluated[k], ev_sh, bpc);
+            }
             }
             extra_k = X.stage_extra_peak;
             if (A_bs_zoom) {
@@ -3318,6 +3951,10 @@ vn_status vn_x_run_tile_stages(const vn_x_prims *P, const vn_plan *p, const vn_d
         if (dev && dev->on_select_done) dev->on_select_done(dev_ctx, dt_sel);
         if (st != VN_OK) { exec_wrap_error(st, "tile %lld: stage %d select", (long long)tile, k); goto done; }
         cur.stage = k;
+        if (k < K - 1 && ss.n_declared > 0) {
+            st = declare_follow(&cur, declare_follow_n());
+            if (st != VN_OK) { exec_wrap_error(st, "tile %lld: stage %d declare-follow", (long long)tile, k); goto done; }
+        }
 
         size_t st_pk = live_stage + vn_arena_peak(A_st);
         if (live_stage + extra_k > st_pk) st_pk = live_stage + extra_k;
@@ -3411,12 +4048,14 @@ static vn_status execute_tile_impl(const vn_plan *p, const vn_data *d, int64_t t
     vn_exec_opts o;
     memset(&o, 0, sizeof o);
     if (opts) o = *opts;
+    /* The curved braking region (box.fdd.region "curved") is CPU-only: a GPU request runs on the CPU */
+    if (o.backend == VN_BACKEND_GPU && p->box.fdd_curved) o.backend = VN_BACKEND_AUTO;
     const vn_x_prims *P = vn_x_prims_current();
     if (!d && P == &vn_x_prims_real) {
         vn_x_set_error("vn_execute_tile: no data set");
         return VN_EINVAL;
     }
-    /* ABI 5 (BINARY B0): binary_circ plans run through the binary module (docs/IFACE_binary.md), not this executor */
+    /* ABI 5: binary_circ plans run through the separate binary module, not this executor */
     if (p->box.source != VN_SOURCE_ISOLATED) {
         vn_x_set_error("vn_execute_tile: box.source binary_circ is executed by the binary module (vernier.binary)");
         return VN_ENOTIMPL;
@@ -3472,8 +4111,12 @@ static vn_status execute_tile_impl(const vn_plan *p, const vn_data *d, int64_t t
     omp_set_num_threads(nthr);
     vn_prec_thread_init();
 
+    const int use_tile_pool = (o.backend != VN_BACKEND_GPU);
+    if (use_tile_pool) vn_x_arena_tile_begin(limit);
+
     vn_arena *A_bs = NULL;
     if ((st = vn_arena_create(limit, &A_bs)) != VN_OK) {
+        if (use_tile_pool) vn_x_arena_tile_end();
         if (dev_ctx) vn_gpu_mixed_end(dev_ctx);
         omp_set_num_threads(old_threads);
         return st;
@@ -3519,7 +4162,8 @@ static vn_status execute_tile_impl(const vn_plan *p, const vn_data *d, int64_t t
             pass_reused = 1;
             tc.prep.ns[VN_P_EXEC] += vn_x_now_ns() - tp0;
         } else {
-            st = base_sliced ? vn_x_prep_bandseries_span(d, &prep, &p->box, &geom, base_lo, base_hi, A_bs, &bs, &tc.prep)
+            st = base_sliced ? vn_x_prep_bandseries_span_mode(d, &prep, &p->box, &geom, base_lo, base_hi, base_sliced == 2,
+                                                              A_bs, &bs, &tc.prep)
                              : P->prep_bandseries(d, &prep, &p->box, &geom, A_bs, &bs, &tc.prep);
             if (vn_arena_peak(A_bs) > peak_init) peak_init = vn_arena_peak(A_bs);
             if (st != VN_OK) { exec_wrap_error(st, "tile %lld: prep", (long long)tile); goto done; }
@@ -3528,7 +4172,8 @@ static vn_status execute_tile_impl(const vn_plan *p, const vn_data *d, int64_t t
             bs_mru_store(pkey, &bs);
         }
     } else {
-        st = base_sliced ? vn_x_prep_bandseries_span(d, &prep, &p->box, &geom, base_lo, base_hi, A_bs, &bs, &tc.prep)
+        st = base_sliced ? vn_x_prep_bandseries_span_mode(d, &prep, &p->box, &geom, base_lo, base_hi, base_sliced == 2,
+                                                          A_bs, &bs, &tc.prep)
                          : P->prep_bandseries(d, &prep, &p->box, &geom, A_bs, &bs, &tc.prep);
         if (st != VN_OK) { exec_wrap_error(st, "tile %lld: prep", (long long)tile); goto done; }
     }
@@ -3552,6 +4197,7 @@ static vn_status execute_tile_impl(const vn_plan *p, const vn_data *d, int64_t t
 
 done:
     vn_arena_destroy(A_bs);
+    if (use_tile_pool) vn_x_arena_tile_end();
     if (dev_ctx) vn_gpu_mixed_end(dev_ctx);
     omp_set_num_threads(old_threads);
     return st;

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: the interbin identity (R8 sect. 4)
 
 Sub-part Tg (group Ct), package `TgIbIdent`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS sect. 4: "writing n/N = u + 1/2, 1 - e^{-2 pi i n/N} = 2i cos(pi u) e^{-i pi n/N}" (the half-bin `(X(m) - X(m+1))/sqrt 2` is the template at `m + 1/2` with real envelope `sqrt 2 cos(pi u)`).
+Source: the R8 segment-law notes, sect. 4: "writing n/N = u + 1/2, 1 - e^{-2 pi i n/N} = 2i cos(pi u) e^{-i pi n/N}" (the half-bin `(X(m) - X(m+1))/sqrt 2` is the template at `m + 1/2` with real envelope `sqrt 2 cos(pi u)`).
 
 ## Statement
 `1 - e^{-2πi(u + 1/2)} = 2 cos(πu) e^{-iπu}` for every real `u` (the factor `i e^{-iπ/2}` of the R8 text is `1`).

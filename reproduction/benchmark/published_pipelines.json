@@ -1,0 +1,1002 @@
+{
+ "description": "Published continuous-wave search pipelines in the one-year directed benchmark of the Vernier paper (Fig. 1 markers and the top block of the benchmark table): published configurations, their scaling to the one-year box, the kernel unit prices on the reference core with provenance, and the stored sensitivity depths. published_markers.py recomputes every marker from these numbers; op_ratio.py recomputes the operation ratios.",
+ "licence": "GPL-3.0-or-later (this table and the scripts). Configuration values of published searches are taken from the cited papers; cite those papers when using them.",
+ "references": {
+  "LVK2026SNR": "LIGO Scientific, Virgo and KAGRA Collaborations, ApJ 1004, 204 (2026), arXiv:2603.25808 (O4a supernova-remnant searches: Weave, Viterbi, band-sampled FrequencyHough, PyStoch)",
+  "MingEtAl2025": "Ming, J., Papa, M. A., Eggenstein, H.-B., et al., ApJ 1004, 65 (2026), arXiv:2512.15672 (Einstein@Home CCO search, Cas A setups)",
+  "AstoneEtAl2014": "Astone, P., Colla, A., D'Antonio, S., Frasca, S., Palomba, C., Phys. Rev. D 90, 042002 (2014), arXiv:1407.8333 (FrequencyHough)",
+  "AinEtAl2018": "Ain, A., Suresh, J., Mitra, S., Phys. Rev. D 98, 024001 (2018), arXiv:1803.08285 (PyStoch folded-data radiometer)",
+  "TenorioEtAl2025": "Tenorio, R., Williams, M. J., Bayley, J., et al., Mach. Learn.: Sci. Technol. 6, 040702 (2025), arXiv:2509.06445 (Kaggle G2Net continuous-wave competition)"
+ },
+ "benchmark_box": {
+  "span_s": 31536000.0,
+  "span_note": "one model year of 365 d (sample counts for the barycentring pass use 365.25 d)",
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "duty_cycle": 0.75,
+  "f_hz": [
+   20.0,
+   1500.0
+  ],
+  "tau_yr": 330.0,
+  "fd_range": "[-f/tau, 0]",
+  "fdd_range": "[0, 5 f/tau^2]",
+  "noise": "Gaussian, O3 gap pattern",
+  "band_hz": 1480.0,
+  "complex_samples_per_s_per_detector": 1480.0,
+  "false_alarm": "1 % total (final coherent stage), D90 = depth at 90 % detection probability averaged over cos(iota), sky-averaged antenna pattern at the target"
+ },
+ "cores": {
+  "reference_core": "AMD EPYC 4565P, one core at 4.3 GHz (boost off): the core of Fig. 1 and of the benchmark table",
+  "former_core": "Intel desktop CPU P-core at 4.0 GHz, single thread: the core on which the public codes were timed and to which the cloud timings were converted",
+  "cloud_core": "AMD EPYC 7B12 (cloud virtual machine), single thread: where the public LALSuite Weave and Einstein@Home GCT codes were timed"
+ },
+ "machine_factor": {
+  "MACH": 0.79,
+  "meaning": "core-hours on the former core x MACH = core-hours on the reference core; applied by the Fig. 1 script to every marker timed or priced on the former core",
+  "provenance": "geometric mean over 87 kernel shapes of the Vernier kernel price ratio reference core / former core (identical kernel sources, single thread), 0.786 rounded to 0.79; per-kernel ratios range 0.38-1.62 and whole-design ratios 0.69-1.05, so the factor carries about +-25 %",
+  "kernel_ratio_table": [
+   {
+    "kernel": "COH_DIRECT/zoom",
+    "shapes": 4,
+    "geo_mean_ratio": 0.79
+   },
+   {
+    "kernel": "COH_SEGCOMB/rec",
+    "shapes": 25,
+    "geo_mean_ratio": 0.803
+   },
+   {
+    "kernel": "COH_SEGCOMB/xfft",
+    "shapes": 4,
+    "geo_mean_ratio": 0.642
+   },
+   {
+    "kernel": "INCOH_DIRECT/bcc",
+    "shapes": 4,
+    "geo_mean_ratio": 1.011
+   },
+   {
+    "kernel": "INCOH_DIRECT/blk64",
+    "shapes": 1,
+    "geo_mean_ratio": 0.733
+   },
+   {
+    "kernel": "INCOH_DIRECT/child_batch",
+    "shapes": 6,
+    "geo_mean_ratio": 0.623
+   },
+   {
+    "kernel": "INCOH_DIRECT/row",
+    "shapes": 3,
+    "geo_mean_ratio": 1.263
+   },
+   {
+    "kernel": "INCOH_TREE/cs_fdmt",
+    "shapes": 2,
+    "geo_mean_ratio": 0.557
+   },
+   {
+    "kernel": "INCOH_TREE/fdmt",
+    "shapes": 4,
+    "geo_mean_ratio": 0.647
+   },
+   {
+    "kernel": "MAXPLUS_TRACK/vanherk",
+    "shapes": 1,
+    "geo_mean_ratio": 0.832
+   },
+   {
+    "kernel": "pass/sinc_ref",
+    "shapes": 2,
+    "geo_mean_ratio": 1.0
+   },
+   {
+    "kernel": "pass/wls",
+    "shapes": 8,
+    "geo_mean_ratio": 0.813
+   },
+   {
+    "kernel": "spectra/dib",
+    "shapes": 3,
+    "geo_mean_ratio": 0.741
+   },
+   {
+    "kernel": "spectra/fft_seg",
+    "shapes": 3,
+    "geo_mean_ratio": 0.753
+   },
+   {
+    "kernel": "spectra/fstat_seg",
+    "shapes": 13,
+    "geo_mean_ratio": 0.838
+   },
+   {
+    "kernel": "spectra/sc_a",
+    "shapes": 4,
+    "geo_mean_ratio": 0.677
+   }
+  ]
+ },
+ "cloud_to_former_kernel_ratios": {
+  "meaning": "time on the former core / time on the cloud core, per kernel class, measured on both machines",
+  "dram_streaming_sum": {
+   "cloud_value": 16.0,
+   "former_value": 24.8249,
+   "unit": "GB/s memory copy bandwidth (Vernier membw_copy probe)",
+   "ratio": 0.6445141772977938,
+   "used_for": "Weave semicoherent sums (DRAM-resident, about 700 MB working set) and Einstein@Home tau_S"
+  },
+  "fftw_coherent_2F": {
+   "cloud_value": 1.440588,
+   "former_value": 1.1115092490799725,
+   "unit": "s per injection box, FFTW3f resampling F-statistic of the reference single-harmonic Viterbi implementation (same C code)",
+   "ratio": 0.7715663667057983,
+   "used_for": "Weave coherent results, Einstein@Home tau_F and follow-up"
+  },
+  "scalar_fp64": {
+   "cloud_value": 13.8,
+   "former_value": 9.795875222096129,
+   "unit": "ns per term, scalar fp64 group-statistic recursion (same C code)",
+   "ratio": 0.709846030586676,
+   "used_for": "Einstein@Home tau_B (line-robust statistic) and toplist recalculation tau_R"
+  }
+ },
+ "barycentring_pass": {
+  "ns_per_complex_sample_former_core": 12.5805,
+  "provenance": "measured median of the SFT-to-time-series plus windowed-least-squares resampler pass (1165 Hz band, 6 taps) on the former core",
+  "samples_one_year": 93410496000.0,
+  "samples_note": "2 detectors x 1480 complex samples/s x 365.25 d"
+ },
+ "pipelines": [
+  {
+   "id": "eah_gct4",
+   "figure_key": "Einstein@Home GCT + 4",
+   "label": "Einstein@Home (GCT + 4), Cas A setups",
+   "in_benchmark_table": true,
+   "in_figure_1": true,
+   "references": [
+    "MingEtAl2025"
+   ],
+   "published_configuration": {
+    "search": "Einstein@Home GCT hierarchy for the central compact object of Cas A (O3a), line-robust statistic BSGLtL",
+    "setups": [
+     {
+      "coherence_time_h": 360,
+      "segments": 12,
+      "f_hz": [
+       20,
+       500
+      ],
+      "df_hz": 4.7e-07,
+      "dfd_hz_s": 1.8e-12,
+      "dfdd_hz_s2": 7.3e-19,
+      "refinement_fd": 21,
+      "refinement_fdd": 21,
+      "mean_mismatch": 0.173,
+      "templates": 1.9e+17
+     },
+     {
+      "coherence_time_h": 240,
+      "segments": 18,
+      "f_hz": [
+       500,
+       1500
+      ],
+      "df_hz": 7e-07,
+      "dfd_hz_s": 4e-12,
+      "dfdd_hz_s2": 2.5e-18,
+      "refinement_fd": 13,
+      "refinement_fdd": 21,
+      "mean_mismatch": 0.329,
+      "templates": 2.7e+17
+     }
+    ],
+    "stage0_selection": "top 5 candidates per pixel, 1000 pixels per 0.5 Hz",
+    "follow_up": "4 stages (coherent spans increasing to the full data)",
+    "published_depth_D90": {
+     "CasA_20_500Hz": 114,
+     "CasA_500_1500Hz": 91
+    },
+    "observation": "O3a, 180 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "segment counts N = round(365 d / Tcoh); template counts N_t = templates_pub x (V_box / V_pub) x sqrt(det g_semi(Tcoh', N)) / sqrt(det g_semi(Tcoh, N_pub)), coherent results = templates_pub / (refinement_fd x refinement_fdd) x (V_box / V_pub) x sqrt(det g_coh(Tcoh')) / sqrt(det g_coh(Tcoh)) x N; V = coordinate volume of (f, fd, fdd) with fd in [-f/tau, 0] and fdd in [0, 7 f/tau^2] (published) or [0, 5 f/tau^2] (box), tau = 330 yr; g = phase metric of (f, fd, fdd) averaged over segments",
+    "setups": [
+     {
+      "coherence_time_d": 15.208333333333334,
+      "segments": 24,
+      "f_range_hz": [
+       20,
+       500
+      ],
+      "semicoherent_templates": 1.1943688669971092e+18,
+      "coherent_results": 8023066643028300.0,
+      "stage0_candidates": 4800000.0
+     },
+     {
+      "coherence_time_d": 10.13888888888889,
+      "segments": 36,
+      "f_range_hz": [
+       500,
+       1500
+      ],
+      "semicoherent_templates": 1.6853529119848484e+18,
+      "coherent_results": 2.7625984533990156e+16,
+      "stage0_candidates": 10000000.0
+     }
+    ],
+    "stage0_candidates_per_pixel": 5
+   },
+   "cost_model": {
+    "kind": "per-kernel conversion of cloud-core timings of the public code",
+    "units": {
+     "measured_on": "cloud core, public LALSuite HierarchSearchGCT (ResampBest F-statistic, BSGLtL as run by Einstein@Home, toplist recalculation)",
+     "tau_S_s": {
+      "intercept": 1.504790419161676e-09,
+      "slope_per_segment": -6.986027944111714e-13,
+      "meaning": "per fine template x segment (semicoherent sum incl. line-robust terms), = intercept + slope x N"
+     },
+     "tau_B_s": {
+      "intercept": 7.948502994011971e-08,
+      "slope_per_segment": 6.16766467065868e-10,
+      "meaning": "per fine template (BSGLtL evaluation), = intercept + slope x N"
+     },
+     "tau_F_s": {
+      "value": 1.8999999999999998e-07,
+      "meaning": "per coarse template x segment x detector (resampling F-statistic); 2 detectors"
+     },
+     "tau_R_s": {
+      "value": 0.000725,
+      "meaning": "per recalculated toplist candidate; 1e5 candidates per 50-mHz work unit over 1480 Hz"
+     },
+     "follow_up_s_per_candidate": {
+      "value": 1.6119687066666664,
+      "meaning": "follow-up stages per stage-0 candidate (demodulation F-statistic as run)"
+     },
+     "conversion": "tau_S x dram_streaming_sum, tau_B and tau_R x scalar_fp64, tau_F and follow-up x fftw_coherent_2F ratio"
+    },
+    "core_seconds": "sum over setups of N_t N tau_S + N_t tau_B + 2 N_coh tau_F + candidates x follow-up, plus 2.96e9 x tau_R (toplist recalculation)"
+   },
+   "operation_count": {
+    "lower": 2.9901762311735365e+20,
+    "upper": 5.705542310616776e+20,
+    "follow_up": [
+     8.17753204224e+17,
+     2.3045772119040003e+18
+    ],
+    "line_robust_factor": 4.58,
+    "note": "operations as implemented: N_t N x 2.56 + N_coh x 926 x b/a, + N_t x 92 at the upper price set; b/a = 2.13 (lower) / 2.33 (upper); marker = geometric mean of lower and upper sets + geometric mean of the follow-up range (1.1e3-3.1e3 flops per SFT bin read x 2.2, 3 stages per candidate); then x 4.58 for the line-robust statistic BSGLtL (measured with the public GCT code: 1.9e21 against 4.14e20 for the 2F variant)"
+   },
+   "depth": {
+    "D90": 107.1925228686476,
+    "D90_per_frequency": [
+     124.19,
+     123.14,
+     122.47,
+     121.97,
+     121.57,
+     102.19,
+     101.61,
+     101.15,
+     100.76,
+     100.43
+    ],
+    "source": "stored output of the published-configuration sensitivity model (semicoherent chi^2 stage-0 threshold at the published selection fraction, final coherent stage at 1 % total false alarm, mismatch distribution of the published grid)",
+    "validation": "the same model gives 0.93 (Cas A 20-500 Hz) and 0.93 (500-1500 Hz) of the published O3a depths; 0.88-1.01 over the three targets"
+   }
+  },
+  {
+   "id": "eah_15d",
+   "figure_key": "Einstein@Home GCT, 15-d",
+   "label": "Einstein@Home GCT, 15-d setup over the whole box (variant)",
+   "in_benchmark_table": false,
+   "in_figure_1": true,
+   "references": [
+    "MingEtAl2025"
+   ],
+   "published_configuration": {
+    "search": "Einstein@Home GCT hierarchy for the central compact object of Cas A (O3a), line-robust statistic BSGLtL",
+    "setups": [
+     {
+      "coherence_time_h": 360,
+      "segments": 12,
+      "f_hz": [
+       20,
+       500
+      ],
+      "df_hz": 4.7e-07,
+      "dfd_hz_s": 1.8e-12,
+      "dfdd_hz_s2": 7.3e-19,
+      "refinement_fd": 21,
+      "refinement_fdd": 21,
+      "mean_mismatch": 0.173,
+      "templates": 1.9e+17
+     },
+     {
+      "coherence_time_h": 240,
+      "segments": 18,
+      "f_hz": [
+       500,
+       1500
+      ],
+      "df_hz": 7e-07,
+      "dfd_hz_s": 4e-12,
+      "dfdd_hz_s2": 2.5e-18,
+      "refinement_fd": 13,
+      "refinement_fdd": 21,
+      "mean_mismatch": 0.329,
+      "templates": 2.7e+17
+     }
+    ],
+    "stage0_selection": "top 5 candidates per pixel, 1000 pixels per 0.5 Hz",
+    "follow_up": "4 stages (coherent spans increasing to the full data)",
+    "published_depth_D90": {
+     "CasA_20_500Hz": 114,
+     "CasA_500_1500Hz": 91
+    },
+    "observation": "O3a, 180 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "segment counts N = round(365 d / Tcoh); template counts N_t = templates_pub x (V_box / V_pub) x sqrt(det g_semi(Tcoh', N)) / sqrt(det g_semi(Tcoh, N_pub)), coherent results = templates_pub / (refinement_fd x refinement_fdd) x (V_box / V_pub) x sqrt(det g_coh(Tcoh')) / sqrt(det g_coh(Tcoh)) x N; V = coordinate volume of (f, fd, fdd) with fd in [-f/tau, 0] and fdd in [0, 7 f/tau^2] (published) or [0, 5 f/tau^2] (box), tau = 330 yr; g = phase metric of (f, fd, fdd) averaged over segments",
+    "setups": [
+     {
+      "coherence_time_d": 15.208333333333334,
+      "segments": 24,
+      "f_range_hz": [
+       20,
+       1500
+      ],
+      "semicoherent_templates": 3.224994696592029e+19,
+      "coherent_results": 2.1663615059913728e+17,
+      "stage0_candidates": 14800000.0
+     }
+    ],
+    "stage0_candidates_per_pixel": 5,
+    "note": "the 20-500 Hz setup (15 d coherence) applied to 20-1500 Hz, templates_pub scaled by (1500^3 - 20^3) / (500^3 - 20^3)"
+   },
+   "cost_model": {
+    "kind": "per-kernel conversion of cloud-core timings of the public code",
+    "units": {
+     "measured_on": "cloud core, public LALSuite HierarchSearchGCT (ResampBest F-statistic, BSGLtL as run by Einstein@Home, toplist recalculation)",
+     "tau_S_s": {
+      "intercept": 1.504790419161676e-09,
+      "slope_per_segment": -6.986027944111714e-13,
+      "meaning": "per fine template x segment (semicoherent sum incl. line-robust terms), = intercept + slope x N"
+     },
+     "tau_B_s": {
+      "intercept": 7.948502994011971e-08,
+      "slope_per_segment": 6.16766467065868e-10,
+      "meaning": "per fine template (BSGLtL evaluation), = intercept + slope x N"
+     },
+     "tau_F_s": {
+      "value": 1.8999999999999998e-07,
+      "meaning": "per coarse template x segment x detector (resampling F-statistic); 2 detectors"
+     },
+     "tau_R_s": {
+      "value": 0.000725,
+      "meaning": "per recalculated toplist candidate; 1e5 candidates per 50-mHz work unit over 1480 Hz"
+     },
+     "follow_up_s_per_candidate": {
+      "value": 1.6119687066666664,
+      "meaning": "follow-up stages per stage-0 candidate (demodulation F-statistic as run)"
+     },
+     "conversion": "tau_S x dram_streaming_sum, tau_B and tau_R x scalar_fp64, tau_F and follow-up x fftw_coherent_2F ratio"
+    },
+    "core_seconds": "sum over setups of N_t N tau_S + N_t tau_B + 2 N_coh tau_F + candidates x follow-up, plus 2.96e9 x tau_R (toplist recalculation)"
+   },
+   "operation_count": {
+    "lower": 2.408725552304869e+21,
+    "upper": 5.415841688260496e+21,
+    "follow_up": [
+     8.177532042240001e+17,
+     2.3045772119040003e+18
+    ],
+    "line_robust_factor": 4.58,
+    "note": "operations as implemented: N_t N x 2.56 + N_coh x 926 x b/a, + N_t x 92 at the upper price set; b/a = 2.13 (lower) / 2.33 (upper); marker = geometric mean of lower and upper sets + geometric mean of the follow-up range (1.1e3-3.1e3 flops per SFT bin read x 2.2, 3 stages per candidate); then x 4.58 for the line-robust statistic BSGLtL (measured with the public GCT code: 1.9e21 against 4.14e20 for the 2F variant)"
+   },
+   "depth": {
+    "D90": 120.65621372866396,
+    "D90_per_frequency": [
+     122.42,
+     121.18,
+     120.42,
+     119.87,
+     119.44
+    ],
+    "source": "stored output of the published-configuration sensitivity model (semicoherent chi^2 stage-0 threshold at the published selection fraction, final coherent stage at 1 % total false alarm, mismatch distribution of the published grid)",
+    "validation": "the same model gives 0.93 (Cas A 20-500 Hz) and 0.93 (500-1500 Hz) of the published O3a depths; 0.88-1.01 over the three targets"
+   }
+  },
+  {
+   "id": "weave_5d",
+   "figure_key": "Weave (LVK O4a",
+   "label": "Weave (LVK O4a), Cas A setup",
+   "in_benchmark_table": true,
+   "in_figure_1": true,
+   "references": [
+    "LVK2026SNR"
+   ],
+   "published_configuration": {
+    "search": "Weave semicoherent search of the LVK O4a supernova-remnant paper, Cas A setup",
+    "coherence_time_d": 5.0,
+    "segments_published": 47,
+    "mismatch_coherent": 0.1,
+    "mismatch_semicoherent": 0.2,
+    "f_hz": [
+     20,
+     475
+    ],
+    "tau_yr": 300,
+    "stage0_selection": "1 noise candidate per 1-Hz band",
+    "follow_up": "coherence-time doubling stages to 40 d",
+    "published_depth_D95": 87.0,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "N = round(365 d / Tcoh); A3* lattices at the published maximum mismatches (coherent 0.1, semicoherent 0.2) on the box volume with fdd in [0, 5 f/tau^2]: n = sqrt(det g) V theta / (4 pi/3 m^1.5), theta = 1.4635; coherent results = n_coh x N; 1 noise candidate per 1-Hz band at stage 0",
+    "coherence_time_d": 5.0,
+    "segments": 73,
+    "semicoherent_templates": 3.156549057699615e+18,
+    "coherent_results": 219454939169843.75,
+    "follow_up_ops": [
+     136292200703999.98,
+     384096201983999.9
+    ]
+   },
+   "cost_model": {
+    "kind": "per-kernel conversion of cloud-core timings of the public code",
+    "units": {
+     "measured_on": "cloud core, public LALSuite Weave on one Cas A-like injection box (237 d, H1+L1, 0.1 Hz x 1e-9 Hz/s, 47 segments of 5 d)",
+     "wall_single_thread_s": 1798.8093310896327,
+     "barycentring_pass_s": 4.980901999003295,
+     "semicoherent_templates": 101998786975,
+     "coherent_results": 1467620571,
+     "segments": 47,
+     "coherent_time_fraction": 0.18,
+     "coherent_time_fraction_provenance": "Callgrind decomposition of the public Weave run: 82 % semicoherent sums (XLALVectorAddREAL4), 18 % coherent F-statistic (FFTW3f + lalpulsar)",
+     "derived": "tau_term = (wall - pass - 0.18 wall) / (templates x 47); tau_coh = 0.18 wall / coherent_results; then x dram_streaming_sum and x fftw_coherent_2F"
+    },
+    "core_seconds": "templates x N x tau_term + coherent_results x tau_coh (follow-up not timed)"
+   },
+   "operation_count": {
+    "lower": 1.5672909055510205e+21,
+    "upper": 1.567392271787423e+21,
+    "follow_up": [
+     136292200703999.98,
+     384096201983999.9
+    ],
+    "callgrind_factor": 0.323,
+    "note": "operations as implemented: semicoherent templates x N x 6.8 + coherent results x (795 x 2.13 + 38) (lower) or x (925 x 2.33 + 38) (upper); marker = geometric mean of lower and upper + geometric mean of the follow-up range; then x 0.323 (measured 2.192 operations per semicoherent term with Callgrind on the public lalpulsar_Weave, against 6.8)"
+   },
+   "depth": {
+    "D90": 94.93747451349095,
+    "D90_per_frequency": [
+     97.01,
+     95.84,
+     95.16,
+     94.68,
+     94.32,
+     94.02,
+     93.77
+    ],
+    "source": "stored output of the published-configuration sensitivity model (stage-0 threshold at 1 noise candidate per Hz, lossless follow-up, final coherent stage at 1 % total false alarm)",
+    "validation": "the model gives 0.94 (Cas A), 0.93 (Vela Jr), 0.94 (G347.3) of the published O4a D95"
+   }
+  },
+  {
+   "id": "weave_7p5d",
+   "figure_key": "Weave, Vela Jr",
+   "label": "Weave, Vela Jr / G347.3 setup (variant)",
+   "in_benchmark_table": false,
+   "in_figure_1": true,
+   "references": [
+    "LVK2026SNR"
+   ],
+   "published_configuration": {
+    "search": "Weave semicoherent search of the LVK O4a supernova-remnant paper, Vela Jr / G347.3 setup",
+    "coherence_time_d": 7.5,
+    "segments_published": 32,
+    "mismatch_coherent": 0.1,
+    "mismatch_semicoherent": 0.2,
+    "f_hz": [
+     20,
+     475
+    ],
+    "tau_yr": 690,
+    "stage0_selection": "1 noise candidate per 1-Hz band",
+    "follow_up": "coherence-time doubling stages to 240 d",
+    "published_depth_D95": 93.2,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "N = round(365 d / Tcoh); A3* lattices at the published maximum mismatches (coherent 0.1, semicoherent 0.2) on the box volume with fdd in [0, 5 f/tau^2]: n = sqrt(det g) V theta / (4 pi/3 m^1.5), theta = 1.4635; coherent results = n_coh x N; 1 noise candidate per 1-Hz band at stage 0",
+    "coherence_time_d": 7.448979591836735,
+    "segments": 49,
+    "semicoherent_templates": 1.0431678742874784e+19,
+    "coherent_results": 1610568720435184.2,
+    "follow_up_ops": [
+     136292200703999.98,
+     384096201983999.9
+    ]
+   },
+   "cost_model": {
+    "kind": "per-kernel conversion of cloud-core timings of the public code",
+    "units": {
+     "measured_on": "cloud core, public LALSuite Weave on one Cas A-like injection box (237 d, H1+L1, 0.1 Hz x 1e-9 Hz/s, 47 segments of 5 d)",
+     "wall_single_thread_s": 1798.8093310896327,
+     "barycentring_pass_s": 4.980901999003295,
+     "semicoherent_templates": 101998786975,
+     "coherent_results": 1467620571,
+     "segments": 47,
+     "coherent_time_fraction": 0.18,
+     "coherent_time_fraction_provenance": "Callgrind decomposition of the public Weave run: 82 % semicoherent sums (XLALVectorAddREAL4), 18 % coherent F-statistic (FFTW3f + lalpulsar)",
+     "derived": "tau_term = (wall - pass - 0.18 wall) / (templates x 47); tau_coh = 0.18 wall / coherent_results; then x dram_streaming_sum and x fftw_coherent_2F"
+    },
+    "core_seconds": "templates x N x tau_term + coherent_results x tau_coh (follow-up not timed)"
+   },
+   "operation_count": {
+    "lower": 3.4786238152800034e+21,
+    "upper": 3.4793677369719726e+21,
+    "follow_up": [
+     136292200703999.98,
+     384096201983999.9
+    ],
+    "callgrind_factor": 0.323,
+    "note": "operations as implemented: semicoherent templates x N x 6.8 + coherent results x (795 x 2.13 + 38) (lower) or x (925 x 2.33 + 38) (upper); marker = geometric mean of lower and upper + geometric mean of the follow-up range; then x 0.323 (measured 2.192 operations per semicoherent term with Callgrind on the public lalpulsar_Weave, against 6.8)"
+   },
+   "depth": {
+    "D90": 101.48420614977175,
+    "D90_per_frequency": [
+     103.69,
+     102.45,
+     101.72,
+     101.21,
+     100.82,
+     100.51,
+     100.24
+    ],
+    "source": "stored output of the published-configuration sensitivity model (stage-0 threshold at 1 noise candidate per Hz, lossless follow-up, final coherent stage at 1 % total false alarm)",
+    "validation": "the model gives 0.94 (Cas A), 0.93 (Vela Jr), 0.94 (G347.3) of the published O4a D95"
+   }
+  },
+  {
+   "id": "viterbi_reference",
+   "figure_key": "Viterbi HMM",
+   "label": "Viterbi single-harmonic tracker, our reference C implementation",
+   "in_benchmark_table": false,
+   "in_figure_1": false,
+   "references": [
+    "LVK2026SNR"
+   ],
+   "published_configuration": {
+    "search": "single-harmonic Viterbi (SHV) tracking search of the LVK O4a supernova-remnant paper",
+    "coherence_time": "Tcoh = 1/sqrt(2 |fd|) per band",
+    "transition": "+-1 frequency bin per step",
+    "published_depth_D95_VelaJr_200Hz": 28.2,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "Tcoh(f) = sqrt(tau / (2 f)) per band (0.5-4 h on the box), random walk of +-1 bin per step, 1 % total false alarm; cells = 2 x 1480 x 365 d",
+    "bands": [
+     {
+      "f_hz": 25.0,
+      "coherence_time_h": 4.00886517608163,
+      "steps": 2185,
+      "weight": 0.013513513513513514,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       0.953125,
+       0.828125,
+       0.625,
+       0.5
+      ]
+     },
+     {
+      "f_hz": 60.0,
+      "coherence_time_h": 2.587711344025836,
+      "steps": 3385,
+      "weight": 0.04054054054054054,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       0.96875,
+       0.859375,
+       0.625,
+       0.453125,
+       0.359375
+      ]
+     },
+     {
+      "f_hz": 150.0,
+      "coherence_time_h": 1.6366123548354388,
+      "steps": 5352,
+      "weight": 0.10135135135135136,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       0.90625,
+       0.890625,
+       0.625,
+       0.4375,
+       0.25,
+       0.15625
+      ]
+     },
+     {
+      "f_hz": 400.0,
+      "coherence_time_h": 1.0022162940204076,
+      "steps": 8740,
+      "weight": 0.23648648648648649,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       0.9375,
+       0.828125,
+       0.609375,
+       0.359375,
+       0.1875,
+       0.140625,
+       0.015625
+      ]
+     },
+     {
+      "f_hz": 900.0,
+      "coherence_time_h": 0.6681441960136051,
+      "steps": 13110,
+      "weight": 0.3716216216216216,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       0.921875,
+       0.890625,
+       0.765625,
+       0.578125,
+       0.4375,
+       0.203125,
+       0.109375,
+       0.03125,
+       0.0
+      ]
+     },
+     {
+      "f_hz": 1400.0,
+      "coherence_time_h": 0.5357071428095231,
+      "steps": 16352,
+      "weight": 0.23648648648648649,
+      "pd": [
+       1.0,
+       1.0,
+       1.0,
+       0.90625,
+       0.875,
+       0.734375,
+       0.625,
+       0.46875,
+       0.3125,
+       0.140625,
+       0.0625,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "band_edges_hz": [
+     20,
+     40,
+     100,
+     250,
+     600,
+     1150,
+     1500
+    ],
+    "D_grid": [
+     4.0,
+     5.0,
+     6.0,
+     7.0,
+     8.0,
+     9.0,
+     10.0,
+     12.0,
+     14.0,
+     18.0,
+     22.0,
+     26.0,
+     30.0
+    ],
+    "cells": 93346560000.0,
+    "reads": 93346560000.0
+   },
+   "cost_model": {
+    "kind": "reference C implementation timed on the former core",
+    "search_s_per_injection_box": 1.12108647916466,
+    "injection_box_cells": 40884480,
+    "injection_box_note": "416 steps x 98280 frequency cells (1.15 Hz Vela Jr injection box)",
+    "core_seconds": "search_s x cells / injection_box_cells + samples x pass"
+   },
+   "operation_count": {
+    "lower": 59368412160000.0,
+    "upper": 61608729600000.0,
+    "note": "cells x (625 + 10) + reads (lower), cells x (629 + 30) + reads (upper): LALSuite resampling F-statistic 625-629 operations per FFT bin plus 10-30 per tracker cell; marker = geometric mean, plus 202 operations per complex sample for the barycentring pass (9.341e10 samples)",
+    "pass_ops_per_sample": 202.0,
+    "cost_incl_stored": 79347118342629.39
+   },
+   "depth": {
+    "D90": 8.918559997920019,
+    "source": "Monte Carlo of the tracker on the box (64 trials per grid point and band); D90 recomputed from the stored detection probabilities by log-linear interpolation of the band-weighted average",
+    "validation": "model / published 0.93 for Vela Jr at 200 Hz"
+   }
+  },
+  {
+   "id": "viterbi_public",
+   "figure_key": "Viterbi (public code)",
+   "label": "Viterbi (public code)",
+   "in_benchmark_table": true,
+   "in_figure_1": true,
+   "references": [
+    "LVK2026SNR"
+   ],
+   "published_configuration": {
+    "search": "single-harmonic Viterbi (SHV) tracking search of the LVK O4a supernova-remnant paper",
+    "coherence_time": "Tcoh = 1/sqrt(2 |fd|) per band",
+    "transition": "+-1 frequency bin per step",
+    "published_depth_D95_VelaJr_200Hz": 28.2,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "as the reference implementation (same box cells)",
+    "cells": 93346560000.0
+   },
+   "cost_model": {
+    "kind": "public codes timed on the former core on one Vela Jr injection box",
+    "codes": "LALSuite 8.0.2 F-statistic called in-process once per coherent segment (DemodBest, ComputeFstatistic_v2 defaults) + the Melbourne CUDA Viterbi tracker (GPU kernel time counted)",
+    "front_end_s_per_injection_box": 30.195782381808385,
+    "tracker_gpu_s_per_injection_box": 0.4838682403564453,
+    "injection_box_cells": 40884480,
+    "core_seconds": "(front_end_s / injection_box_cells) x cells + tracker_gpu_s x cells / injection_box_cells",
+    "as_published_variant": "one ComputeFstatistic_v2 process per segment (published pipeline layout) takes 341 s per injection box instead of 30.2 s; not used for the marker"
+   },
+   "operation_count": {
+    "rule": "reference-implementation operations x (public core-hours / reference core-hours); no instruction count of the LALSuite code",
+    "value_stored": 1488499288407830.2
+   },
+   "depth": {
+    "D90": 9.085044010362793,
+    "source": "reference-implementation D90 x measured ratio of public / reference D90 at 1 % false alarm on the same injection box",
+    "injection_box_D90_public": 48.39361573683599,
+    "injection_box_D90_reference": 47.50679963387685
+   }
+  },
+  {
+   "id": "fh_reference",
+   "figure_key": "BSD FrequencyHough",
+   "label": "band-sampled FrequencyHough, our reference implementation",
+   "in_benchmark_table": false,
+   "in_figure_1": false,
+   "references": [
+    "LVK2026SNR",
+    "AstoneEtAl2014"
+   ],
+   "published_configuration": {
+    "search": "band-sampled-data FrequencyHough search of the LVK O4a supernova-remnant paper",
+    "fft_length": "17.8-3.3 h (8 h at 100 Hz)",
+    "over_resolution_f": 10,
+    "over_resolution_fd": 2,
+    "fdd": "0 (age >= 3.8 kyr)",
+    "candidates": "per-detector candidates + coincidences, critical ratio 4.74-4.87",
+    "published_depth_D95_VelaJr_200Hz": 59.1,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "Tfft(f) = min(8 h sqrt(100 Hz / f), sqrt(tau / f)); grid df = 1/(10 Tfft), dfd = 1/(2 Tfft T), dfdd = 4/(2 Tfft T^2) (fdd layers added for the box; the published search assumes fdd = 0); peakmap threshold 2.5 (local maxima); 75 frequency bands over 20-1500 Hz",
+    "templates_per_detector": 57693682693397.19,
+    "Tfft_h_range": [
+     0.7319152956456095,
+     6.338572394474958
+    ]
+   },
+   "cost_model": {
+    "kind": "reference C implementation timed on the former core on one Vela Jr injection box",
+    "peakmap_s": 0.6826835800893605,
+    "hough_s": 12.898702136877546,
+    "candidates_s": 0.4821964719913012,
+    "peak_scale": 0.9399975516342841,
+    "peak_scale_note": "4.30e6 peaks in the published-like injection box / 2 x 2287240 in the timed synthetic box",
+    "injection_box_operations": 105642796508.775,
+    "injection_box_operations_note": "Callgrind instruction-based operation count of the search kernels on the injection box",
+    "box_operations_excl_pass": {
+     "lower": 2.369239438020166e+16,
+     "upper": 4.736610245137723e+16,
+     "hough_update_factor": 1.9,
+     "note": "peaks x fd x fdd templates x (4-8 operations per increment) + map integration + FFTs + reads; geometric mean x 1.9 (measured 12.2 instructions per Hough update in the reference implementation against the assumed 4-8)"
+    },
+    "core_seconds": "(peakmap + hough x peak_scale + candidates) x box_operations / injection_box_operations + samples x pass"
+   },
+   "operation_count": {
+    "rule": "box_operations_excl_pass x 1.9 + 202 operations per complex sample (barycentring pass)"
+   },
+   "depth": {
+    "D90": 43.55676852210226,
+    "D90_model": 37.228007283848086,
+    "measured_depth_factor": 1.17,
+    "source": "number-count model of the box (stored output) x 1.17 (depth of the reference implementation measured with injections against the model)"
+   }
+  },
+  {
+   "id": "fh_public_cpu",
+   "figure_key": "FrequencyHough (public code, CPU)",
+   "label": "FrequencyHough (public CPU code)",
+   "in_benchmark_table": true,
+   "in_figure_1": true,
+   "references": [
+    "LVK2026SNR",
+    "AstoneEtAl2014"
+   ],
+   "published_configuration": {
+    "search": "band-sampled-data FrequencyHough search of the LVK O4a supernova-remnant paper",
+    "fft_length": "17.8-3.3 h (8 h at 100 Hz)",
+    "over_resolution_f": 10,
+    "over_resolution_fd": 2,
+    "fdd": "0 (age >= 3.8 kyr)",
+    "candidates": "per-detector candidates + coincidences, critical ratio 4.74-4.87",
+    "published_depth_D95_VelaJr_200Hz": 59.1,
+    "observation": "O4a, 237 d, H1+L1"
+   },
+   "box_scaling": {
+    "rule": "as the reference implementation"
+   },
+   "cost_model": {
+    "kind": "public Rome FrequencyHough code (gpu-frequencyhough 2.0, NumPy CPU path) timed on the former core on Vela Jr injection boxes",
+    "note": "the public code starts from peakmaps: barycentring pass, peakmap and candidate selection are the reference implementation's (the band-sampled-data front end is public only as MATLAB code)",
+    "hough_public_s": 153.65906677697785,
+    "hough_reference_s": 16.921208777464926,
+    "core_seconds": "(peakmap + hough x peak_scale x hough_public / hough_reference + candidates) x box_operations / injection_box_operations + samples x pass"
+   },
+   "operation_count": {
+    "rule": "reference-implementation operations x (public core-hours / reference core-hours)",
+    "value_stored": 5.331356111090403e+17
+   },
+   "depth": {
+    "D90": 45.061992359591386,
+    "source": "reference-implementation D90 x measured ratio public / reference D90 at 1 % false alarm per box (100 noise boxes, 400 injection windows)",
+    "injection_box_D90_public": 45.687694305866046,
+    "injection_box_D90_reference": 44.16156989484745
+   }
+  },
+  {
+   "id": "pystoch",
+   "figure_key": "PyStoch",
+   "label": "PyStoch (radiometer)",
+   "in_benchmark_table": true,
+   "in_figure_1": true,
+   "references": [
+    "AinEtAl2018",
+    "LVK2026SNR"
+   ],
+   "published_configuration": {
+    "search": "PyStoch narrow-band radiometer on sidereally folded cross-correlation data (LVK O4a supernova-remnant paper)",
+    "segments": "192-s CSDs (96-s step), coarse-grained to 1/32 Hz",
+    "folding": "898 sidereal bins of one sidereal day",
+    "bin_combination": "adjacent 1/32-Hz bins combined up to Nmax(f) to collect the spin-down drift",
+    "published_depth_VelaJr_best": 36.5,
+    "observation": "O4a, H1+L1"
+   },
+   "box_scaling": {
+    "segments": 191637.61189059098,
+    "coincident_fraction": 0.5826754975504854,
+    "T_coinc_s": 18387840.2814992,
+    "frequency_bins": 47360,
+    "Nmax_1500Hz": 78,
+    "note": "analysed 192-s segments of the one-year box at duty 0.75 (coincident fraction of the two detectors 0.583)"
+   },
+   "cost_model": {
+    "kind": "public pygwb 1.5.1 front end and PyStoch 1.0.2 kernel timed on the former core",
+    "front_end_s": 6.023055693600327,
+    "front_end_segments_in_job": 21,
+    "front_end_parts_s": {
+     "preprocess_2det_s": 2.2688749788794667,
+     "csd_s": 1.96256262389943,
+     "psd_welch_2det_s": 1.6558815608732402,
+     "psd_avg_s": 0.09005722613073885,
+     "fold_s": 0.045679303817451
+    },
+    "dirty_map_s_in_job": 17.27640037611127,
+    "frequency_bins_in_job": 54593,
+    "geometry_s": 1.4483556819614023,
+    "core_seconds": "front_end_s / segments_in_job x segments + dirty_map_s x 47360 / frequency_bins_in_job + geometry_s"
+   },
+   "operation_count": {
+    "rule": "counted per operation: 1 per sample read, 2 per FIR multiply-add, 8 (N/2) log2(N/2) per real FFT of N samples (input 16384 Hz decimated to 4096 Hz, FIR 81 taps, 8th-order high-pass filtfilt, 192-s CSD FFTs, Welch PSDs of 11 x 32 s), CSD product, PSD averaging and folding per pair, then 898 x 47360 x 32 for the map and 47360 x (Nmax + 1) x 4 for the bin combination",
+    "value_stored": 106852433481405.27
+   },
+   "depth": {
+    "D90": 5.434863035321901,
+    "source": "stored output of the radiometer model calibrated on PyStoch Monte Carlo injections (agreeing within 4 %), sky-averaged; spin-down dispersion across 1/32-Hz bins caps the depth",
+    "pd_table": {
+     "0.8": 1.0,
+     "1.0": 1.0,
+     "1.25": 1.0,
+     "1.5": 1.0,
+     "1.75": 1.0,
+     "2.0": 1.0,
+     "2.5": 1.0,
+     "3.0": 1.0,
+     "3.5": 0.996,
+     "4.0": 0.989,
+     "4.5": 0.9625,
+     "5.0": 0.935,
+     "5.5": 0.895,
+     "6.0": 0.85,
+     "6.5": 0.7985,
+     "7.0": 0.751,
+     "7.5": 0.7035,
+     "8.0": 0.6535,
+     "9.0": 0.5685,
+     "10.0": 0.475,
+     "11.0": 0.3955,
+     "12.0": 0.322,
+     "14.0": 0.215,
+     "16.0": 0.133
+    }
+   }
+  }
+ ],
+ "native_box_depth_checks": {
+  "meaning": "the published-configuration sensitivity model applied to the published (native) search boxes, model depth / published depth",
+  "einstein_at_home_O3a_D90": {
+   "CasA_lo": 0.9266236492869273,
+   "CasA_hi": 0.9328550123275372,
+   "VelaJr_lo": 0.8777900514651105,
+   "VelaJr_hi": 0.9494637590448671,
+   "G347_lo": 1.007388732857685,
+   "G347_hi": 0.9470208675382048
+  },
+  "einstein_at_home_O2_CasA_D90": 1.1492254711625267,
+  "weave_O4a_D95": {
+   "CasA": 0.935606067249811,
+   "VelaJr": 0.9298283145482156,
+   "G347.3": 0.9435199532538421
+  },
+  "viterbi_VelaJr_200Hz_D95": 1.0700701254201983,
+  "frequencyhough_VelaJr_200Hz_D95": 0.6816296955851644,
+  "frequencyhough_note": "the number-count model of band-sampled FrequencyHough is pessimistic (0.68); the markers use the injection-measured depth of the reference implementation (x 1.17 of the model) and the measured public / reference depth ratio instead",
+  "pystoch_note": "radiometer model calibrated on PyStoch Monte Carlo injections, agreeing within 4 % on the injection boxes"
+ },
+ "stored_markers_read_by_figure": {
+  "note": "the Fig. 1 script reads these stored values (former-core core-hours) and multiplies them by MACH",
+  "files": [
+   "benchmark/wall_model.json (markers: Einstein@Home and Weave)",
+   "benchmark/public_code_markers.json (Viterbi and FrequencyHough public codes, key fig2_core_h)",
+   "benchmark/pystoch_marker.json (key fig2_core_h)",
+   "benchmark/kaggle_markers.json (Kaggle open markers)"
+  ]
+ }
+}

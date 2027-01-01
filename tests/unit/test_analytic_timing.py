@@ -120,6 +120,7 @@ def test_analytic_timing_derivative_consistency():
     assert np.max(np.abs(an.ddelay[1:-1] - fd)) < 1e-10
 
 
+@pytest.mark.timeout(300)   # ~45 s on a fast core, ~100 s on a slow desktop core (plan_search + two runs)
 def test_analytic_vs_lal_injection_stat_agreement():
     """End-to-end noiseless injection 2F with timing='analytic' matches bundled LAL DE405 to < 1e-3."""
     lal_tabs = ephem.load(LAL_FIXTURE)

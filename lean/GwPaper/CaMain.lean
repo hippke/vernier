@@ -10,7 +10,7 @@ import GwPaper.CaShift
 /-!
 # Ca: the field model M_IQ — existence, laws, likelihood ratio, jet (frozen interface)
 
-Source: U5 PROOFS Sect. 1, U7 Lemma T1, U9 Sect. 1.1.
+Source: the U5 correlated-field notes, Sect. 1, U7 Lemma T1, U9 Sect. 1.1.
 These statements are FROZEN (used by Cb, Cg, Ch, Ci). Proof plans are in the design notes.
 -/
 

@@ -198,6 +198,7 @@ def test_g2b_panel_small_plans_match_cpu(tmp_path, name, rel, thr_override):
         ll.lib.vn_gpu_exec_set_mode(prev_mode)
 
 
+@pytest.mark.timeout(600)   # declare-follow: the b1e12 slice overflows its caps in noise (CPU side ~50 s)
 def test_g2b_b1e12_4stage_with_lazy_zoom_and_i100_match_cpu(tmp_path):
     """Multi-stage panel plans b1e12 (incl. lazy zoom stage 3) and t1_i100 match CPU at fp32 tolerance."""
     ll = _gpu_ll()

@@ -16,6 +16,18 @@ import pytest
 from vernier import cert as C
 from vernier import lean_emit as LE
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _offbin_audit_mode():
+    """Off-bin shift law: per-detector fixture plans certify through the twins path only in the audit mode (product law); the
+    default fails closed there (tests/unit/test_offbin.py). This module tests other certificate machinery.
+    Module scope: the module-scoped certificate fixtures run in audit mode too."""
+    mp = pytest.MonkeyPatch()
+    mp.setenv("VERNIER_OFFBIN", "off")
+    yield
+    mp.undo()
+
+
 DATA = Path(__file__).resolve().parent / "test_cert_data" / "stored_designs.json"
 
 

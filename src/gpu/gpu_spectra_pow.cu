@@ -1083,7 +1083,8 @@ extern "C" vn_status vn_gpu_spec_fft_seg(const vn_spectra_spec *spec, const vn_b
     size_t per_seg_fft = (size_t)n_det * (size_t)Nf * sizeof(cufftComplex);
     /* Keep d_fft L2-resident (8 MiB on tight cards; 64 MiB on >= 12 GiB GPUs to eliminate hundreds of tiny launches). */
     size_t used = vn_gpu_vram_used(), budget = vn_gpu_vram_budget();
-    size_t slab_cap = (budget >= (12ULL << 30)) ? (64ULL << 20) : (8ULL << 20);
+    const char *slab_env = getenv("VERNIER_GPU_SLAB_MB");
+    size_t slab_cap = (budget >= (12ULL << 30) || (slab_env && *slab_env)) ? vn_gpu_slab_cap_high() : (8ULL << 20);
     size_t rem = (budget > used + (64ULL << 20)) ? (budget - used - (64ULL << 20)) : (64ULL << 20);
     if (slab_cap > rem / 2) slab_cap = rem / 2;
     if (slab_cap < per_seg_fft) slab_cap = per_seg_fft;
@@ -1486,10 +1487,400 @@ static uint64_t sca_hash_geom(const double *col_fd, const int32_t *Rc, int32_t n
     return h;
 }
 
+/* ==== Antenna 'f' (spec->antenna == VN_ANT_F): CUDA port of sc_a_fast_f (src/spectra/sc_a.c) ===============
+ * Same algorithm as the CPU path, per segment s:
+ *   1. per-sample antenna matrix M_j = sum_{X valid} (a~_X, b~_X)(a~_X, b~_X)^T and its cosine harmonics
+ *      c_0 = sum_j M_j, c_k = 2 sum_j M_j cos(2 pi k j / Nf), k = 1..2Rmax+1 (k_scf_harm: fp32 per thread, fp64 block
+ *      and chunk sums; the chunks are summed on the host in a fixed order, so the result is deterministic);
+ *   2. host: principal axes (u1, u2) of c_0, scales s_i = (lambda_i / len)^(-1/2), channel 2 dropped when
+ *      lambda_2 <= 1e-10 lambda_1, rotated harmonic sums h11 / h22 / h12 and per column the 2x2 inverse-covariance
+ *      weights of the bin and half-bin outputs (bit-identical fp64 formulas to the CPU path; taps / Ab / Ah from the
+ *      cuda_sc_a host tap cache);
+ *   3. k_scf_prep: the two rotated, scaled channels y_i[j] = sum_{X valid} (c_i0 a~_X + c_i1 b~_X) z_X[j] with the
+ *      sub-bin ramp and the mod-Nf fold, one batched cuFFT over (segment, channel);
+ *   4. k_scf_extract: bin / half-bin chirp filters of both channels and 2 F^H E^-1 F = p|F1|^2 + q|F2|^2 + r Re(F1 F2*).
+ * Inactive segments (no detector data) give zero rows and seg_active = 0, as on the CPU. fp32 output only. */
+#define VN_SCF_CHUNKS 16
+
+__global__ void k_scf_harm(const float *__restrict__ w, int64_t bs_stride,
+                           const uint64_t *__restrict__ valid, int64_t n_words, int32_t n_det,
+                           const int64_t *__restrict__ j0s, const int64_t *__restrict__ j1s,
+                           int64_t Nf, int32_t n_harm, double *__restrict__ part) {
+    const int32_t chunk = (int32_t)blockIdx.x, k = (int32_t)blockIdx.y, s = (int32_t)blockIdx.z;
+    const int64_t a = j0s[s], len = j1s[s] - a;
+    const float fNf = (float)Nf;
+    float sA = 0.0f, sB = 0.0f, sC = 0.0f;
+    for (int64_t j = (int64_t)chunk * blockDim.x + threadIdx.x; j < len; j += (int64_t)VN_SCF_CHUNKS * blockDim.x) {
+        float qA = 0.0f, qB = 0.0f, qC = 0.0f;
+        for (int32_t d = 0; d < n_det; d++) {
+            if (!dev_bs_valid(valid, d, n_words, a + j)) continue;
+            const float x = __ldg(w + ((size_t)d * 2 + 0) * (size_t)bs_stride + (size_t)(a + j));
+            const float y = __ldg(w + ((size_t)d * 2 + 1) * (size_t)bs_stride + (size_t)(a + j));
+            qA = fmaf(x, x, qA); qB = fmaf(y, y, qB); qC = fmaf(x, y, qC);
+        }
+        float cs = 1.0f;
+        if (k > 0) {
+            const int64_t m = ((int64_t)k * (j % Nf)) % Nf;
+            cs = cospif(__fdiv_rn((float)(2 * m), fNf));
+        }
+        sA = fmaf(qA, cs, sA); sB = fmaf(qB, cs, sB); sC = fmaf(qC, cs, sC);
+    }
+    __shared__ double red[3][256];
+    red[0][threadIdx.x] = (double)sA; red[1][threadIdx.x] = (double)sB; red[2][threadIdx.x] = (double)sC;
+    __syncthreads();
+    for (int o = (int)blockDim.x / 2; o > 0; o >>= 1) {
+        if ((int)threadIdx.x < o) {
+            red[0][threadIdx.x] += red[0][threadIdx.x + o];
+            red[1][threadIdx.x] += red[1][threadIdx.x + o];
+            red[2][threadIdx.x] += red[2][threadIdx.x + o];
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        double *p = part + (((size_t)s * (size_t)n_harm + (size_t)k) * VN_SCF_CHUNKS + (size_t)chunk) * 3u;
+        p[0] = red[0][0]; p[1] = red[1][0]; p[2] = red[2][0];
+    }
+}
+
+/* task.det = channel (0, 1); coef[s][4] = (c10, c11, c20, c21) */
+__global__ void k_scf_prep(const float *__restrict__ bs_re, const float *__restrict__ bs_im, int64_t bs_stride,
+                           const float *__restrict__ w, const uint64_t *__restrict__ valid, int64_t n_words,
+                           int32_t n_det, const vn_pow_task_t *__restrict__ tasks, const float *__restrict__ coef,
+                           int32_t n_tasks, int64_t Nf, cufftComplex *__restrict__ fft_buf) {
+    const int32_t t = (int32_t)blockIdx.y;
+    const int64_t r = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
+    if (t >= n_tasks || r >= Nf) return;
+    const vn_pow_task_t T = tasks[t];
+    if (r >= T.len) {
+        fft_buf[(size_t)t * (size_t)Nf + (size_t)r] = make_float2(0.0f, 0.0f);
+        return;
+    }
+    const float c0 = coef[(size_t)T.seg * 4u + 2u * (size_t)T.det + 0u];
+    const float c1 = coef[(size_t)T.seg * 4u + 2u * (size_t)T.det + 1u];
+    float sr = 0.0f, si = 0.0f;
+    for (int64_t j = r; j < T.len; j += Nf) {
+        const int64_t pos = T.j0 + j;
+        float yr = 0.0f, yi = 0.0f;
+        for (int32_t d = 0; d < n_det; d++) {
+            if (!dev_bs_valid(valid, d, n_words, pos)) continue;
+            const float g = c0 * __ldg(w + ((size_t)d * 2 + 0) * (size_t)bs_stride + (size_t)pos) +
+                            c1 * __ldg(w + ((size_t)d * 2 + 1) * (size_t)bs_stride + (size_t)pos);
+            yr = fmaf(g, __ldg(bs_re + (size_t)d * (size_t)bs_stride + (size_t)pos), yr);
+            yi = fmaf(g, __ldg(bs_im + (size_t)d * (size_t)bs_stride + (size_t)pos), yi);
+        }
+        if (T.u_fft == 0.0) {
+            sr += yr; si += yi;
+        } else {
+            float rr, ri;
+            sincospif(2.0f * (T.step_f * (float)j), &ri, &rr);
+            sr = fmaf(yr, rr, fmaf(-yi, ri, sr));
+            si = fmaf(yr, ri, fmaf( yi, rr, si));
+        }
+    }
+    fft_buf[(size_t)t * (size_t)Nf + (size_t)r] = make_float2(sr, si);
+}
+
+__device__ __forceinline__ void scf_dev_filt(const cufftComplex *__restrict__ row, int64_t k0, int64_t k1,
+                                             int64_t k_base, int64_t Nf, int32_t fast_wrap, int32_t R,
+                                             const float *__restrict__ gc, const float *__restrict__ hc,
+                                             float *zr_o, float *zi_o, float *yr_o, float *yi_o) {
+    cufftComplex z0 = __ldg(row + k0);
+    cufftComplex z1 = __ldg(row + k1);
+    float zr = gc[0] * z0.x, zi = gc[0] * z0.y;
+    float yr = hc[0] * (z0.x - z1.x), yi = hc[0] * (z0.y - z1.y);
+    float cr = z1.x, ci = z1.y;
+    for (int32_t m = 1; m <= R; m++) {
+        int64_t km = fast_wrap ? ((k0 - m < 0) ? (k0 - m + Nf) : (k0 - m)) : dev_wrap_bin(k_base - m, Nf);
+        cufftComplex zm = __ldg(row + km);
+        float sr = zm.x + cr, si = zm.y + ci;
+        float gmr = gc[2 * m + 0], gmi = gc[2 * m + 1];
+        zr = fmaf(gmr, sr, fmaf(-gmi, si, zr));
+        zi = fmaf(gmr, si, fmaf( gmi, sr, zi));
+        int64_t kp = fast_wrap ? ((k0 + 1 + m >= Nf) ? (k0 + 1 + m - Nf) : (k0 + 1 + m)) : dev_wrap_bin(k_base + 1 + m, Nf);
+        cufftComplex zp = __ldg(row + kp);
+        cr = zp.x; ci = zp.y;
+        float dr = zm.x - cr, di = zm.y - ci;
+        float hmr = hc[2 * m + 0], hmi = hc[2 * m + 1];
+        yr = fmaf(hmr, dr, fmaf(-hmi, di, yr));
+        yi = fmaf(hmr, di, fmaf( hmi, dr, yi));
+    }
+    *zr_o = zr; *zi_o = zi; *yr_o = yr; *yi_o = yi;
+}
+
+/* fft_buf rows (2 bi, 2 bi + 1) = channels 1, 2 of batch segment bi; wts[s][c][6] = (pb, qb, rb, ph, qh, rh) */
+__global__ void k_scf_extract(const cufftComplex *__restrict__ fft_buf, const int64_t *__restrict__ seg_k_fft_lo,
+                              const int32_t *__restrict__ seg_ids, const float *__restrict__ gt,
+                              const float *__restrict__ ht, const int32_t *__restrict__ Rc, int32_t tap_stride2,
+                              const float *__restrict__ wts, int32_t batch_seg, int32_t n_col, int64_t Nf,
+                              int64_t row_len, int64_t stride, int32_t pad_odd, int32_t fast_wrap,
+                              float *__restrict__ out_data) {
+    const int32_t bc = (int32_t)blockIdx.y;
+    const int32_t bi = bc / n_col, c = bc % n_col;
+    const int64_t p = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
+    const int64_t n_pairs = (row_len + (int64_t)pad_odd + 1) / 2;
+    const int64_t s_pairs = (stride + (int64_t)pad_odd + 1) / 2;
+    if (bi >= batch_seg || p >= s_pairs) return;
+    const int32_t s = seg_ids[bi];
+    float *dst = out_data + ((size_t)s * (size_t)n_col + (size_t)c) * (size_t)stride;
+    const int64_t j_even = 2 * p - (int64_t)pad_odd, j_odd = j_even + 1;
+    float vb = 0.0f, vh = 0.0f;
+    if (p < n_pairs) {
+        const float *W = wts + ((size_t)s * (size_t)n_col + (size_t)c) * 6u;
+        const float pb = W[0], qb = W[1], rb = W[2], ph = W[3], qh = W[4], rh = W[5];
+        if (pb != 0.0f || ph != 0.0f) {
+            const int32_t R = Rc[c];
+            const float *gc = gt + (size_t)c * (size_t)tap_stride2;
+            const float *hc = ht + (size_t)c * (size_t)tap_stride2;
+            const int64_t k_base = seg_k_fft_lo[bi] + p;
+            const int64_t k0 = fast_wrap ? ((k_base >= Nf) ? (k_base - Nf) : k_base) : dev_wrap_bin(k_base, Nf);
+            const int64_t k1 = fast_wrap ? ((k0 + 1 < Nf) ? (k0 + 1) : 0) : dev_wrap_bin(k_base + 1, Nf);
+            float zr1, zi1, yr1, yi1, zr2 = 0.0f, zi2 = 0.0f, yr2 = 0.0f, yi2 = 0.0f;
+            scf_dev_filt(fft_buf + (size_t)(2 * bi) * (size_t)Nf, k0, k1, k_base, Nf, fast_wrap, R, gc, hc,
+                         &zr1, &zi1, &yr1, &yi1);
+            if (qb != 0.0f || qh != 0.0f || rb != 0.0f || rh != 0.0f)
+                scf_dev_filt(fft_buf + (size_t)(2 * bi + 1) * (size_t)Nf, k0, k1, k_base, Nf, fast_wrap, R, gc, hc,
+                             &zr2, &zi2, &yr2, &yi2);
+            vb = pb * (zr1 * zr1 + zi1 * zi1) + qb * (zr2 * zr2 + zi2 * zi2) + rb * (zr1 * zr2 + zi1 * zi2);
+            vh = ph * (yr1 * yr1 + yi1 * yi1) + qh * (yr2 * yr2 + yi2 * yi2) + rh * (yr1 * yr2 + yi1 * yi2);
+        }
+    }
+    if (j_even >= 0 && j_even < stride) dst[j_even] = (j_even < row_len) ? vb : 0.0f;
+    if (j_odd  >= 0 && j_odd  < stride) dst[j_odd]  = (j_odd  < row_len) ? vh : 0.0f;
+}
+
+/* 2x2 inverse-covariance weights, identical to scf_weights (src/spectra/sc_a.c) */
+static void scf_host_weights(double e11, double e22, double e12, int two, float *p, float *q, float *r) {
+    if (!two) {
+        *p = (e11 > 1e-300) ? (float)(2.0 / e11) : 0.0f;
+        *q = 0.0f; *r = 0.0f;
+        return;
+    }
+    double det = e11 * e22 - e12 * e12;
+    if (!(det > 1e-300 * (e11 * e22 + 1e-300))) {
+        *p = (e11 > 1e-300) ? (float)(2.0 / e11) : 0.0f;
+        *q = 0.0f; *r = 0.0f;
+        return;
+    }
+    *p = (float)(2.0 * e22 / det);
+    *q = (float)(2.0 * e11 / det);
+    *r = (float)(-4.0 * e12 / det);
+}
+
+static vn_status scf_run(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_gpu_spec_geom *g,
+                         vn_segspectra *out, vn_counters *cnt, const int32_t *h_Rc, int32_t Rmax,
+                         const vn_sca_tap_cache_t *ce, uint64_t taps_per_pair_sum,
+                         const void *d_re, const void *d_im, const void *d_valid, void *d_out, size_t out_elems,
+                         int64_t n_words) {
+    (void)spec;
+    cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
+    const int32_t n_seg = g->n_seg, n_col = g->n_col, n_det = bs->n_det;
+    const int64_t Nf = g->Nf;
+    const int64_t row_len = (int64_t)g->n_bins + 2 * (int64_t)g->pad_bins;
+    const int32_t pad_odd = (int32_t)(g->pad_bins & 1);
+    const int64_t n_pairs = (row_len + (int64_t)pad_odd + 1) / 2;
+    const int64_t s_pairs = (g->stride + (int64_t)pad_odd + 1) / 2;
+    const int32_t fast_wrap = (n_pairs <= Nf && Rmax + 2 < Nf) ? 1 : 0;
+    const int32_t KH = 2 * Rmax + 1, n_harm = KH + 1;
+    const int32_t tap_stride2 = (Rmax + 1) * 2;
+    const int32_t ac_stride = 2 * Rmax + 2;
+    const size_t tap_bytes = (size_t)n_col * (size_t)tap_stride2 * sizeof(float);
+    vn_status st = VN_OK;
+
+    void *d_w = NULL;
+    const size_t w_bytes = sizeof(float) * (size_t)n_det * 2u * (size_t)bs->stride;
+    if ((st = vn_gpu_res_get_ro(bs->weight, w_bytes, &d_w)) != VN_OK) return st;
+
+    /* batch size (2 channel FFTs per segment), same slab rule as the per-detector path */
+    size_t per_seg_fft = 2u * (size_t)Nf * sizeof(cufftComplex);
+    size_t used = vn_gpu_vram_used(), budget = vn_gpu_vram_budget();
+    size_t slab_cap = (budget >= (12ULL << 30)) ? (64ULL << 20) : (8ULL << 20);
+    size_t rem = (budget > used + (64ULL << 20)) ? (budget - used - (64ULL << 20)) : (64ULL << 20);
+    if (slab_cap > rem / 2) slab_cap = rem / 2;
+    if (slab_cap < per_seg_fft) slab_cap = per_seg_fft;
+    int32_t max_bseg = (int32_t)(slab_cap / per_seg_fft);
+    if (max_bseg < 1) max_bseg = 1;
+    if (max_bseg > n_seg) max_bseg = n_seg;
+    if ((int64_t)max_bseg * 2 > 65535LL) max_bseg = 65535 / 2;
+    if ((int64_t)max_bseg * (int64_t)n_col > 65535LL) max_bseg = 65535 / n_col;
+    if (max_bseg < 1) max_bseg = 1;
+
+    /* device package: Rc | gt | ht | j0 | j1 | coef [n_seg][4] | wts [n_seg][n_col][6] | tasks | kl | ids */
+    const size_t rc_b = ((size_t)n_col * sizeof(int32_t) + 15u) & ~15u;
+    const size_t tap_al = (tap_bytes + 15u) & ~15u;
+    const size_t j_b = ((size_t)n_seg * sizeof(int64_t) + 15u) & ~15u;
+    const size_t coef_b = ((size_t)n_seg * 4u * sizeof(float) + 15u) & ~15u;
+    const size_t wts_b = ((size_t)n_seg * (size_t)n_col * 6u * sizeof(float) + 15u) & ~15u;
+    const size_t tsk_b = ((size_t)max_bseg * 2u * sizeof(vn_pow_task_t) + 15u) & ~15u;
+    const size_t kl_b = ((size_t)max_bseg * sizeof(int64_t) + 15u) & ~15u;
+    const size_t id_b = ((size_t)max_bseg * sizeof(int32_t) + 15u) & ~15u;
+    const size_t head_b = rc_b + 2u * tap_al + 2u * j_b;
+    const size_t pkg_b = head_b + coef_b + wts_b + tsk_b + kl_b + id_b + 64u;
+    const size_t part_n = (size_t)n_seg * (size_t)n_harm * VN_SCF_CHUNKS * 3u;
+    void *d_pkg = NULL, *d_part = NULL, *d_fft = NULL;
+    if ((st = vn_gpu_scratch_get(1, pkg_b, &d_pkg)) != VN_OK ||
+        (st = vn_gpu_scratch_get(2, part_n * sizeof(double), &d_part)) != VN_OK ||
+        (st = vn_gpu_scratch_get(0, (size_t)max_bseg * per_seg_fft, &d_fft)) != VN_OK) return st;
+    char *dp = (char *)d_pkg;
+    int32_t *d_Rc = (int32_t *)dp; dp += rc_b;
+    float *d_gt = (float *)dp; dp += tap_al;
+    float *d_ht = (float *)dp; dp += tap_al;
+    int64_t *d_j0 = (int64_t *)dp; dp += j_b;
+    int64_t *d_j1 = (int64_t *)dp; dp += j_b;
+    float *d_coef = (float *)dp; dp += coef_b;
+    float *d_wts = (float *)dp; dp += wts_b;
+    vn_pow_task_t *d_tasks = (vn_pow_task_t *)dp; dp += tsk_b;
+    int64_t *d_kl = (int64_t *)dp; dp += kl_b;
+    int32_t *d_id = (int32_t *)dp;
+
+    uint8_t *h = (uint8_t *)malloc(pkg_b + part_n * sizeof(double) + (size_t)n_seg);
+    if (!h) return VN_ENOMEM;
+    double *h_part = (double *)(h + pkg_b);
+    uint8_t *h_act = h + pkg_b + part_n * sizeof(double);
+    {
+        uint8_t *hp = h;
+        memcpy(hp, h_Rc, (size_t)n_col * sizeof(int32_t)); hp += rc_b;
+        memcpy(hp, ce->h_gt, tap_bytes); hp += tap_al;
+        memcpy(hp, ce->h_ht, tap_bytes); hp += tap_al;
+        memcpy(hp, g->j0, (size_t)n_seg * sizeof(int64_t)); hp += j_b;
+        memcpy(hp, g->j1, (size_t)n_seg * sizeof(int64_t));
+    }
+    cudaMemcpyAsync(d_pkg, h, head_b, cudaMemcpyHostToDevice, stream);
+
+    /* 1. harmonic sums of the antenna matrix */
+    {
+        dim3 gh((unsigned)VN_SCF_CHUNKS, (unsigned)n_harm, (unsigned)n_seg);
+        k_scf_harm<<<gh, 256, 0, stream>>>((const float *)d_w, bs->stride, (const uint64_t *)d_valid, n_words, n_det,
+                                           d_j0, d_j1, Nf, n_harm, (double *)d_part);
+        cudaMemcpyAsync(h_part, d_part, part_n * sizeof(double), cudaMemcpyDeviceToHost, stream);
+        cudaError_t ce1 = cudaStreamSynchronize(stream);
+        if (ce1 != cudaSuccess) {
+            free(h);
+            return vn_gpu_report_cuda_err("gpu_spectra_pow/scf_harm", (int)ce1, VN_EINTERNAL);
+        }
+    }
+
+    /* 2. host: rotation, scales, per-column inverse-covariance weights (fp64, as sc_a_fast_f) */
+    float *h_coef = (float *)(h + head_b);
+    float *h_wts = (float *)(h + head_b + coef_b);
+    int n_two = 0, n_act = 0;
+    for (int32_t s = 0; s < n_seg; s++) {
+        double cA[2 * VN_SCA_GPU_MAXR + 2], cB[2 * VN_SCA_GPU_MAXR + 2], cC[2 * VN_SCA_GPU_MAXR + 2];
+        for (int32_t k = 0; k < n_harm; k++) {
+            double a = 0.0, b = 0.0, c = 0.0;
+            const double *pp = h_part + ((size_t)s * (size_t)n_harm + (size_t)k) * VN_SCF_CHUNKS * 3u;
+            for (int ch = 0; ch < VN_SCF_CHUNKS; ch++) { a += pp[3 * ch]; b += pp[3 * ch + 1]; c += pp[3 * ch + 2]; }
+            const double f = (k == 0) ? 1.0 : 2.0;
+            cA[k] = f * a; cB[k] = f * b; cC[k] = f * c;
+        }
+        float *cf = h_coef + (size_t)s * 4u;
+        float *ws = h_wts + (size_t)s * (size_t)n_col * 6u;
+        const double SA = cA[0], SB = cB[0], SC = cC[0];
+        const int64_t len = g->j1[s] - g->j0[s];
+        if (!(SA + SB > 0.0)) {
+            h_act[s] = 0;
+            cf[0] = cf[1] = cf[2] = cf[3] = 0.0f;
+            memset(ws, 0, sizeof(float) * (size_t)n_col * 6u);
+            continue;
+        }
+        h_act[s] = 1;
+        n_act++;
+        const double th = 0.5 * atan2(2.0 * SC, SA - SB);
+        const double u10 = cos(th), u11 = sin(th), u20 = -u11, u21 = u10;
+        const double l1 = u10 * u10 * SA + u11 * u11 * SB + 2.0 * u10 * u11 * SC;
+        const double l2 = u20 * u20 * SA + u21 * u21 * SB + 2.0 * u20 * u21 * SC;
+        const int two = (l2 > 1e-10 * l1);
+        n_two += two;
+        const double s1 = sqrt((double)len / l1), s2 = two ? sqrt((double)len / l2) : 0.0;
+        cf[0] = (float)(s1 * u10); cf[1] = (float)(s1 * u11); cf[2] = (float)(s2 * u20); cf[3] = (float)(s2 * u21);
+        double h11[2 * VN_SCA_GPU_MAXR + 2], h22[2 * VN_SCA_GPU_MAXR + 2], h12[2 * VN_SCA_GPU_MAXR + 2];
+        for (int32_t k = 0; k < n_harm; k++) {
+            h11[k] = s1 * s1 * (u10 * u10 * cA[k] + u11 * u11 * cB[k] + 2.0 * u10 * u11 * cC[k]);
+            h22[k] = s2 * s2 * (u20 * u20 * cA[k] + u21 * u21 * cB[k] + 2.0 * u20 * u21 * cC[k]);
+            h12[k] = s1 * s2 * (u10 * u20 * cA[k] + u11 * u21 * cB[k] + (u10 * u21 + u11 * u20) * cC[k]);
+        }
+        for (int32_t c = 0; c < n_col; c++) {
+            const int R = h_Rc[c];
+            const double *Ab = ce->h_Ab + (size_t)c * (size_t)ac_stride, *Ah = ce->h_Ah + (size_t)c * (size_t)ac_stride;
+            double b11 = 0.0, b22 = 0.0, b12 = 0.0, e11 = 0.0, e22 = 0.0, e12 = 0.0;
+            for (int k = 0; k <= 2 * R; k++) { b11 += Ab[k] * h11[k]; b22 += Ab[k] * h22[k]; b12 += Ab[k] * h12[k]; }
+            for (int k = 0; k <= 2 * R + 1; k++) { e11 += Ah[k] * h11[k]; e22 += Ah[k] * h22[k]; e12 += Ah[k] * h12[k]; }
+            float *W = ws + (size_t)c * 6u;
+            scf_host_weights(b11, b22, b12, two, &W[0], &W[1], &W[2]);
+            scf_host_weights(e11, e22, e12, two, &W[3], &W[4], &W[5]);
+        }
+    }
+    cudaMemcpyAsync(d_coef, h_coef, coef_b + wts_b, cudaMemcpyHostToDevice, stream);
+
+    /* 3-4. channels, cuFFT, filters (batches of segments) */
+    const double invNf = 1.0 / (double)Nf;
+    vn_pow_task_t *h_tasks = (vn_pow_task_t *)(h + head_b + coef_b + wts_b);
+    int64_t *h_kl = (int64_t *)(h + head_b + coef_b + wts_b + tsk_b);
+    int32_t *h_id = (int32_t *)(h + head_b + coef_b + wts_b + tsk_b + kl_b);
+    for (int32_t s0 = 0; s0 < n_seg && st == VN_OK; s0 += max_bseg) {
+        const int32_t bseg = (s0 + max_bseg <= n_seg) ? max_bseg : (n_seg - s0);
+        const int32_t n_tasks = 2 * bseg;
+        if (s0 > 0) cudaStreamSynchronize(stream);   /* host task arrays are reused */
+        for (int32_t bi = 0; bi < bseg; bi++) {
+            const int32_t s = s0 + bi;
+            const int64_t carry = (g->u_fft[s] >= 0.5) ? 1 : 0;
+            int64_t kl = (out->k0[s] - carry) / 2 - (int64_t)g->pad_bins / 2 - (int64_t)pad_odd;
+            if (fast_wrap) { kl %= Nf; if (kl < 0) kl += Nf; }
+            h_kl[bi] = kl;
+            h_id[bi] = s;
+            for (int32_t chn = 0; chn < 2; chn++) {
+                vn_pow_task_t *T = &h_tasks[2 * bi + chn];
+                T->seg = s; T->det = chn;
+                T->j0 = g->j0[s]; T->len = g->j1[s] - g->j0[s];
+                T->u_fft = g->u_fft[s]; T->step_f = (float)(-g->u_fft[s] * invNf); T->_pad = 0;
+            }
+        }
+        cudaMemcpyAsync(d_tasks, h_tasks, tsk_b + kl_b + id_b, cudaMemcpyHostToDevice, stream);
+        dim3 g1((unsigned)((Nf + 255) / 256), (unsigned)n_tasks);
+        k_scf_prep<<<g1, 256, 0, stream>>>((const float *)d_re, (const float *)d_im, bs->stride, (const float *)d_w,
+                                           (const uint64_t *)d_valid, n_words, n_det, d_tasks, d_coef, n_tasks, Nf,
+                                           (cufftComplex *)d_fft);
+        cufftHandle plan;
+        if ((st = vn_gpu_cufft_plan_get(Nf, n_tasks, CUFFT_FORWARD, &plan)) != VN_OK) break;
+        cufftResult cr = cufftExecC2C(plan, (cufftComplex *)d_fft, (cufftComplex *)d_fft, CUFFT_FORWARD);
+        if (cr != CUFFT_SUCCESS) { st = vn_gpu_report_cufft_err("gpu_spectra_pow/scf_cufftExecC2C", (int)cr); break; }
+        dim3 g2((unsigned)((s_pairs + 255) / 256), (unsigned)(bseg * n_col));
+        k_scf_extract<<<g2, 256, 0, stream>>>((const cufftComplex *)d_fft, d_kl, d_id, d_gt, d_ht, d_Rc, tap_stride2,
+                                              d_wts, bseg, n_col, Nf, row_len, g->stride, pad_odd, fast_wrap,
+                                              (float *)d_out);
+    }
+    if (st == VN_OK) {
+        cudaError_t e = cudaGetLastError();
+        if (e != cudaSuccess) st = vn_gpu_report_cuda_err("gpu_spectra_pow/scf_kernel", (int)e, VN_EINTERNAL);
+    }
+    if (st == VN_OK) st = pow_finish_out(out, d_out, out_elems, 0, 0.0f, stream);
+    else cudaStreamSynchronize(stream);
+    if (st == VN_OK) {
+        uint64_t total_ffts = 0, total_taps = 0;
+        for (int32_t s = 0; s < n_seg; s++) {
+            out->seg_active[s] = h_act[s];
+        }
+        /* counters as sc_a_fast_f: n_ch FFTs and n_ch x n_pairs x sum(4R + 3) taps per active segment */
+        for (int32_t s = 0; s < n_seg; s++) {
+            if (!h_act[s]) continue;
+            const float *cf = h_coef + (size_t)s * 4u;
+            const uint64_t n_ch = (cf[2] != 0.0f || cf[3] != 0.0f) ? 2u : 1u;
+            total_ffts += n_ch;
+            total_taps += n_ch * (uint64_t)n_pairs * taps_per_pair_sum;
+        }
+        (void)n_two; (void)n_act;
+        if (total_ffts > 0) st = vn_count_fft(cnt, Nf, total_ffts);
+        if (st == VN_OK) vn_count(cnt, VN_U_SC_TAP, total_taps);
+    }
+    free(h);
+    return st;
+}
+
 /* ---- public entry 3: vn_gpu_spec_sc_a (host tap cache + zero-sync async norms on stream_xfer!) ------------------ */
 extern "C" vn_status vn_gpu_spec_sc_a(const vn_spectra_spec *spec, const vn_bandseries *bs,
                                       const vn_gpu_spec_geom *g, vn_segspectra *out, vn_counters *cnt) {
     if (!spec || !bs || !g || !out) return VN_EINVAL;
+    const int ant_f = (spec->antenna == VN_ANT_F);   /* 4-dof F-statistic channels (scf_run) */
+    if (ant_f && (!bs->weight || bs->merged || bs->n_chan != 1)) return VN_EINVAL;   /* as sc_a_fast_f */
     vn_status st = vn_gpu_ensure_init();
     if (st != VN_OK) return st;
     cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
@@ -1514,8 +1905,9 @@ extern "C" vn_status vn_gpu_spec_sc_a(const vn_spectra_spec *spec, const vn_band
         if (spec->sc_R > 0) {
             R = spec->sc_R;
         } else {
+            /* same rule as vn__sc_a_auto_R (src/spectra/spectra_internal.h; de-chirp-centre column) */
             double yc = out->col_fd[c] * T_eff * T_eff;
-            if (fabs(yc) < 1.0e-12) R = 0;
+            if (fabs(yc) < 1.0e-12) R = (int32_t)ceil(0.5 * fabs(g->col_dfd * T_eff * T_eff)) + 1;
             else {
                 R = (int32_t)ceil(0.5 * fabs(yc)) + 1;
                 if (R < 1) R = 1;
@@ -1528,7 +1920,7 @@ extern "C" vn_status vn_gpu_spec_sc_a(const vn_spectra_spec *spec, const vn_band
     }
     const int32_t fast_wrap = (n_pairs <= Nf && Rmax + 2 < Nf) ? 1 : 0;
 
-    const int use_fp16 = vn_gpu_should_use_fp16_spectra(spec);
+    const int use_fp16 = ant_f ? 0 : vn_gpu_should_use_fp16_spectra(spec);   /* antenna 'f': f32 only */
     const float fp16_centre = VN_GPU_FP16_CENTRE;
     void *d_re = NULL, *d_im = NULL, *d_valid = NULL, *d_out = NULL;
     size_t out_elems = 0;
@@ -1696,6 +2088,12 @@ extern "C" vn_status vn_gpu_spec_sc_a(const vn_spectra_spec *spec, const vn_band
                                      ce->h_Ah + (size_t)c * (size_t)ac_stride);
         }
         ce->Nf = Nf; ce->dt = bs->dt; ce->n_col = n_col; ce->Rmax = Rmax; ce->sig = geom_sig; ce->valid = 1;
+    }
+    if (ant_f) {
+        st = scf_run(spec, bs, g, out, cnt, h_Rc, Rmax, ce, taps_per_pair_sum, d_re, d_im, d_valid, d_out, out_elems,
+                     n_words);
+        if (h_Rc != h_Rc_stk) free(h_Rc);
+        return st;
     }
 
     size_t per_seg_fft = (size_t)n_det * (size_t)Nf * sizeof(cufftComplex);

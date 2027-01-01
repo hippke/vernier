@@ -596,6 +596,81 @@ def test_gpu_pass_wls_matches_cpu(taps, merge, fs_over, noise, dechirp, with_gap
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("mode", [0, 1])
+def test_gpu_pass_wls_span_decim_matches_cpu(mode):
+    """GPU D > 1 Kaiser decimation on base_sliced/zoom spans matches CPU vn_x_prep_bandseries_span_mode."""
+    from vernier import bench_probes, plan as planmod
+    ll = _gpu_ll()
+    ffi, lib = ll.ffi, ll.lib
+    tile_df = 0.05  # narrow band => D > 1 Kaiser decimation
+    T_read = 6 * 1800.0
+    p = bench_probes.probe_plan(tile_df, 1.25, T_read, taps=12, resampler="wls", merge=True)
+    p["data"]["noise"] = "known"
+    p["prep"]["dechirp"] = "tile_centre"
+    cp = lowlevel.Plan(ll, planmod.canonical_bytes(p))
+    g = cp.tile(0)
+    lo, hi = g["read_lo_hz"], g["read_hi_hz"]
+    k0 = int(math.floor(lo * 1800.0)) - 64
+    nb = int(math.ceil((hi - lo) * 1800.0)) + 128
+    rng = np.random.default_rng(777 + mode)
+    arrays, timing = [], []
+    for X, det in enumerate(("H1", "L1")):
+        t_starts = bench_probes.GPS0 + 1800.0 * np.arange(6, dtype=np.float64)
+        z = (rng.standard_normal((6, nb)) + 1j * rng.standard_normal((6, nb))) * math.sqrt(1800.0 / 4.0)
+        arrays.append({"detector": det, "T_sft": 1800.0, "k0": k0, "t_start": t_starts,
+                       "bins": z.astype(np.complex64), "sqrt_sn": None})
+        timing.append(bench_probes._timing(bench_probes.GPS0 - 1200.0, bench_probes.GPS0 + 7 * 1800.0 + 1200.0, 20 + X))
+    data = lowlevel.Data(ll, {"source": "arrays", "arrays": arrays, "timing": timing, "noise": "known",
+                              "sqrt_sn_known": [1.0, 1.0], "detectors": ["H1", "L1"]})
+    prep_cpu = ffi.new("vn_prep_spec *", cp.prep())
+    prep_gpu = ffi.new("vn_prep_spec *", cp.prep())
+    prep_gpu.resampler_impl = lib.vn_impl_id(b"pass", b"wls", b"cuda_wls")
+    assert prep_gpu.resampler_impl > 0
+    box = ffi.new("vn_box *", cp.box())
+    tile = ffi.new("vn_tile_geom *")
+    ll.check(lib.vn_plan_tile(cp.ptr, data.ptr, 0, tile), "vn_plan_tile")
+
+    import ctypes, os
+    cdll = ctypes.CDLL(os.environ.get("VERNIER_LIB") or str(ROOT / "build" / "libvernier.so"))
+    fn_span = cdll.vn_x_prep_bandseries_span_mode
+    fn_span.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                        ctypes.c_double, ctypes.c_double, ctypes.c_int,
+                        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    fn_span.restype = ctypes.c_int
+
+    def _p(x):
+        return int(ffi.cast("uintptr_t", x))
+
+    # Mode 0: sub-span inside data; Mode 1: span extending slightly outside data
+    t_lo = bench_probes.GPS0 + (1800.0 if mode == 0 else -600.0)
+    t_hi = bench_probes.GPS0 + (5 * 1800.0 if mode == 0 else 6 * 1800.0 + 600.0)
+    p_ar = ffi.new("vn_arena **")
+    ll.check(lib.vn_arena_create(0, p_ar), "vn_arena_create")
+    ar = p_ar[0]
+    try:
+        bs_cpu, bs_gpu = ffi.new("vn_bandseries *"), ffi.new("vn_bandseries *")
+        cnt_cpu, cnt_gpu = ffi.new("vn_counters *"), ffi.new("vn_counters *")
+        ll.check(fn_span(_p(data.ptr), _p(prep_cpu), _p(box), _p(tile), t_lo, t_hi, mode, _p(ar), _p(bs_cpu), _p(cnt_cpu)), "cpu span")
+        ll.check(fn_span(_p(data.ptr), _p(prep_gpu), _p(box), _p(tile), t_lo, t_hi, mode, _p(ar), _p(bs_gpu), _p(cnt_gpu)), "gpu span")
+        assert bs_cpu.n_samp == bs_gpu.n_samp and bs_cpu.t0_gps == bs_gpu.t0_gps
+        re_n = bs_cpu.n_det * bs_cpu.n_chan * bs_cpu.stride
+        v_n = bs_cpu.n_det * ((bs_cpu.n_samp + 63) // 64)
+        np.testing.assert_array_equal(
+            np.frombuffer(ffi.buffer(bs_gpu.valid, v_n * 8), dtype=np.uint64),
+            np.frombuffer(ffi.buffer(bs_cpu.valid, v_n * 8), dtype=np.uint64),
+        )
+        re_c = np.frombuffer(ffi.buffer(bs_cpu.re, re_n * 4), dtype=np.float32)
+        re_g = np.frombuffer(ffi.buffer(bs_gpu.re, re_n * 4), dtype=np.float32)
+        im_c = np.frombuffer(ffi.buffer(bs_cpu.im, re_n * 4), dtype=np.float32)
+        im_g = np.frombuffer(ffi.buffer(bs_gpu.im, re_n * 4), dtype=np.float32)
+        scale = max(1.0, float(np.max(np.abs(re_c))), float(np.max(np.abs(im_c))))
+        assert float(np.max(np.abs(re_g - re_c))) < 2e-4 * scale
+        assert float(np.max(np.abs(im_g - im_c))) < 2e-4 * scale
+    finally:
+        lib.vn_arena_destroy(ar)
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("kind,impl_name,n_col_fd,P,pad_bins,subbin,sc_R,gaps", [
     (0, b"cuda_fft_seg", 1, 2, 4, 3, 0, False),  # fft_seg
     (0, b"cuda_fft_seg", 3, 2, 4, 0, 0, True),   # fft_seg + multi-col + gaps
@@ -1056,3 +1131,193 @@ def test_gpu_coh_segcomb_uniform_fdd_matches_cpu(N, G, n_col, n_tpl):
     rel_pt = float(np.max(np.abs(stat_cpu - stat_gpu[:n_chk]) / np.maximum(np.abs(stat_cpu), 1.0)))
     assert rel_scale < 5e-5, f"N={N} G={G}: rel_scale={rel_scale:.3e}"
     assert rel_pt < 1e-4, f"N={N} G={G}: rel_pt={rel_pt:.3e}"
+
+
+@pytest.mark.gpu
+def test_gpu_a3star_orient111_matches_cpu():
+    """Verify [111]-oriented A3* stage-0 bank (q0=1 and q0=3) executes identically on GPU vs CPU."""
+    import math as _math
+    from pathlib import Path
+    from vernier import bench_probes as bp, plan as planmod
+    root = Path(__file__).resolve().parents[2]
+    ll = _gpu_ll()
+    plan_base = json.loads((root / "examples/plans/i100_s24a.plan.json").read_text())
+    for P, q0 in ((4, 1), (8, 3)):
+        p = json.loads(json.dumps(plan_base))
+        p["spectra"][0]["P"] = P
+        p["stages"][0]["bank"]["orient"] = "111"
+        p["stages"][0]["bank"]["f_stride_q0"] = q0
+        p["stages"][0]["bank"].pop("contraction", None)
+        p["prep"]["tile"] = {"df_hz": 0.01, "halo_hz": "auto"}
+        cp = lowlevel.Plan(ll, planmod.canonical_bytes(p))
+        tid = cp.n_tiles() // 2
+        tg = cp.tile(tid)
+        T_read = float(p["data"]["T_read"])
+        w = p["data"]["window_gps"]
+        w0 = 0.5 * (float(w[0]) + float(w[1])) - 0.5 * T_read - bp.T_SFT
+        k0 = int(_math.floor(tg["read_lo_hz"] * bp.T_SFT)) - 4
+        nb = int(_math.ceil((tg["read_hi_hz"] - tg["read_lo_hz"]) * bp.T_SFT)) + 9
+        n_sft = int(_math.ceil(T_read / bp.T_SFT)) + 2
+        rng = np.random.default_rng(700 + q0)
+        arrays, timing = [], []
+        for X, det in enumerate(p["data"]["detectors"]):
+            z = (rng.standard_normal((n_sft, nb)) + 1j * rng.standard_normal((n_sft, nb))) * _math.sqrt(bp.T_SFT / 4.0)
+            arrays.append({"detector": det, "T_sft": bp.T_SFT, "k0": k0,
+                           "t_start": w0 + bp.T_SFT * np.arange(n_sft),
+                           "bins": z.astype(np.complex64), "sqrt_sn": None})
+            timing.append(bp._timing(w0 - 1200.0, w0 + n_sft * bp.T_SFT + 1200.0, 11 + X))
+        desc = {"source": "arrays", "arrays": arrays, "timing": timing, "noise": "known",
+                "sqrt_sn_known": [1.0] * len(arrays), "detectors": list(p["data"]["detectors"])}
+        data = lowlevel.Data(ll, desc)
+        flags = int(ll.lib.VN_EXEC_UNCERTIFIED)
+        r_cpu = lowlevel.execute_tile(ll, cp, data, tile=tid, flags=flags, backend="avx2", nthreads=1)
+        r_gpu = lowlevel.execute_tile(ll, cp, data, tile=tid, flags=flags, backend="gpu", nthreads=1)
+        assert int(r_gpu["conformance"]["evaluated"][0]) == int(r_cpu["conformance"]["evaluated"][0])
+        assert int(r_gpu["conformance"]["evaluated"][0]) > 0
+        sv_c = int(r_cpu["conformance"]["survivors"][0])
+        sv_g = int(r_gpu["conformance"]["survivors"][0])
+        assert abs(sv_g - sv_c) <= max(2, int(1e-4 * sv_c))
+
+
+@pytest.mark.gpu
+def test_gpu_incoh_direct_deint_guard_q3_matches_cpu():
+    """Verify q0_stride=3 de-interleave guard (n_cls >= 64) runs cleanly and matches CPU within fp32 rounding."""
+    ll = _gpu_ll()
+    ffi, lib = ll.ffi, ll.lib
+    p_ar = ffi.new("vn_arena **")
+    ll.check(lib.vn_arena_create(0, p_ar), "vn_arena_create")
+    ar = p_ar[0]
+    try:
+        rng = np.random.default_rng(929)
+        N, n_col, n_bins, pad, P, T_seg = 48, 4, 2048, 16, 8, 5668.0
+        stride = ((n_bins + 2 * pad + 15) // 16) * 16
+        df = 1.0 / (P * T_seg)
+        t_mid = np.ascontiguousarray((np.arange(N, dtype=np.float64) - 0.5 * (N - 1)) * T_seg)
+        col_fd = np.ascontiguousarray(np.linspace(-1e-9, 1e-9, n_col, dtype=np.float64))
+        col_fdd = np.zeros(n_col, dtype=np.float64)
+        sub = np.ascontiguousarray(rng.uniform(0.0, 1.0, size=N).astype(np.float64))
+        k0 = np.zeros(N, dtype=np.int64)
+        act = np.ones(N, dtype=np.uint8)
+        data = np.ascontiguousarray(rng.chisquare(4.0, size=(N, n_col, stride)).astype(np.float32))
+
+        sp = ffi.new("vn_segspectra *")
+        sp.emit = 0
+        sp.n_seg, sp.n_col, sp.n_bins, sp.pad_bins, sp.P = N, n_col, n_bins, pad, P
+        sp.n_det_out, sp.stride, sp.T_seg, sp.f_het = 1, stride, T_seg, 200.0
+        sp.t_mid = ffi.cast("double *", ffi.from_buffer(t_mid))
+        sp.col_fd = ffi.cast("double *", ffi.from_buffer(col_fd))
+        sp.col_fdd = ffi.cast("double *", ffi.from_buffer(col_fdd))
+        sp.subbin_u = ffi.cast("double *", ffi.from_buffer(sub))
+        sp.k0 = ffi.cast("int64_t *", ffi.from_buffer(k0))
+        sp.seg_active = ffi.cast("uint8_t *", ffi.from_buffer(act))
+        sp.data = ffi.cast("float *", ffi.from_buffer(data))
+
+        # n_cls = (17 * 5) = 85 >= 64 triggers GPU q0_stride=3 de-interleave path (k_incoh_deint_sp + k_incoh_slide4)
+        bank = ffi.new("vn_bank_tile *")
+        bank.kind, bank.ndim = 1, 3
+        bank.gen[0][0] = 1.5 * df  # 2 * 1.5 = q0_stride 3
+        bank.gen[1][1] = 1e-10
+        bank.gen[2][2] = 5e-17
+        bank.origin[0] = 64.0 * df
+        bank.lo[0], bank.hi[0] = 0, 500
+        bank.lo[1], bank.hi[1] = 0, 16
+        bank.lo[2], bank.hi[2] = 0, 4
+
+        from scipy import stats
+        sel = ffi.new("vn_select_spec *")
+        sel.kind = 1
+        sel.x = float(stats.chi2.isf(5e-3, 4 * N))
+
+        c_cpu = ffi.new("vn_combine_spec *")
+        c_cpu.kind, c_cpu.variant, c_cpu.backend, c_cpu.N = 0, 3, 0, N
+        c_gpu = ffi.new("vn_combine_spec *")
+        c_gpu.kind, c_gpu.variant, c_gpu.backend, c_gpu.N = 0, 3, 3, N
+
+        out_cpu, out_gpu = ffi.new("vn_survivors *"), ffi.new("vn_survivors *")
+        cnt_cpu, cnt_gpu = ffi.new("vn_counters *"), ffi.new("vn_counters *")
+        ll.check(lib.vn_combine_full_bank_x(c_cpu, sp, bank, ffi.NULL, ffi.NULL, sel, ar, out_cpu, cnt_cpu), "cpu q3")
+        ll.check(lib.vn_combine_full_bank_x(c_gpu, sp, bank, ffi.NULL, ffi.NULL, sel, ar, out_gpu, cnt_gpu), "gpu q3")
+        assert cnt_cpu.u[15] == cnt_gpu.u[15] and cnt_cpu.u[15] > 0
+        assert abs(out_gpu.t.n - out_cpu.t.n) <= max(2, int(1e-4 * out_cpu.t.n))
+        assert out_gpu.t.n > 0
+    finally:
+        lib.vn_arena_destroy(ar)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("with_sat", [False, True])
+def test_gpu_incoh_direct_u8_screen_exact(monkeypatch, with_sat):
+    """Exact bit-identical GPU uint8 screen tier (both CHECK_SAT=0 and CHECK_SAT=1) vs CPU on q0=3 blk_full4."""
+    monkeypatch.setenv("VERNIER_GPU_U8_SCREEN", "1")
+    ll = _gpu_ll()
+    ffi, lib = ll.ffi, ll.lib
+    p_ar = ffi.new("vn_arena **")
+    ll.check(lib.vn_arena_create(0, p_ar), "vn_arena_create")
+    ar = p_ar[0]
+    try:
+        rng = np.random.default_rng(1042 + int(with_sat))
+        N, n_col, n_bins, pad, P, T_seg = 48, 4, 8192, 16, 8, 5668.0
+        stride = ((n_bins + 2 * pad + 15) // 16) * 16
+        df = 1.0 / (P * T_seg)
+        t_mid = np.ascontiguousarray((np.arange(N, dtype=np.float64) - 0.5 * (N - 1)) * T_seg)
+        col_fd = np.ascontiguousarray(np.linspace(-1e-9, 1e-9, n_col, dtype=np.float64))
+        col_fdd = np.zeros(n_col, dtype=np.float64)
+        sub = np.ascontiguousarray(rng.uniform(0.0, 1.0, size=N).astype(np.float64))
+        k0 = np.zeros(N, dtype=np.int64)
+        act = np.ones(N, dtype=np.uint8)
+        data = np.ascontiguousarray(rng.chisquare(4.0, size=(N, n_col, stride)).astype(np.float32))
+        if with_sat:
+            # Inject huge spikes (> 63.75) that saturate uint8 to 255 and trigger CHECK_SAT=1 replay
+            data[5, 1, 1500] = 200.0
+            data[20, 2, 3000] = 350.0
+
+        sp = ffi.new("vn_segspectra *")
+        sp.emit = 0
+        sp.n_seg, sp.n_col, sp.n_bins, sp.pad_bins, sp.P = N, n_col, n_bins, pad, P
+        sp.n_det_out, sp.stride, sp.T_seg, sp.f_het = 1, stride, T_seg, 200.0
+        sp.t_mid = ffi.cast("double *", ffi.from_buffer(t_mid))
+        sp.col_fd = ffi.cast("double *", ffi.from_buffer(col_fd))
+        sp.col_fdd = ffi.cast("double *", ffi.from_buffer(col_fdd))
+        sp.subbin_u = ffi.cast("double *", ffi.from_buffer(sub))
+        sp.k0 = ffi.cast("int64_t *", ffi.from_buffer(k0))
+        sp.seg_active = ffi.cast("uint8_t *", ffi.from_buffer(act))
+        sp.data = ffi.cast("float *", ffi.from_buffer(data))
+
+        # nk_col = 2048 -> exercises blk_full4 (1024-bin tiles) + q0_stride=3 deint + k_incoh_slide4_u8
+        bank = ffi.new("vn_bank_tile *")
+        bank.kind, bank.ndim = 1, 3
+        bank.gen[0][0] = 1.5 * df  # 2 * 1.5 = q0_stride 3
+        bank.gen[1][1] = 1e-10
+        bank.gen[2][2] = 5e-17
+        bank.origin[0] = 64.0 * df
+        bank.lo[0], bank.hi[0] = 0, 4096
+        bank.lo[1], bank.hi[1] = 0, 16
+        bank.lo[2], bank.hi[2] = 0, 4
+
+        from scipy import stats
+        sel = ffi.new("vn_select_spec *")
+        sel.kind = 1
+        sel.x = float(stats.chi2.isf(1e-3, 4 * N))
+
+        c_cpu = ffi.new("vn_combine_spec *")
+        c_cpu.kind, c_cpu.variant, c_cpu.backend, c_cpu.N = 0, 3, 0, N
+        c_gpu = ffi.new("vn_combine_spec *")
+        c_gpu.kind, c_gpu.variant, c_gpu.backend, c_gpu.N = 0, 3, 3, N
+
+        out_cpu, out_gpu = ffi.new("vn_survivors *"), ffi.new("vn_survivors *")
+        cnt_cpu, cnt_gpu = ffi.new("vn_counters *"), ffi.new("vn_counters *")
+        ll.check(lib.vn_combine_full_bank_x(c_cpu, sp, bank, ffi.NULL, ffi.NULL, sel, ar, out_cpu, cnt_cpu), "cpu")
+        ll.check(lib.vn_combine_full_bank_x(c_gpu, sp, bank, ffi.NULL, ffi.NULL, sel, ar, out_gpu, cnt_gpu), "gpu u8")
+        assert cnt_cpu.u[15] == cnt_gpu.u[15] and out_cpu.t.n > 0
+        assert out_gpu.t.n == out_cpu.t.n, f"u8 screen mismatch (with_sat={with_sat}): GPU={out_gpu.t.n} vs CPU={out_cpu.t.n}"
+        n = out_cpu.t.n
+        for d in range(3):
+            np.testing.assert_array_equal(
+                np.frombuffer(ffi.buffer(out_gpu.t.c[d], n * 4), dtype=np.int32),
+                np.frombuffer(ffi.buffer(out_cpu.t.c[d], n * 4), dtype=np.int32),
+            )
+        sg = np.frombuffer(ffi.buffer(out_gpu.stat, n * 4), dtype=np.float32)
+        sc = np.frombuffer(ffi.buffer(out_cpu.stat, n * 4), dtype=np.float32)
+        np.testing.assert_allclose(sg, sc, rtol=1e-6, atol=1e-5)
+    finally:
+        lib.vn_arena_destroy(ar)

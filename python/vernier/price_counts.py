@@ -39,8 +39,35 @@ def _m_per_parent(est, k):
 
 
 def grid_total(plan, k, est, n_tiles):
-    """Stage-k grid cells over the whole plan (all tiles): executor geometry on FFT-grid banks, K_full otherwise."""
+    """Stage-k grid cells over the whole plan (all tiles): executor geometry on FFT-grid banks, K_full otherwise.
+
+    On per_tile boxes (including age boxes like REF_BOX and braking wedges), sum the executor-step cell count over
+    each f-tile's true (w, fd_span, fdd_span) spans instead of multiplying the f_max bounding-rectangle tile count
+    by n_tiles (which over-counted by 1.3-4.4x on REF_BOX and 67-325x on braking wedges)."""
     from . import stagedesc as SD
+    box = plan.get("box") or {}
+    if box.get("rect_at_fmax") == "per_tile":
+        st = plan["stages"][k]
+        b = st["bank"]
+        lk = b.get("lattice", b["kind"]) if b["kind"] == "children" else b["kind"]
+        if lk in ("fftgrid", "rect_fmean"):
+            try:
+                import numpy as _np
+                from . import planner_shapes as _ps
+                from . import twins_bank as _tb
+                tc = _ps._tile_band_components(plan)
+                w, a, c = _ps.box_tile_spans_np(box, tc["tile_df"])
+                g = _tb.plan_bank_geom(plan, k)
+                step = list(g["step"])
+                if not step[0] > 0:
+                    step[0] = g["f_bin_hz"]
+                arr = _np.ones_like(w)
+                for d, sp in enumerate((w, a, c)):
+                    if step[d] > 0:
+                        arr = arr * _np.maximum(1.0, sp / step[d])
+                return float(arr.sum()), "geom_per_tile"
+            except Exception:  # noqa: BLE001
+                return float(est["per_stage"][k]["K_full"]), "K_full"
     try:
         M, how = SD.grid_cells(plan, k, est=est, n_tiles=n_tiles)
     except Exception:  # noqa: BLE001
@@ -314,6 +341,12 @@ def plan_counts(plan, est=None, rows=None, mode="countfix", model_surv="unique",
             dd = dedup_a3star(plan, k)
         if dd is None:
             dd = PR.dedup(rows, merge, ch / max(1.0, prev["templates"])) if rows else 1.0
+        elif rows and _lat(plan, k) == "a3star":
+            # price rows r77: measured / modelled distinct A3* children per stage-(k-1) survivor on reference-host
+            # production slices (time-weighted 0.89-0.91 at stage 1 over 28 SC-BCC designs); older rows: none
+            rc = PR._match(rows, "count", "a3star_children", "list", "*")
+            if rc is not None:
+                dd *= float(rc["model"].get("a_ns", 1.0))
         n = ch * dd
         Kg, how = grid_total(plan, k, est, n_tiles)
         if model_surv == "survtwin":
@@ -325,6 +358,13 @@ def plan_counts(plan, est=None, rows=None, mode="countfix", model_surv="unique",
                 sv, how = n * float(ps["expected_survivors"]) / max(1.0, float(ps["evaluated"])), "newdata"
         else:
             sv, how = unique_survivors(plan, k, prev["survivors"], prev["K_grid"], Kg), "unique@" + how
+        if rows and k == 1 and st["combine"]["kind"] == "COH_SEGCOMB":
+            # price rows r77: executor / modelled stage-1 survivors of the first coherent recombination behind an
+            # incoherent stage 0 fall with its G (1.15-1.44 at G = 2, 0.43-0.56 at G = 10-17; 22 SC-BCC designs)
+            rc = PR._match(rows, "count", "coh_survivors_k1", "list", "*")
+            if rc is not None:
+                G = max(1.0, float(st["combine"].get("G", 1)))
+                sv *= float(rc["model"].get("a_ns", 1.0)) * G ** float(rc["model"].get("b_ns", 0.0))
         sv = max(0.0, min(sv, n))
         out.append({"k": k, "templates": n, "children": ch, "survivors": sv, "K_grid": Kg, "how": how})
     return out

@@ -117,8 +117,32 @@ def _validate_kernels(kernels):
     return err
 
 
+# Keys attach_price_rows adds to a kernels table (such tables are valid planner inputs; the schema itself
+# describes the base table, so they are checked apart from it)
+ROWS_TABLE_KEYS = ("price_rows", "allow_shared", "count_mode", "data_layout", "rows_scope", "gpu_device")
+ROWS_SCOPES = ("all", "sc_bcc", "n2", "sc_bcc+n2")
+
+
+def _base_table_view(table):
+    """The schema view of a table: without the attached-rows keys, and with the '+rows:...' name suffix of
+    attach_price_rows mapped onto the schema's name alphabet."""
+    if not isinstance(table, dict) or not any(k in table for k in ROWS_TABLE_KEYS):
+        return table
+    base = {k: v for k, v in table.items() if k not in ROWS_TABLE_KEYS}
+    if isinstance(base.get("name"), str):
+        base["name"] = re.sub(r"[^A-Za-z0-9_.+-]", "-", base["name"])
+    return base
+
+
 def check_table(table):
-    errs = schema_errors(table, "vernier-prices/1")
+    if isinstance(table, dict) and table.get("price_rows") is not None:
+        from . import price_rows as _pr
+        doc = table["price_rows"]
+        if not isinstance(doc, dict) or doc.get("schema") != _pr.SCHEMA or not isinstance(doc.get("rows"), list):
+            raise SchemaError("price table (price_rows)", [f"price_rows: not a {_pr.SCHEMA} document"])
+        if table.get("rows_scope", "all") not in ROWS_SCOPES:
+            raise SchemaError("price table (price_rows)", [f"rows_scope must be one of {ROWS_SCOPES}"])
+    errs = schema_errors(_base_table_view(table), "vernier-prices/1")
     if errs:
         raise SchemaError("price table (schema)", errs)
     cat = categories()
@@ -132,6 +156,8 @@ def check_table(table):
         err.append("units: price the pass either by pass_sample or by its breakdown, not both")
     if isinstance(table, dict) and table.get("kernels") is not None:
         err.extend(_validate_kernels(table["kernels"]))
+    if isinstance(table, dict) and table.get("price_rows") is not None and not table_has_kernels(table):
+        err.append("price_rows: production rows need a kernels table")
     if err:
         raise SchemaError("price table (semantics)", err)
     return table
@@ -230,7 +256,7 @@ def resolve_table(table):
 
 
 # ---------------------------------------------------------------------------
-# Re-pricing harness (GPUPRICE / REVIEW_fig1 / N5)
+# Re-pricing harness
 # ---------------------------------------------------------------------------
 
 def reprice_legacy_counts(counts, table, include_pass=False, samples=None, fft_N=None, key="b"):
@@ -534,6 +560,9 @@ def _read_text_quiet(path):
         return ""
 
 
+_MACHINE_FP_CACHE = None
+
+
 def machine_fingerprint():
     """Collect a structured machine fingerprint for keying price tables and detecting host CPU changes.
 
@@ -541,6 +570,11 @@ def machine_fingerprint():
     ISA flags (avx2, avx512, fma, ...), core count, memory size, kernel, architecture, and a deterministic
     12-hex `fingerprint_id` over the hardware properties (excluding hostname and instantaneous MHz jitter).
     """
+    global _MACHINE_FP_CACHE
+    if _MACHINE_FP_CACHE is not None:
+        fp = dict(_MACHINE_FP_CACHE)
+        fp["flags"] = list(fp["flags"])
+        return fp
     cpu_model = ""
     cpu_mhz = None
     base_mhz = None
@@ -631,7 +665,7 @@ def machine_fingerprint():
         f"| cores={cores} | mem_gib={mem_gib:.1f} | kernel={kernel}"
     )
 
-    return {
+    out = {
         "fingerprint_id": fp_id,
         "cpu_model": cpu_model,
         "cpu_mhz": cpu_mhz,
@@ -649,6 +683,9 @@ def machine_fingerprint():
         "hostname": hostname,
         "host_key": host_key,
     }
+    _MACHINE_FP_CACHE = dict(out)
+    _MACHINE_FP_CACHE["flags"] = list(flags)
+    return out
 
 
 def parse_host_fingerprint(host_str):
@@ -832,6 +869,21 @@ def kernels_index(table, threads=1, device=None):
     return idx, used_thr
 
 
+def bench_doc_date(bench_doc):
+    """Deterministic date tag for a table derived from a bench document.
+
+    The tag is the document's own `created` date (YYYY-MM-DD), not the wall-clock date of the
+    conversion: the derived table's name ends up in every plan's `cost.price_set`, so a date taken
+    from `datetime.date.today()` changed all plan hashes at midnight. Documents without a usable
+    `created` field get a content hash instead (`sha` + 10 hex digits)."""
+    created = str(bench_doc.get("created") or "")
+    m = re.match(r"(\d{4}-\d{2}-\d{2})", created)
+    if m:
+        return m.group(1)
+    blob = json.dumps(bench_doc, sort_keys=True, separators=(",", ":"), default=str).encode()
+    return "sha" + hashlib.sha256(blob).hexdigest()[:10]
+
+
 def table_from_bench(bench_doc, threads=None, name=None, panel=None):
     """Convert a `vernier-bench-prices/1` or `vernier-bench-baseline/1` document into a P2
     `vernier-prices/1` table carrying both shape-resolved `kernels` and scalar fallback `units`/`fft`.
@@ -897,7 +949,7 @@ def table_from_bench(bench_doc, threads=None, name=None, panel=None):
     fp_id = fp.get("fingerprint_id") or "unknown"
     dev_tag = "" if idev == "cpu" else f"-{idev}"
     host_key = fp.get("host_key") or f"fp={fp_id} | cpu={fp.get('cpu_model', 'unknown')} | device={dev_raw}"
-    today = datetime.date.today().isoformat()
+    today = bench_doc_date(bench_doc)
     safe_name = re.sub(r"[^A-Za-z0-9_.+-]+", "_", name or f"local-bench-{fp_id}{dev_tag}-{today}")
     if not safe_name.startswith(("paper-", "local-")):
         safe_name = "local-" + safe_name
@@ -1088,7 +1140,8 @@ def _fast_kernel_calls(plan_doc, est, tc, device):
             {"emit": sp["emit"], "T_seg": _r(sp["T_seg"]), "P": int(sp["P"]), "tile_df_hz": _r(band),
              "fs_over_band": _r(fs_ratio), "n_col_fd": int(cols.get("fd", 1)), "n_col_fdd": int(cols.get("fdd", 1)),
              "subbin": sp.get("subbin_shift", "none"), "sc_R": int(sp.get("sc_R", 0)), "n_det": n_det},
-            {"seg_col": float(n_tiles) * n_seg * n_col}, provider=sp["id"], impl=sp.get("impl", def_impl))
+            {"seg_col": float(n_tiles) * n_seg * n_col * _bc._keep_share(sp, n_seg, n_det)},
+            provider=sp["id"], impl=sp.get("impl", def_impl))
 
     fd_span = None
     for st, ps in zip(plan_doc["stages"], est["per_stage"]):
@@ -1139,9 +1192,44 @@ def _fast_kernel_calls(plan_doc, est, tc, device):
     return groups
 
 
+def with_gpu_device(table, device):
+    """A copy of a kernels price table whose wall-clock objective is the predicted whole-search GPU wall time on
+    `device` (gpu_price model: 'a100', 'l4', 'rtx5060'), at the plan's cheapest tiling that fits the device's VRAM.
+    Every planner path that prices a plan (atlas time prices, seeds, conform / certify costs, SA) then ranks designs and
+    tilings by device seconds; certificates are unchanged. The CPU price stays available as `cpu_core_s_raw`."""
+    from . import gpu_price as _gp
+    dev = _gp.resolve_device(device)
+    tab = dict(table if (isinstance(table, dict) and table.get("schema") == "vernier-prices/1") else resolve_table(table))
+    if not table_has_kernels(tab):
+        raise ValueError("with_gpu_device needs a kernels price table (e.g. 'local-epyc4565p-s3')")
+    tab["gpu_device"] = dev["key"]
+    tab["name"] = f"{tab.get('name', 'table')}+gpu:{dev['key']}"
+    return tab
+
+
+def _plan_gpu_wall_cost(plan_doc, table, objective, pick_variants, best_exact, allow_approximate):
+    from . import gpu_price as _gp
+    base = {k: v for k, v in table.items() if k != "gpu_device"}
+    wc = plan_wall_cost(plan_doc, base, objective=objective, pick_variants=pick_variants, best_exact=best_exact,
+                        allow_approximate=allow_approximate)
+    g = _gp.plan_gpu_cost(wc.get("plan") or plan_doc, table["gpu_device"])
+    gs = float(g["gpu_s"])
+    wc.update({
+        "cpu_core_s_raw": wc["core_s_raw"], "cpu_wall_8t_s_raw": wc["wall_8t_s_raw"],
+        "core_s_raw": gs, "core_s_norm": gs, "wall_8t_s_raw": gs, "wall_8t_s_norm": gs, "core_excl_s_raw": gs,
+        "core_pass_s_raw": 0.0, "scale8": 1.0, "device": "cuda",
+        "gpu": {k: g.get(k) for k in ("device", "gpu_s", "mode", "n_tiles", "tile_s", "host_share", "tilings")},
+        "pricing_mode": f"gpu:{g['device']}",
+    })
+    return wc
+
+
 def plan_wall_cost(plan_doc, table, objective="core_s", pick_variants=False, best_exact=False,
                    allow_approximate=False):
     """Price a `vernier-plan/1` document in wall-clock time under `table`.
+
+    A table made by `with_gpu_device` prices the predicted whole-search GPU wall time instead (both wall objectives
+    then give the same device seconds; the CPU values move to `cpu_core_s_raw` / `cpu_wall_8t_s_raw`).
 
     When `table` carries P2 shape-resolved `kernels`, evaluates `bench_calls.kernel_calls(plan_doc)` against
     `kernels` and falls back to scalar unit prices for unprobed kernels. Without `kernels`, delegates to scalar
@@ -1153,6 +1241,8 @@ def plan_wall_cost(plan_doc, table, objective="core_s", pick_variants=False, bes
       of `plan_doc` (promoting registered P1 `impl` fields) and returns `variant_choice`.
     """
     from . import planner_shapes as _shapes
+    if isinstance(table, dict) and table.get("gpu_device"):
+        return _plan_gpu_wall_cost(plan_doc, table, objective, pick_variants, best_exact, allow_approximate)
     tab = table if (isinstance(table, dict) and table.get("schema") == "vernier-prices/1") else resolve_table(table)
     meta = table_metadata(tab)
     est = _shapes.estimate_plan_units(plan_doc)
@@ -1412,7 +1502,11 @@ def plan_wall_cost(plan_doc, table, objective="core_s", pick_variants=False, bes
     # PRICE-WM production rows (price_rows.py): list / children / select / de-dup / shared-stage terms measured on
     # production slices replace the probe prices of those groups (opt-in: the table carries "price_rows")
     rows_info = None
-    if tab.get("price_rows") and not (want_thr == 8 and used_thr == 8):
+    use_rows = bool(tab.get("price_rows")) and not (want_thr == 8 and used_thr == 8)
+    if use_rows and tab.get("rows_scope", "all") != "all":
+        from . import price_rows as _pr
+        use_rows = _pr.rows_apply(p_use, tab["rows_scope"])
+    if use_rows:
         from . import price_rows as _pr
         rw = _pr.plan_cost(p_use, tab, tab["price_rows"], allow_shared=bool(tab.get("allow_shared", False)),
                            count_mode=tab.get("count_mode", "countfix"), layout=tab.get("data_layout"))
@@ -1453,19 +1547,26 @@ def plan_wall_cost(plan_doc, table, objective="core_s", pick_variants=False, bes
     }
 
 
-def attach_price_rows(table, rows, allow_shared=False, data_layout=None, count_mode="countfix"):
+def attach_price_rows(table, rows, allow_shared=False, data_layout=None, count_mode="countfix", rows_scope="all"):
     """A copy of a kernels price table that carries PRICE-WM production rows (path or vernier-price-rows/1 doc);
-    plan_wall_cost then prices list / children / select / de-dup (and, with allow_shared, the SHARED1 option)
+    plan_wall_cost then prices list / children / select / de-dup (and, with allow_shared, the shared-children option)
     from the rows. The rows' fingerprint goes into the table name so caches keyed by name stay apart.
     count_mode "countfix" (default) prices the calibrated cost-model counts of price_counts; "pricewm" the legacy
     counts. data_layout (gap_law layout: per-detector SFT start times) makes the counts data-aware on gapped data
-    (power stages without adapt_dof: null law chi2(d_act)); None = gap-free counts."""
+    (power stages without adapt_dof: null law chi2(d_act)); None = gap-free counts.
+    rows_scope "all" (default) prices every plan with the rows; "sc_bcc" only the SC-BCC family
+    (price_rows.rows_apply: stage-0 INCOH_DIRECT bcc on A3*, fstat_seg providers), where the rows are validated against
+    measured whole-design costs; other plans keep the probe price."""
     from . import price_rows as _pr
+    if rows_scope not in ROWS_SCOPES:
+        raise ValueError(f"rows_scope must be one of {ROWS_SCOPES}, got {rows_scope!r}")
     tab = dict(table if (isinstance(table, dict) and table.get("schema") == "vernier-prices/1") else resolve_table(table))
     doc = _pr.load(rows) if not isinstance(rows, dict) else rows
     tab["price_rows"] = doc
     tab["allow_shared"] = bool(allow_shared)
     tab["count_mode"] = str(count_mode)
+    if rows_scope != "all":
+        tab["rows_scope"] = rows_scope
     lay_tag = ""
     if data_layout:
         from . import gap_law as _gl
@@ -1475,7 +1576,8 @@ def attach_price_rows(table, rows, allow_shared=False, data_layout=None, count_m
         except Exception:  # noqa: BLE001
             lay_tag = ":lay"
     tab["name"] = (f"{tab.get('name', 'table')}+rows:{doc.get('fingerprint', '?')}" + (":shared" if allow_shared else "")
-                   + (f":{count_mode}" if count_mode != "countfix" else "") + lay_tag)
+                   + (f":{count_mode}" if count_mode != "countfix" else "") + lay_tag
+                   + (f":{rows_scope}" if rows_scope != "all" else ""))
     return tab
 
 

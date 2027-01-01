@@ -47,7 +47,7 @@ __device__ __forceinline__ uint32_t sel_float_desc(float x) {
 }
 
 /* =================================================================================================================
- * 1. Warp-aggregated threshold compaction (G0 compact pattern)
+ * 1. Warp-aggregated threshold compaction
  * ================================================================================================================= */
 __global__ void k_sel_compact_thresh(const float *__restrict__ stat, const uint32_t *__restrict__ flags,
                                      int32_t n, float thr_guard,
@@ -143,7 +143,7 @@ extern "C" vn_status vn_gpu_compact_threshold(const float *stat, const uint32_t 
 }
 
 /* =================================================================================================================
- * 2. 4096-bin Radix Histogram Top-K Selection (G0 hist_select pattern, exact tie-break by lowest index)
+ * 2. 4096-bin Radix Histogram Top-K Selection (exact tie-break by lowest index)
  * ================================================================================================================= */
 __global__ void k_sel_hist4096(const float *__restrict__ stat, const uint8_t *__restrict__ keep,
                                int32_t n, uint32_t *__restrict__ g_hist) {
@@ -613,10 +613,13 @@ static void sel_d2h_fast(void *dst_host, const void *src_dev, size_t bytes, cuda
     cudaMemcpyAsync(dst_host, src_dev, bytes, cudaMemcpyDeviceToHost, stream);
 }
 
-/* Build primary 64-bit sort key from (c0, c1, c2, c3) for deterministic survivor sort. */
+/* Build primary 64-bit sort key from (c0, c1, c2, c3) for deterministic survivor sort. Field d holds c_d - lo_d in
+ * b_d = bit_length(hi_d - lo_d) bits (shifts sh1 = b1 + b2 + b3, sh2 = b2 + b3, sh3 = b3; sum b_d <= 64), so the
+ * packed key orders exactly as (c0, c1, c2, c3) lexicographically and equal keys mean equal (c0..c3). */
 __global__ void k_sel_sort_keys(const int32_t *__restrict__ c0, const int32_t *__restrict__ c1,
                                 const int32_t *__restrict__ c2, const int32_t *__restrict__ c3,
                                 int32_t n, int64_t lo0, int64_t lo1, int64_t lo2, int64_t lo3,
+                                int sh1, int sh2, int sh3,
                                 uint64_t *__restrict__ keys, int32_t *__restrict__ idx) {
     int32_t i = (int32_t)blockIdx.x * (int32_t)blockDim.x + (int32_t)threadIdx.x;
     if (i >= n) return;
@@ -624,7 +627,7 @@ __global__ void k_sel_sort_keys(const int32_t *__restrict__ c0, const int32_t *_
     uint64_t u1 = (uint64_t)((int64_t)c1[i] - lo1);
     uint64_t u2 = (uint64_t)((int64_t)c2[i] - lo2);
     uint64_t u3 = (uint64_t)((int64_t)c3[i] - lo3);
-    keys[i] = (u0 << 40) | (u1 << 20) | (u2 << 8) | u3;
+    keys[i] = (sh1 < 64 ? (u0 << sh1) : 0) | (u1 << sh2) | (u2 << sh3) | u3;
     idx[i] = i;
 }
 
@@ -646,25 +649,24 @@ static int sel_surv_cmp_host(const vn_survivors *s, int32_t a, int32_t b) {
     return 0;
 }
 
+/* new[j] = old[p[j]] for j < n, in place through scratch (n * sizeof(T) bytes). */
+template <typename T> static void sel_gather(T *arr, const int32_t *p, int32_t n, void *scratch) {
+    if (!arr) return;
+    T *tmp = (T *)scratch;
+#pragma omp parallel for schedule(static) if (n >= 65536)
+    for (int32_t j = 0; j < n; j++) tmp[j] = arr[p[j]];
+    memcpy(arr, tmp, (size_t)n * sizeof(T));
+}
+
 static void sel_permute_host(vn_survivors *s, const int32_t *p, int32_t n, void *scratch) {
-#define PERM_G(arr, T)                                                                                                 \
-    do {                                                                                                               \
-        if (arr) {                                                                                                     \
-            T *tmp_ = (T *)scratch;                                                                                    \
-            _Pragma("omp parallel for schedule(static) if (n >= 65536)")                                               \
-            for (int32_t j_ = 0; j_ < n; j_++) tmp_[j_] = (arr)[p[j_]];                                                \
-            memcpy((arr), tmp_, (size_t)n * sizeof(T));                                                                \
-        }                                                                                                              \
-    } while (0)
-    for (int d = 0; d < VN_NDIM; d++) PERM_G(s->t.c[d], int32_t);
-    for (int d = 0; d < VN_NPHYS; d++) PERM_G(s->t.lam[d], double);
-    PERM_G(s->t.parent, int64_t);
-    PERM_G(s->t.shift_id, uint32_t);
-    PERM_G(s->stat, float);
-    PERM_G(s->flags, uint32_t);
-    PERM_G(s->cluster, uint32_t);
-    PERM_G(s->aux, int32_t);
-#undef PERM_G
+    for (int d = 0; d < VN_NDIM; d++) sel_gather(s->t.c[d], p, n, scratch);
+    for (int d = 0; d < VN_NPHYS; d++) sel_gather(s->t.lam[d], p, n, scratch);
+    sel_gather(s->t.parent, p, n, scratch);
+    sel_gather(s->t.shift_id, p, n, scratch);
+    sel_gather(s->stat, p, n, scratch);
+    sel_gather(s->flags, p, n, scratch);
+    sel_gather(s->cluster, p, n, scratch);
+    sel_gather(s->aux, p, n, scratch);
 }
 
 /* Host comparator for per-tile declare overflow (size desc, head stat desc, root asc). */
@@ -680,6 +682,65 @@ static int cmp_ovf_root(const void *pa, const void *pb) {
     if (a->size != b->size) return (a->size > b->size) ? -1 : 1;
     if (a->hstat != b->hstat) return (a->hstat > b->hstat) ? -1 : 1;
     return (a->root < b->root) ? -1 : (a->root > b->root);
+}
+
+/* Device part of the survivor sorts: packs (c0..c3) into 64-bit keys (field d: c_d - lo[d] in nbits[d] bits,
+ * sum <= 64), stable CUB radix sort of (key, index), returns the sorted keys and the permutation on the host. */
+static vn_status sel_sort_keys_dev(const vn_survivors *s, int32_t n, const int64_t lo[4], const int nbits[4],
+                                   int32_t *h_perm, uint64_t *h_keys) {
+    const int key_bits = nbits[0] + nbits[1] + nbits[2] + nbits[3];
+    const int sh3 = nbits[3], sh2 = nbits[3] + nbits[2], sh1 = sh2 + nbits[1];
+    const int end_bit = key_bits > 0 ? key_bits : 1;
+
+    vn_status vs = vn_gpu_ensure_init();
+    if (vs != VN_OK) return vs;
+    cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
+
+    size_t temp_b = 0;
+    cub::DeviceRadixSort::SortPairs((void *)NULL, temp_b, (uint64_t *)NULL, (uint64_t *)NULL,
+                                    (int32_t *)NULL, (int32_t *)NULL, n, 0, end_bit, stream);
+    size_t off_c0 = 0;
+    size_t off_c1 = VN_ROUND_UP(off_c0 + (size_t)n * sizeof(int32_t), 64);
+    size_t off_c2 = VN_ROUND_UP(off_c1 + (size_t)n * sizeof(int32_t), 64);
+    size_t off_c3 = VN_ROUND_UP(off_c2 + (size_t)n * sizeof(int32_t), 64);
+    size_t off_k0 = VN_ROUND_UP(off_c3 + (size_t)n * sizeof(int32_t), 64);
+    size_t off_k1 = VN_ROUND_UP(off_k0 + (size_t)n * sizeof(uint64_t), 64);
+    size_t off_v0 = VN_ROUND_UP(off_k1 + (size_t)n * sizeof(uint64_t), 64);
+    size_t off_v1 = VN_ROUND_UP(off_v0 + (size_t)n * sizeof(int32_t), 64);
+    size_t off_tb = VN_ROUND_UP(off_v1 + (size_t)n * sizeof(int32_t), 64);
+    size_t tot_b  = off_tb + temp_b + 64u;
+
+    uint8_t *d_ws = NULL;
+    vs = vn_gpu_scratch_get(0, tot_b, (void **)&d_ws);
+    if (vs != VN_OK) return vs;
+
+    int32_t  *d_c0 = (int32_t *)(d_ws + off_c0);
+    int32_t  *d_c1 = (int32_t *)(d_ws + off_c1);
+    int32_t  *d_c2 = (int32_t *)(d_ws + off_c2);
+    int32_t  *d_c3 = (int32_t *)(d_ws + off_c3);
+    uint64_t *d_k0 = (uint64_t *)(d_ws + off_k0);
+    uint64_t *d_k1 = (uint64_t *)(d_ws + off_k1);
+    int32_t  *d_v0 = (int32_t *)(d_ws + off_v0);
+    int32_t  *d_v1 = (int32_t *)(d_ws + off_v1);
+    void     *d_tb = (void *)(d_ws + off_tb);
+
+    cudaMemcpyAsync(d_c0, s->t.c[0], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(d_c1, s->t.c[1], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(d_c2, s->t.c[2], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(d_c3, s->t.c[3], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
+
+    int blk = 256, grd = (n + blk - 1) / blk;
+    k_sel_sort_keys<<<grd, blk, 0, stream>>>(d_c0, d_c1, d_c2, d_c3, n, lo[0], lo[1], lo[2], lo[3], sh1, sh2, sh3,
+                                             d_k0, d_v0);
+    cub::DeviceRadixSort::SortPairs(d_tb, temp_b, d_k0, d_k1, d_v0, d_v1, n, 0, end_bit, stream);
+    cudaMemcpyAsync(h_perm, d_v1, (size_t)n * sizeof(int32_t), cudaMemcpyDeviceToHost, stream);
+    cudaMemcpyAsync(h_keys, d_k1, (size_t)n * sizeof(uint64_t), cudaMemcpyDeviceToHost, stream);
+    cudaError_t ce = cudaStreamSynchronize(stream);
+    if (ce != cudaSuccess) {
+        cudaGetLastError();
+        return VN_EBACKEND;
+    }
+    return VN_OK;
 }
 
 /* GPU-accelerated deterministic survivor sort (matching vn_survivors_sort_arena bit-for-bit). */
@@ -714,51 +775,16 @@ extern "C" vn_status vn_gpu_survivors_sort(vn_survivors *s, vn_arena *scratch) {
         }
     }
     if (already_sorted) return VN_OK;
-    if ((hi[0] - lo[0]) >= (1LL << 24) || (hi[1] - lo[1]) >= (1LL << 20) ||
-        (hi[2] - lo[2]) >= (1LL << 12) || (hi[3] - lo[3]) >= (1LL << 8)) {
-        return VN_ENOTIMPL;
+    /* Per-tile field widths: the fixed 24/20/12/8 split refused deep tiles whose c1..c3 spans exceed
+     * 20/12/8 bits although the four spans fit 64 bits together; those fell back to the single-threaded host sort. */
+    int nbits[4], key_bits = 0;
+    for (int d = 0; d < 4; d++) {
+        uint64_t span = (uint64_t)(hi[d] - lo[d]);
+        nbits[d] = 0;
+        while (nbits[d] < 64 && (span >> nbits[d]) != 0) nbits[d]++;
+        key_bits += nbits[d];
     }
-
-    vn_status vs = vn_gpu_ensure_init();
-    if (vs != VN_OK) return vs;
-    cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
-
-    size_t temp_b = 0;
-    cub::DeviceRadixSort::SortPairs((void *)NULL, temp_b, (uint64_t *)NULL, (uint64_t *)NULL,
-                                    (int32_t *)NULL, (int32_t *)NULL, n, 0, 64, stream);
-    size_t off_c0 = 0;
-    size_t off_c1 = VN_ROUND_UP(off_c0 + (size_t)n * sizeof(int32_t), 64);
-    size_t off_c2 = VN_ROUND_UP(off_c1 + (size_t)n * sizeof(int32_t), 64);
-    size_t off_c3 = VN_ROUND_UP(off_c2 + (size_t)n * sizeof(int32_t), 64);
-    size_t off_k0 = VN_ROUND_UP(off_c3 + (size_t)n * sizeof(int32_t), 64);
-    size_t off_k1 = VN_ROUND_UP(off_k0 + (size_t)n * sizeof(uint64_t), 64);
-    size_t off_v0 = VN_ROUND_UP(off_k1 + (size_t)n * sizeof(uint64_t), 64);
-    size_t off_v1 = VN_ROUND_UP(off_v0 + (size_t)n * sizeof(int32_t), 64);
-    size_t off_tb = VN_ROUND_UP(off_v1 + (size_t)n * sizeof(int32_t), 64);
-    size_t tot_b  = off_tb + temp_b + 64u;
-
-    uint8_t *d_ws = NULL;
-    vs = vn_gpu_scratch_get(0, tot_b, (void **)&d_ws);
-    if (vs != VN_OK) return vs;
-
-    int32_t  *d_c0 = (int32_t *)(d_ws + off_c0);
-    int32_t  *d_c1 = (int32_t *)(d_ws + off_c1);
-    int32_t  *d_c2 = (int32_t *)(d_ws + off_c2);
-    int32_t  *d_c3 = (int32_t *)(d_ws + off_c3);
-    uint64_t *d_k0 = (uint64_t *)(d_ws + off_k0);
-    uint64_t *d_k1 = (uint64_t *)(d_ws + off_k1);
-    int32_t  *d_v0 = (int32_t *)(d_ws + off_v0);
-    int32_t  *d_v1 = (int32_t *)(d_ws + off_v1);
-    void     *d_tb = (void *)(d_ws + off_tb);
-
-    cudaMemcpyAsync(d_c0, s->t.c[0], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(d_c1, s->t.c[1], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(d_c2, s->t.c[2], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(d_c3, s->t.c[3], (size_t)n * sizeof(int32_t), cudaMemcpyHostToDevice, stream);
-
-    int blk = 256, grd = (n + blk - 1) / blk;
-    k_sel_sort_keys<<<grd, blk, 0, stream>>>(d_c0, d_c1, d_c2, d_c3, n, lo[0], lo[1], lo[2], lo[3], d_k0, d_v0);
-    cub::DeviceRadixSort::SortPairs(d_tb, temp_b, d_k0, d_k1, d_v0, d_v1, n, 0, 64, stream);
+    if (key_bits > 64) return VN_ENOTIMPL;
 
     vn_arena *a = scratch;
     if (!a && vn_arena_create(0, &a) != VN_OK) return VN_ENOMEM;
@@ -766,17 +792,10 @@ extern "C" vn_status vn_gpu_survivors_sort(vn_survivors *s, vn_arena *scratch) {
     int32_t  *h_perm = (int32_t *)vn_arena_alloc(a, (size_t)n * sizeof(int32_t), VN_ALIGN);
     uint64_t *h_keys = (uint64_t *)vn_arena_alloc(a, (size_t)n * sizeof(uint64_t), VN_ALIGN);
     void     *h_sc   = vn_arena_alloc(a, (size_t)n * 8u, VN_ALIGN);
-    if (!h_perm || !h_keys || !h_sc) {
+    vn_status vs = (h_perm && h_keys && h_sc) ? sel_sort_keys_dev(s, n, lo, nbits, h_perm, h_keys) : VN_ENOMEM;
+    if (vs != VN_OK) {
         if (scratch) vn_arena_release(a, mark); else vn_arena_destroy(a);
-        return VN_ENOMEM;
-    }
-    cudaMemcpyAsync(h_perm, d_v1, (size_t)n * sizeof(int32_t), cudaMemcpyDeviceToHost, stream);
-    cudaMemcpyAsync(h_keys, d_k1, (size_t)n * sizeof(uint64_t), cudaMemcpyDeviceToHost, stream);
-    cudaError_t ce = cudaStreamSynchronize(stream);
-    if (ce != cudaSuccess) {
-        cudaGetLastError();
-        if (scratch) vn_arena_release(a, mark); else vn_arena_destroy(a);
-        return VN_EBACKEND;
+        return vs;
     }
 
     /* Resolve any rare equal-(c0..c3) runs stably with exact surv_cmp (insertion sort on tiny tie runs). */
@@ -802,6 +821,102 @@ extern "C" vn_status vn_gpu_survivors_sort(vn_survivors *s, vn_arena *scratch) {
         if (h_perm[i] != i) { is_ident = 0; break; }
     }
     if (!is_ident) sel_permute_host(s, h_perm, n, h_sc);
+    if (scratch) vn_arena_release(a, mark); else vn_arena_destroy(a);
+    return VN_OK;
+}
+
+/* Sort + de-duplicate merged children survivors in one device sort (called by exec.c merge_stashes on
+ * the GPU backend instead of its host hash probe). Input: the batch stashes concatenated in batch order, flags,
+ * cluster and aux all zero. Output, identical to "hash de-dup keeping the first occurrence of each (c0..c3, shift_id),
+ * then vn_survivors_sort": the stable (key, index) radix sort leaves equal (c0..c3) in concatenation order; each such
+ * run is ordered stably by shift_id and only its first entry per shift_id is kept, so (c0..c3, shift_id) is unique
+ * and the order is the canonical one. c0..c3 are decoded from the sorted keys; the other arrays are gathered.
+ * VN_ENOTIMPL (s unchanged) if n > INT32_MAX or the key spans exceed 64 bits. */
+extern "C" vn_status vn_gpu_survivors_sort_dedup(vn_survivors *s, vn_arena *scratch) {
+    if (!s || s->t.n < 0) return VN_EINVAL;
+    int64_t n64 = s->t.n;
+    if (n64 < 2) return VN_OK;
+    if (n64 > (int64_t)INT32_MAX) return VN_ENOTIMPL;
+    int32_t n = (int32_t)n64;
+    int64_t lo[4], hi[4];
+    for (int d = 0; d < 4; d++) {
+        const int32_t *c = s->t.c[d];
+        int32_t l = c[0], h = c[0];
+        for (int32_t i = 1; i < n; i++) {
+            l = c[i] < l ? c[i] : l;
+            h = c[i] > h ? c[i] : h;
+        }
+        lo[d] = l;
+        hi[d] = h;
+    }
+    int nbits[4], key_bits = 0;
+    for (int d = 0; d < 4; d++) {
+        uint64_t span = (uint64_t)(hi[d] - lo[d]);
+        nbits[d] = 0;
+        while (nbits[d] < 64 && (span >> nbits[d]) != 0) nbits[d]++;
+        key_bits += nbits[d];
+    }
+    if (key_bits > 64) return VN_ENOTIMPL;
+
+    vn_arena *a = scratch;
+    if (!a && vn_arena_create(0, &a) != VN_OK) return VN_ENOMEM;
+    size_t mark = vn_arena_mark(a);
+    int32_t  *h_perm = (int32_t *)vn_arena_alloc(a, (size_t)n * sizeof(int32_t), VN_ALIGN);
+    uint64_t *h_keys = (uint64_t *)vn_arena_alloc(a, (size_t)n * sizeof(uint64_t), VN_ALIGN);
+    void     *h_sc   = vn_arena_alloc(a, (size_t)n * 8u, VN_ALIGN);
+    vn_status vs = (h_perm && h_keys && h_sc) ? sel_sort_keys_dev(s, n, lo, nbits, h_perm, h_keys) : VN_ENOMEM;
+    if (vs != VN_OK) {
+        if (scratch) vn_arena_release(a, mark); else vn_arena_destroy(a);
+        return vs;
+    }
+
+    /* Keep the first entry per (key, shift_id); writes go to w <= the entry being read. */
+    const uint32_t *sid = s->t.shift_id;
+    int32_t w = 0;
+    for (int32_t i = 0; i < n; ) {
+        const uint64_t key = h_keys[i];
+        int32_t j = i + 1;
+        while (j < n && h_keys[j] == key) j++;
+        if (j - i == 1) {
+            h_perm[w] = h_perm[i];
+            h_keys[w++] = key;
+        } else {
+            for (int32_t p = i + 1; p < j; p++) { /* stable by shift_id: equal ids keep concatenation order */
+                int32_t v = h_perm[p];
+                int32_t q = p - 1;
+                while (q >= i && sid[h_perm[q]] > sid[v]) {
+                    h_perm[q + 1] = h_perm[q];
+                    q--;
+                }
+                h_perm[q + 1] = v;
+            }
+            uint32_t prev = 0;
+            for (int32_t p = i; p < j; p++) {
+                int32_t v = h_perm[p];
+                if (p > i && sid[v] == prev) continue;
+                prev = sid[v];
+                h_perm[w] = v;
+                h_keys[w++] = key;
+            }
+        }
+        i = j;
+    }
+
+    const int sh[4] = {nbits[1] + nbits[2] + nbits[3], nbits[2] + nbits[3], nbits[3], 0};
+    for (int d = 0; d < 4; d++) {
+        int32_t *c = s->t.c[d];
+        if (nbits[d] == 0) {
+            for (int32_t i = 0; i < w; i++) c[i] = (int32_t)lo[d];
+            continue;
+        }
+        const uint64_t m = nbits[d] == 64 ? ~0ull : ((1ull << nbits[d]) - 1u);
+        for (int32_t i = 0; i < w; i++) c[i] = (int32_t)(lo[d] + (int64_t)((h_keys[i] >> sh[d]) & m));
+    }
+    for (int d = 0; d < VN_NPHYS; d++) sel_gather(s->t.lam[d], h_perm, w, h_sc);
+    sel_gather(s->t.parent, h_perm, w, h_sc);
+    sel_gather(s->t.shift_id, h_perm, w, h_sc);
+    sel_gather(s->stat, h_perm, w, h_sc);
+    s->t.n = w;
     if (scratch) vn_arena_release(a, mark); else vn_arena_destroy(a);
     return VN_OK;
 }
@@ -866,7 +981,7 @@ extern "C" vn_status vn_gpu_select_apply(const vn_select_spec *spec, vn_survivor
             n_pass++;
             uint32_t fv = hf[i];
             if (fv & VN_SF_OUT_OF_BOX) continue;
-            fv &= ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP);
+            fv &= ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP | VN_SF_DECL_KEPT);
             if (fv) flags_all_zero = 0;
             int32_t v0 = hc0[i], v1 = hc1[i], v2 = hc2[i], v3 = hc3[i];
             if (w != i) {
@@ -930,7 +1045,7 @@ extern "C" vn_status vn_gpu_select_apply(const vn_select_spec *spec, vn_survivor
         }
         s->t.n = n;
         for (int32_t i = 0; i < n; i++) {
-            uint32_t f = s->flags[i] & ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP);
+            uint32_t f = s->flags[i] & ~(uint32_t)(VN_SF_CLUSTER_HEAD | VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP | VN_SF_DECL_KEPT);
             s->flags[i] = f;
             if (f) flags_all_zero = 0;
         }

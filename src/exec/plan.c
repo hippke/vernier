@@ -13,6 +13,11 @@
 #include <string.h>
 
 #include "exec_internal.h"
+#include "../prep/mask_fill.h"
+
+/* 5-smooth P: a provider oversampling P is valid when it is r 2^k <= 64 with r in {1, 3, 5, 9}, i.e. an FFT
+ * size class of fft_cache.c (powers of 2 as before); the segment FFT length n P then stays in a size class. */
+static inline int vn__spec_P_ok(int64_t P) { return P >= 1 && P <= 64 && vn_fft_class(P) >= 0; }
 
 /* ---- error messages ---------------------------------------------------------------------------------------------- */
 static _Thread_local char g_err[4096];
@@ -193,8 +198,9 @@ static const char *const COMB_KINDS[] = {"INCOH_DIRECT", "INCOH_TREE", "COH_SEGC
 static const char *const BACKENDS[] = {"auto", "scalar", "avx2", NULL};
 static const char *const BANK_KINDS[] = {"fftgrid", "a3star", "a2star", "rect_fmean", "children", NULL};
 static const char *const METRICS[] = {"none", "coh", "semi", NULL};
-static const char *const SHIFTS[] = {"none", "uniform_cell", "nested", "per_segment", NULL};
-static const char *const ENCLS[] = {"none", "minkowski_ellipsoid", "rect_window", "path_tube", NULL};
+static const char *const SHIFTS[] = {"none", "uniform_cell", "nested", "per_segment", "strip", NULL};
+static const char *const ENCLS[] = {"none", "minkowski_ellipsoid", "rect_window", "path_tube", "exact_cell", "pattern",
+                                    NULL};
 static const char *const SELS[] = {"chi2_tail", "fixed", "union_final", "empirical", NULL};
 static const char *const OVFS[] = {"declare", "drop_lowest", "error", NULL};
 static const char *const RESAMPS[] = {"wls", "sinc_ref", NULL};
@@ -241,6 +247,7 @@ typedef struct {
     int has_q, has_dof, has_alpha, has_q_t;
     int variant_ok;
     int delta_any, J, J_cells;
+    int has_blocktab;
     int spectra_ok;
     char spectra_id[64];
 } stage_flags;
@@ -354,7 +361,7 @@ static void decode_box(perr *e, const vj_node *v, vn_box *b) {
     const vj_node *fdd = req(e, v, "fdd", "box");
     if (fdd && is_obj(e, fdd, "box/fdd")) {
         static const char *const R[] = {"rule", "lo", "hi", NULL}, *const A[] = {"rule", "k_hi", "tau_s", NULL},
-                                 *const B[] = {"rule", "n_lo", "n_hi", NULL};
+                                 *const B[] = {"rule", "n_lo", "n_hi", "k_hi", "tau_s", "region", "age_tau_s", NULL};
         static const char *const RULES[] = {"range", "age", "braking", NULL};
         int r;
         if (str_enum(e, req(e, fdd, "rule", "box/fdd"), "box/fdd/rule", RULES, &r)) {
@@ -373,6 +380,22 @@ static void decode_box(perr *e, const vj_node *v, vn_box *b) {
                 keys_ok(e, fdd, "box/fdd", B);
                 num(e, req(e, fdd, "n_lo", "box/fdd"), "box/fdd/n_lo", &b->fdd_n[0]);
                 num(e, req(e, fdd, "n_hi", "box/fdd"), "box/fdd/n_hi", &b->fdd_n[1]);
+                /* Optional age cap of the wedge, fdd <= k_hi f / tau_s^2 (wedge AND age box); fdd_k_hi = 0:
+                 * no cap (plans without the keys decode as before) */
+                const vj_node *kc = vj_get(fdd, "k_hi"), *tc = vj_get(fdd, "tau_s");
+                if (kc && num(e, kc, "box/fdd/k_hi", &b->fdd_k_hi) && !(b->fdd_k_hi > 0))
+                    E(e, "box/fdd/k_hi: must be > 0");
+                if (tc && num(e, tc, "box/fdd/tau_s", &tau_fdd) && !(tau_fdd > 0)) E(e, "box/fdd/tau_s: must be > 0");
+                if (tc && !kc) E(e, "box/fdd/tau_s: braking rule needs k_hi with tau_s");
+                /* region: "polytope" (default, braking polytope) or "curved" (exact curved region, per-tile boxes only) */
+                const vj_node *rg = vj_get(fdd, "region");
+                static const char *const REGIONS[] = {"polytope", "curved", NULL};
+                int ri;
+                if (rg && str_enum(e, rg, "box/fdd/region", REGIONS, &ri)) b->fdd_curved = ri == 1;
+                /* Optional age-consistent cap fdd <= |fd| / age_tau_s + fd^2 / f (0 / absent: off) */
+                const vj_node *ta = vj_get(fdd, "age_tau_s");
+                if (ta && num(e, ta, "box/fdd/age_tau_s", &b->fdd_age_tau_s) && !(b->fdd_age_tau_s > 0))
+                    E(e, "box/fdd/age_tau_s: must be > 0");
             }
         }
     }
@@ -380,12 +403,17 @@ static void decode_box(perr *e, const vj_node *v, vn_box *b) {
     b->tau_s = tau_fd > 0 ? tau_fd : tau_fdd;
     b->tau_fdd_s = tau_fdd;
     const vj_node *r = vj_get(v, "rect_at_fmax");
-    if (r) boolean(e, r, "box/rect_at_fmax", &b->rect_at_fmax);
+    if (r && r->type == VJ_STR) { /* "per_tile" (the only string value) */
+        if (strcmp(r->str, "per_tile") == 0) b->rect_at_fmax = VN_BOX_PER_TILE;
+        else E(e, "box/rect_at_fmax: expected boolean or \"per_tile\"");
+    } else if (r) {
+        boolean(e, r, "box/rect_at_fmax", &b->rect_at_fmax);
+    }
     const vj_node *pad = vj_get(v, "pad");
     static const char *const PADS[] = {"R2", "none", NULL};
     int pi;
     if (pad && str_enum(e, pad, "box/pad", PADS, &pi)) b->pad_r2 = pi == 0;
-    /* ABI 5 (BINARY B0): source model; "isolated" (default) leaves every orbit field 0 */
+    /* ABI 5: source model; "isolated" (default) leaves every orbit field 0 */
     static const char *const SOURCES[] = {"isolated", "binary_circ", NULL};
     const vj_node *src = vj_get(v, "source");
     int si = 0;
@@ -454,7 +482,7 @@ static void decode_data(perr *e, const vj_node *v, vn_plan *p) {
 
 static void decode_prep(perr *e, const vj_node *v, vn_prep_spec *s) {
     static const char *const K[] = {"resampler", "fs_over_band", "dechirp", "merge_detectors", "median_bins", "tile",
-                                    NULL};
+                                    "median_bias", "mask_fill", NULL};
     static const char *const RK[] = {"kind", "taps", "impl", NULL};
     static const char *const TK[] = {"df_hz", "dfd", "dfdd", "halo_hz", "da_lts", "dtasc_s", NULL};
     s->taps = 12;
@@ -482,6 +510,20 @@ static void decode_prep(perr *e, const vj_node *v, vn_prep_spec *s) {
     if (m) boolean(e, m, "prep/merge_detectors", &s->merge_detectors);
     int64_t mb;
     if (opt_int(e, v, "median_bins", "prep", 3, INT32_MAX, 0, &mb)) s->median_bins = (int32_t)mb;
+    {   /* Running-median floor estimator, "lal" (legacy) or "unbiased". Absent key: -1 here, resolved
+           after decode_data from data.noise ("unbiased" for running_median, 0 for known noise). */
+        static const char *const MBIAS[] = {"lal", "unbiased", NULL};
+        const vj_node *mbn = vj_get(v, "median_bias");
+        int mbi;
+        s->median_bias = -1;
+        if (mbn && str_enum(e, mbn, "prep/median_bias", MBIAS, &mbi)) s->median_bias = (int32_t)mbi;
+    }
+    {   /* Fill of masked SFT bins, "zero" (default) or "noise" */
+        static const char *const MFILL[] = {"zero", "noise", NULL};
+        const vj_node *mfn = vj_get(v, "mask_fill");
+        int mfi;
+        if (mfn && str_enum(e, mfn, "prep/mask_fill", MFILL, &mfi)) s->mask_fill = (int32_t)mfi;
+    }
     const vj_node *t = req(e, v, "tile", "prep");
     if (t && is_obj(e, t, "prep/tile")) {
         keys_ok(e, t, "prep/tile", TK);
@@ -489,8 +531,8 @@ static void decode_prep(perr *e, const vj_node *v, vn_prep_spec *s) {
             E(e, "prep/tile/df_hz: must be > 0");
         opt_num(e, t, "dfd", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_dfd);
         opt_num(e, t, "dfdd", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_dfdd);
-        opt_num(e, t, "da_lts", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_da_lts);     /* ABI 5 (BINARY B0) */
-        opt_num(e, t, "dtasc_s", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_dtasc_s);  /* ABI 5 (BINARY B0) */
+        opt_num(e, t, "da_lts", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_da_lts);     /* ABI 5 (binary boxes) */
+        opt_num(e, t, "dtasc_s", "prep/tile", NAN, 0, NAN, 0.0, &s->tile_dtasc_s);  /* ABI 5 (binary boxes) */
         const vj_node *h = vj_get(t, "halo_hz");
         if (h) {
             if (h->type == VJ_STR && strcmp(h->str, "auto") == 0) s->halo_hz = -1;
@@ -503,8 +545,8 @@ static void decode_prep(perr *e, const vj_node *v, vn_prep_spec *s) {
 static void decode_spectra(perr *e, const vj_node *v, int idx, vn_spectra_spec *s, vn_x_spectra_info *info,
                            spec_flags *fl, int32_t **lists, int64_t *nl_used, int64_t *nl_cap) {
     static const char *const K[] = {"id", "kind", "emit", "T_seg", "segments", "P", "cols", "pad_bins", "sc_R",
-                                    "storage", "subbin_shift", "rng_stream", "lazy", "read_factor", "impl",
-                                    "min_valid_frac", NULL};
+                                    "storage", "subbin_shift", "col_shift", "rng_stream", "lazy", "read_factor", "impl",
+                                    "min_valid_frac", "antenna", "keep_mask", "term_weight", NULL};
     char path[64], p[128];
     snprintf(path, sizeof path, "spectra/%d", idx);
     memset(s, 0, sizeof *s);
@@ -545,7 +587,8 @@ static void decode_spectra(perr *e, const vj_node *v, int idx, vn_spectra_spec *
     snprintf(p, sizeof p, "%s/P", path);
     if (integer(e, req(e, v, "P", path), p, 0, 64, &P)) {
         /* P_s up to 64 for fine coherent spectra */
-        if (P < 1 || P > 64 || (P & (P - 1)) != 0) E(e, "%s: %lld is not one of [1, 2, 4, 8, 16, 32, 64]", p, (long long)P);
+        /* P = r 2^k with r in {1, 3, 5, 9} (the FFT size classes of fft_cache.c); powers of 2 unchanged */
+        if (!vn__spec_P_ok(P)) E(e, "%s: %lld is not r 2^k <= 64 with r in {1, 3, 5, 9}", p, (long long)P);
         s->P = (int32_t)P;
     }
     const vj_node *cols = vj_get(v, "cols");
@@ -569,12 +612,76 @@ static void decode_spectra(perr *e, const vj_node *v, int idx, vn_spectra_spec *
     snprintf(p, sizeof p, "%s/subbin_shift", path);
     static const char *const SB[] = {"none", "per_segment", NULL};
     if (sb && str_enum(e, sb, p, SB, &i)) s->subbin_shift = i ? VN_SHIFT_PER_SEGMENT : VN_SHIFT_NONE;
+    const vj_node *cs = vj_get(v, "col_shift");
+    snprintf(p, sizeof p, "%s/col_shift", path);
+    if (cs && str_enum(e, cs, p, SB, &i)) s->col_shift = i ? VN_SHIFT_PER_SEGMENT : VN_SHIFT_NONE;
     if (opt_int(e, v, "rng_stream", path, 0, 65535, 0, &x)) s->rng_stream = (uint32_t)x;
     const vj_node *lz = vj_get(v, "lazy");
     snprintf(p, sizeof p, "%s/lazy", path);
     if (lz) boolean(e, lz, p, &s->lazy);
+    if (s->col_shift == VN_SHIFT_PER_SEGMENT &&
+        (s->kind != VN_SPEC_FSTAT_SEG || s->n_col_fd < 2 || s->n_col_fdd != 1 || s->lazy)) {
+        snprintf(p, sizeof p, "%s/col_shift", path);
+        E(e, "%s: requires kind=fstat_seg, cols.fd >= 2, cols.fdd == 1, lazy=false", p);
+    }
     opt_num(e, v, "read_factor", path, 1.0, 0, NAN, 1.0, &s->read_factor);
     if (opt_num(e, v, "min_valid_frac", path, 0.0, 0, 1.0, 0.0, &s->min_valid_frac)) fl->min_valid_given = 1;
+    const vj_node *an = vj_get(v, "antenna");
+    snprintf(p, sizeof p, "%s/antenna", path);
+    static const char *const AN[] = {"per_detector", "ab", "f", NULL};
+    if (an && str_enum(e, an, p, AN, &i)) s->antenna = (i == 2) ? VN_ANT_F : (i ? VN_ANT_AB : VN_ANT_PER_DETECTOR);
+    /* Keep mask: array of 0/1 (one per resolved segment x detector), stored in the plan's int32 list pool */
+    const vj_node *km = vj_get(v, "keep_mask");
+    if (km) {
+        snprintf(p, sizeof p, "%s/keep_mask", path);
+        if (km->type != VJ_ARR || km->n < 1) {
+            E(e, "%s: expected a non-empty array of 0/1", p);
+            return;
+        }
+        if (*nl_used + km->n > *nl_cap) {
+            int64_t nc = (*nl_cap + km->n) * 2;
+            int32_t *nl = realloc(*lists, (size_t)nc * sizeof(int32_t));
+            if (!nl) { E(e, "%s: out of memory", p); return; }
+            *lists = nl;
+            *nl_cap = nc;
+        }
+        int32_t *dst = *lists + *nl_used;
+        if (!int_array(e, km, p, 1, INT32_MAX, dst)) return;
+        for (int j = 0; j < km->n; j++)
+            if (dst[j] > 1) { E(e, "%s/%d: expected 0 or 1", p, j); return; }
+        s->keep_mask = (const int32_t *)(intptr_t)(*nl_used + 1);   /* fixed up with the segment lists */
+        s->keep_n = (int32_t)km->n;
+        *nl_used += km->n;
+    }
+    /* Per-term weights: array of numbers in (0, 1], float bits stored in the plan's int32 list pool */
+    const vj_node *tw = vj_get(v, "term_weight");
+    if (tw) {
+        snprintf(p, sizeof p, "%s/term_weight", path);
+        if (tw->type != VJ_ARR || tw->n < 1) {
+            E(e, "%s: expected a non-empty array of numbers in (0, 1]", p);
+            return;
+        }
+        if (*nl_used + tw->n > *nl_cap) {
+            int64_t nc = (*nl_cap + tw->n) * 2;
+            int32_t *nl = realloc(*lists, (size_t)nc * sizeof(int32_t));
+            if (!nl) { E(e, "%s: out of memory", p); return; }
+            *lists = nl;
+            *nl_cap = nc;
+        }
+        int32_t *dst = *lists + *nl_used;
+        for (int j = 0; j < tw->n; j++) {
+            const vj_node *x = &tw->kids[j];
+            if (x->type != VJ_NUM || !(x->num > 0.0) || !(x->num <= 1.0)) {
+                E(e, "%s/%d: expected a number in (0, 1]", p, j);
+                return;
+            }
+            float f = (float)x->num;
+            memcpy(&dst[j], &f, sizeof f);
+        }
+        s->term_weight = (const float *)(intptr_t)(*nl_used + 1);   /* fixed up with the segment lists */
+        s->weight_n = (int32_t)tw->n;
+        *nl_used += tw->n;
+    }
 }
 
 static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, stage_flags *fl, int32_t **lists,
@@ -620,7 +727,7 @@ static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, 
     int i;
     snprintf(p, sizeof p, "%s/combine", path);
     if (cv && is_obj(e, cv, p)) {
-        static const char *const CK[] = {"kind", "variant", "backend", "G", "tree", "impl", NULL};
+        static const char *const CK[] = {"kind", "variant", "backend", "G", "tree", "impl", "blocktab", "stat", NULL};
         keys_ok(e, cv, p, CK);
         char q[200];
         snprintf(q, sizeof q, "%s/kind", p);
@@ -648,11 +755,40 @@ static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, 
             const char *vname = (var && var->type == VJ_STR) ? var->str : "auto";
             int32_t dev;
             c->impl = decode_impl(e, cv, p, COMB_KINDS[c->kind], vname, &dev);
-            if (dev == 1) c->backend = VN_BACKEND_GPU; /* cuda_* impls run on the GPU (workstream G) */
+            if (dev == 1) c->backend = VN_BACKEND_GPU; /* cuda_* impls run on the GPU */
+        }
+        {
+            static const char *const STATS[] = {"2f", "lmax2", NULL};
+            const vj_node *sv = vj_get(cv, "stat");
+            if (sv) {
+                snprintf(q, sizeof q, "%s/stat", p);
+                if (str_enum(e, sv, q, STATS, &i)) c->stat = (int32_t)i;
+            }
         }
         if (vj_get(cv, "G")) {
             fl->has_G = 1;
             if (opt_int(e, cv, "G", p, 1, INT32_MAX, 1, &x)) c->G = (int32_t)x;
+        }
+        const vj_node *btv = vj_get(cv, "blocktab");
+        if (btv) {
+            /* ABI 5: shared block table of COH_SEGCOMB rec (vernier.h vn_combine_spec bt_*) */
+            static const char *const BTK[] = {"P", "shift", "hr_fd", "hr_fdd", NULL};
+            static const char *const BT_SHIFTS[] = {"none", "per_block", NULL};
+            snprintf(q, sizeof q, "%s/blocktab", p);
+            if (is_obj(e, btv, q)) {
+                keys_ok(e, btv, q, BTK);
+                fl->has_blocktab = 1;
+                if (opt_int(e, btv, "P", q, 1, 64, 16, &x)) c->bt_P = (int32_t)x;
+                else c->bt_P = 16;   /* default 16: same wall time as 8, half the certificate cost */
+                const vj_node *bs = vj_get(btv, "shift");
+                char q2[220];
+                snprintf(q2, sizeof q2, "%s/shift", q);
+                c->bt_shift = 1;
+                if (bs && str_enum(e, bs, q2, BT_SHIFTS, &i)) c->bt_shift = i;
+                double hv;
+                if (opt_num(e, btv, "hr_fd", q, 0.0, 0, NAN, 0.0, &hv)) c->bt_hr_fd = hv;
+                if (opt_num(e, btv, "hr_fdd", q, 0.0, 0, NAN, 0.0, &hv)) c->bt_hr_fdd = hv;
+            }
         }
         const vj_node *tr = vj_get(cv, "tree");
         if (tr) {
@@ -695,7 +831,8 @@ static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, 
     snprintf(p, sizeof p, "%s/bank", path);
     if (bv && is_obj(e, bv, p)) {
         static const char *const BK[] = {"kind", "lattice", "metric", "mu", "shift", "enclosure", "win", "step",
-                                         "f_stride_q0", "contraction", "m_max", "K_max", "rng_stream", NULL};
+                                         "f_stride_q0", "contraction", "m_max", "K_max", "rng_stream", "orient",
+                                         "pattern", NULL};
         keys_ok(e, bv, p, BK);
         char q[200];
         snprintf(q, sizeof q, "%s/kind", p);
@@ -773,10 +910,62 @@ static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, 
         }
         if (opt_int(e, bv, "f_stride_q0", p, 0, INT32_MAX, 0, &x)) b->f_stride_q0 = (int32_t)x;
         opt_num(e, bv, "contraction", p, 0.0, 1, 1.0, 0.0, &b->contraction);
+        {   /* "orient": "100" (default) | "111" (a3star stage-0 banks only, checked below) */
+            static const char *const ORIENTS[] = {"100", "111", NULL};
+            const vj_node *ov = vj_get(bv, "orient");
+            char q2[200];
+            snprintf(q2, sizeof q2, "%s/orient", p);
+            if (ov && str_enum(e, ov, q2, ORIENTS, &i)) b->orient = (int32_t)i;
+        }
         if (vj_get(bv, "m_max")) fl->has_m_max = 1;
         opt_int(e, bv, "m_max", p, 1, INT64_MAX, 0, &b->m_max);
         opt_int(e, bv, "K_max", p, 1, INT64_MAX, 0, &b->K_max);
         if (opt_int(e, bv, "rng_stream", p, 0, 65535, 0, &x)) b->rng_stream = (uint32_t)x;
+        const vj_node *pv = vj_get(bv, "pattern");
+        if (pv) {
+            /* Pattern children: fixed parent-frame offsets o_j (child c space), fine factor M, certified t_max */
+            snprintf(q, sizeof q, "%s/pattern", p);
+            if (is_obj(e, pv, q)) {
+                static const char *const PK[] = {"M", "offsets", "t_max", NULL};
+                keys_ok(e, pv, q, PK);
+                int64_t pm = 0;
+                char r[220];
+                snprintf(r, sizeof r, "%s/M", q);
+                if (integer(e, req(e, pv, "M", q), r, 1, 4096, &pm)) b->pattern_M = (int32_t)pm;
+                snprintf(r, sizeof r, "%s/t_max", q);
+                if (num(e, req(e, pv, "t_max", q), r, &b->pattern_tmax) && !(b->pattern_tmax > 0))
+                    E(e, "%s: must be > 0", r);
+                const vj_node *ov = req(e, pv, "offsets", q);
+                snprintf(r, sizeof r, "%s/offsets", q);
+                if (ov) {
+                    if (ov->type != VJ_ARR || ov->n < 1 || ov->n > 4096)
+                        E(e, "%s: expected array of 1..4096 3-vectors", r);
+                    else {
+                        double *buf = (double *)malloc((size_t)ov->n * 3 * sizeof(double));
+                        if (!buf) {
+                            E(e, "%s: out of memory", r);
+                        } else {
+                            for (int j = 0; j < ov->n; j++) {
+                                const vj_node *o = &ov->kids[j];
+                                char r1[240];
+                                snprintf(r1, sizeof r1, "%s/%d", r, j);
+                                if (o->type != VJ_ARR || o->n != 3) {
+                                    E(e, "%s: expected 3 numbers", r1);
+                                    continue;
+                                }
+                                for (int d = 0; d < 3; d++) {
+                                    char r2[256];
+                                    snprintf(r2, sizeof r2, "%s/%d", r1, d);
+                                    num(e, &o->kids[d], r2, &buf[3 * j + d]);
+                                }
+                            }
+                            b->pattern = buf;
+                            b->pattern_k = (int32_t)ov->n;
+                        }
+                    }
+                }
+            }
+        }
     }
     /* select */
     vn_select_spec *s = &st->select;
@@ -824,6 +1013,20 @@ static void decode_stage(perr *e, const vj_node *v, int idx, vn_stage_spec *st, 
 static void semantics(perr *e, vn_plan *p, const spec_flags *sfl, const stage_flags *fl) {
     const vn_box *b = &p->box;
     if (!(b->f[0] < b->f[1])) E(e, "box/f: need f_lo < f_hi");
+    /* Per-tile boxes (fd / fdd cells are cut from each f tile's own ranges, tiles.c) */
+    if (b->rect_at_fmax == VN_BOX_PER_TILE) {
+        if (b->source != VN_SOURCE_ISOLATED) E(e, "box/rect_at_fmax: \"per_tile\" needs an isolated source");
+    }
+    if (b->fdd_curved && b->rect_at_fmax != VN_BOX_PER_TILE)
+        E(e, "box/fdd/region: \"curved\" needs a per-tile box (rect_at_fmax \"per_tile\")");
+    if (b->fdd_curved && !(b->fdd_n[0] >= 0.0 && b->fdd_n[1] >= b->fdd_n[0]))
+        E(e, "box/fdd/region: \"curved\" needs 0 <= n_lo <= n_hi");
+    if (b->fdd_age_tau_s > 0 && b->rect_at_fmax != VN_BOX_PER_TILE)
+        E(e, "box/fdd/age_tau_s: the age-consistent region needs a per-tile box (rect_at_fmax \"per_tile\")");
+    if (b->fdd_age_tau_s > 0 && b->fd_rule != VN_FD_AGE)
+        E(e, "box/fdd/age_tau_s: the age-consistent region needs the fd age rule (spin-down, fd <= 0)");
+    if (b->fdd_age_tau_s > 0 && !(b->fdd_n[0] >= 0.0 && b->fdd_n[1] > b->fdd_n[0]))
+        E(e, "box/fdd/age_tau_s: the age-consistent region needs 0 <= n_lo < n_hi");
     if (b->fd_rule == VN_FD_RANGE && !(b->fd[0] <= b->fd[1])) E(e, "box/fd: need lo <= hi");
     if (b->fdd_rule == VN_FDD_RANGE && !(b->fdd[0] <= b->fdd[1])) E(e, "box/fdd: need lo <= hi");
     if (!(p->window_gps[0] < p->window_gps[1])) E(e, "data/window_gps: need start < end");
@@ -837,6 +1040,31 @@ static void semantics(perr *e, vn_plan *p, const spec_flags *sfl, const stage_fl
         if (s->segments.kind == VN_SEGSEL_LIST && !sfl[i].list_given) E(e, "spectra/%s: select 'list' needs 'list'", sid);
         if (sfl[i].min_valid_given && s->min_valid_frac > 0.0 && ((s->kind != VN_SPEC_FFT_SEG && s->kind != VN_SPEC_SC_A) || s->emit != VN_EMIT_POWER))
             E(e, "spectra/%s: min_valid_frac needs an fft_seg / sc_a power provider", sid);
+        if (s->keep_n > 0) {   /* keep mask: per-detector power providers only (CPU) */
+            if ((s->kind != VN_SPEC_FFT_SEG && s->kind != VN_SPEC_SC_A) || s->emit != VN_EMIT_POWER)
+                E(e, "spectra/%s: keep_mask needs an fft_seg / sc_a power provider", sid);
+            if (s->antenna == VN_ANT_AB) E(e, "spectra/%s: keep_mask needs antenna 'per_detector' or 'f'", sid);
+            if (s->lazy) E(e, "spectra/%s: keep_mask is not available for lazy spectra", sid);
+        }
+        if (s->weight_n > 0) {   /* per-term weights: per-detector / antenna 'f' power providers (CPU) */
+            if ((s->kind != VN_SPEC_FFT_SEG && s->kind != VN_SPEC_SC_A) || s->emit != VN_EMIT_POWER)
+                E(e, "spectra/%s: term_weight needs an fft_seg / sc_a power provider", sid);
+            if (s->antenna == VN_ANT_AB) E(e, "spectra/%s: term_weight needs antenna 'per_detector' or 'f'", sid);
+            if (s->lazy) E(e, "spectra/%s: term_weight is not available for lazy spectra", sid);
+        }
+        if (s->antenna == VN_ANT_AB) {
+            if ((s->kind != VN_SPEC_FFT_SEG && s->kind != VN_SPEC_SC_A) || s->emit != VN_EMIT_POWER)
+                E(e, "spectra/%s: antenna 'ab' needs an fft_seg / sc_a power provider", sid);
+            if (s->min_valid_frac > 0.0) E(e, "spectra/%s: antenna 'ab' excludes min_valid_frac", sid);
+            if (s->lazy) E(e, "spectra/%s: antenna 'ab' is not available for lazy spectra", sid);
+        }
+        if (s->antenna == VN_ANT_F) {   /* antenna "f": sc_a power only */
+            if (s->kind != VN_SPEC_SC_A || s->emit != VN_EMIT_POWER)
+                E(e, "spectra/%s: antenna 'f' needs an sc_a power provider", sid);
+            if (s->min_valid_frac > 0.0) E(e, "spectra/%s: antenna 'f' excludes min_valid_frac", sid);
+            if (s->lazy) E(e, "spectra/%s: antenna 'f' is not available for lazy spectra", sid);
+            if (s->storage != VN_STORE_F32) E(e, "spectra/%s: antenna 'f' needs storage f32", sid);
+        }
         int64_t n = sfl[i].count_given ? s->segments.count : (sfl[i].list_given ? s->segments.count : 0);
         double read = p->T_read * s->read_factor;
         if (n && n * s->T_seg > read * (1 + REL_TOL) && s->segments.kind != VN_SEGSEL_LIST)
@@ -885,6 +1113,13 @@ static void semantics(perr *e, vn_plan *p, const spec_flags *sfl, const stage_fl
                 if (sp->emit != VN_EMIT_POWER) E(e, "stages/%d: %s needs power spectra", i, COMB_KINDS[c->kind]);
                 if (!close_rel(st->T, sp->T_seg)) E(e, "stages/%d: %s needs T = spectra T_seg", i, COMB_KINDS[c->kind]);
             }
+            if (c->stat != 0 && (c->kind != VN_COMB_COH_SEGCOMB || (c->variant != VN_VAR_SEG_REC && c->variant != VN_VAR_AUTO)))
+                E(e, "stages/%d: combine.stat 'lmax2' needs COH_SEGCOMB with variant rec", i);
+            /* stack2 review: only INCOH_DIRECT and COH_SEGCOMB read columns per segment (vn_col_lookup_find_seg /
+               fd0_act / cu_act); INCOH_TREE, MAXPLUS_TRACK and COH_DIRECT use vn_col_lookup_find and would read the
+               unshifted column of spectra demodulated at col_fd + u_s dfd. */
+            if (sp->col_shift == VN_SHIFT_PER_SEGMENT && c->kind != VN_COMB_INCOH_DIRECT && c->kind != VN_COMB_COH_SEGCOMB)
+                E(e, "stages/%d: spectra col_shift 'per_segment' needs combine.kind INCOH_DIRECT or COH_SEGCOMB", i);
             if (c->kind == VN_COMB_COH_SEGCOMB) {
                 if (sp->emit != VN_EMIT_COMPLEX) E(e, "stages/%d: COH_SEGCOMB needs complex spectra", i);
                 if (!f->has_G) E(e, "stages/%d: COH_SEGCOMB needs G (fine segments per block)", i);
@@ -898,6 +1133,14 @@ static void semantics(perr *e, vn_plan *p, const spec_flags *sfl, const stage_fl
         if (tolerant && c->kind != VN_COMB_MAXPLUS_TRACK)
             E(e, "stages/%d: delta > 0 or J > 0 requires combine.kind MAXPLUS_TRACK", i);
         if (f->J > 0 && f->J_cells < 1) E(e, "stages/%d: J = 1 needs J_cells >= 1", i);
+        if (f->has_blocktab) {
+            if (c->kind != VN_COMB_COH_SEGCOMB || c->variant != VN_VAR_SEG_REC)
+                E(e, "stages/%d: combine.blocktab needs COH_SEGCOMB variant 'rec'", i);
+            if (i == 0) E(e, "stages/%d: combine.blocktab needs a children stage (k >= 1)", i);
+            if (c->stat != 0) E(e, "stages/%d: combine.blocktab and combine.stat lmax2 are exclusive", i);
+            /* per-stage stream: plan seed mixed with the stage index (u_g draws, vernier.h VN_RNG_BLOCKTAB) */
+            p->stages[i].combine.bt_seed = p->seed ^ (0x9E3779B97F4A7C15ull * (uint64_t)(i + 1));
+        }
         const vn_bank_spec *bk = &st->bank;
         if (i == 0 && bk->kind == VN_BANK_CHILDREN) E(e, "stages/%d: stage 0 has a full bank, not children", i);
         if (c->variant == VN_VAR_SHARED && (i == 0 || bk->kind != VN_BANK_CHILDREN))
@@ -910,7 +1153,38 @@ static void semantics(perr *e, vn_plan *p, const spec_flags *sfl, const stage_fl
             if (bk->enclosure == VN_ENCL_RECT_WINDOW && !f->has_win) E(e, "stages/%d: rect_window needs win", i);
             if (bk->enclosure == VN_ENCL_PATH_TUBE && p->stages[i - 1].combine.kind != VN_COMB_MAXPLUS_TRACK)
                 E(e, "stages/%d: path_tube children need a MAXPLUS_TRACK parent stage", i);
+            const vn_bank_spec *pb = &p->stages[i - 1].bank;
+            vn_bank_kind plk = pb->kind == VN_BANK_CHILDREN ? pb->lattice : pb->kind;
+            if (bk->enclosure == VN_ENCL_EXACT_CELL) {
+                if (bk->lattice != VN_BANK_A3STAR || plk != VN_BANK_A3STAR)
+                    E(e, "stages/%d: exact_cell children need a3star child and parent lattices", i);
+                if (pb->enclosure == VN_ENCL_PATTERN)
+                    E(e, "stages/%d: exact_cell children of a pattern stage are not supported (minkowski_ellipsoid)", i);
+            }
+            if (bk->enclosure == VN_ENCL_PATTERN) {
+                if (bk->lattice != VN_BANK_A3STAR || plk != VN_BANK_A3STAR)
+                    E(e, "stages/%d: pattern children need a3star child and parent lattices", i);
+                if (!bk->pattern || bk->pattern_k < 1 || bk->pattern_M < 1 || !(bk->pattern_tmax > 0))
+                    E(e, "stages/%d: pattern children need bank.pattern {M, offsets, t_max}", i);
+                else if (bk->m_max < bk->pattern_k)
+                    E(e, "stages/%d: m_max %lld < pattern size %d", i, (long long)bk->m_max, bk->pattern_k);
+            } else if (bk->pattern) {
+                E(e, "stages/%d: bank.pattern needs enclosure 'pattern'", i);
+            }
+            /* stack2 review: a pattern parent's rule cell is the nearest-pattern-child region (radius mu t_max), not an
+               A3* Voronoi cell; only minkowski_ellipsoid (children.c parent_Q: mu t_max G^-1) encloses it. pattern_law
+               would certify a pattern child of a pattern parent on the A3* cell gen_p / M (t_max ~ 1e-3: unsound),
+               and conform_windows sizes rect_window children from the decoded steps, not from mu t_max. */
+            if (pb->kind == VN_BANK_CHILDREN && pb->enclosure == VN_ENCL_PATTERN &&
+                bk->enclosure != VN_ENCL_MINKOWSKI_ELLIPSOID)
+                E(e, "stages/%d: children of a pattern stage need enclosure minkowski_ellipsoid", i);
         }
+        if (bk->orient != 0 && (bk->kind != VN_BANK_A3STAR || i != 0))
+            E(e, "stages/%d: bank orient '111' is only defined for the stage-0 a3star bank", i);
+        if (i > 0 && p->stages[i - 1].bank.orient != 0 &&
+            bk->enclosure != VN_ENCL_MINKOWSKI_ELLIPSOID && bk->enclosure != VN_ENCL_EXACT_CELL &&
+            bk->enclosure != VN_ENCL_PATTERN)
+            E(e, "stages/%d: children of an oriented (orient '111') a3star parent need enclosure minkowski_ellipsoid, exact_cell or pattern", i);
         if ((bk->lattice == VN_BANK_A3STAR || bk->lattice == VN_BANK_A2STAR) && (!f->metric_given || !f->has_mu))
             E(e, "stages/%d: lattice %s needs metric and mu", i, BANK_KINDS[bk->lattice]);
         const vn_select_spec *s = &st->select;
@@ -1038,31 +1312,89 @@ int64_t vn_x_fft_size(const vn_plan *p, int32_t spectra, const vn_tile_geom *til
 }
 
 /* ---- derived fields (decoder-filled, not in the JSON) ------------------------------------------------------------ */
-/* Midpoint (relative to refTime) of the stage's blocks of length T in the window's global block partition: the
- * window holds n = floor(W / T) blocks centred in it (as the spectra provider partitions the band series); "central" takes the N
- * blocks closest to refTime, "all" every block, "list" the listed ones. Snapped to 0 below 1e-9 T. */
+/* Central run of the N_sel segments closest to refTime in a partition of n_tot segments of length T starting at x0
+ * (relative to refTime): index of its first segment. The rule of spectra.c resolve_segments (rank |2 g + 1 - gc2|, refTime
+ * snapped to the nearest half segment within max(1e-3 T, 10 s), ties to the lower index); the N_sel best ranks of a
+ * uniform partition form one contiguous run. */
+static int64_t central_run(double x0, double T, int64_t n_tot, int64_t n_sel) {
+    if (n_sel >= n_tot) return 0;
+    const double x2 = -2.0 * x0, m2 = nearbyint(x2 / T), snap = 2.0 * fmax(1.0e-3 * T, 10.0);
+    const double gc2 = fabs(x2 - m2 * T) < snap ? m2 : x2 / T;
+    int64_t a = (int64_t)floor(0.5 * (gc2 - (double)n_sel)) - 1;
+    if (a > n_tot - n_sel) a = n_tot - n_sel;
+    if (a < 0) a = 0;
+    /* move the run up while its first segment ranks behind the one after its last */
+    while (a + n_sel < n_tot && fabs(2.0 * (double)a + 1.0 - gc2) > fabs(2.0 * (double)(a + n_sel) + 1.0 - gc2)) a++;
+    return a;
+}
+
+/* Partition and segment selection of a provider as planned (exec_internal.h vn_x_partition). The provider partitions the
+ * band series of length T_bs = min(window, T_read read_factor) around refTime, clamped to the window
+ * (vn_x_compute_span_window), into floor(T_bs / T_seg) centred segments and keeps its own selection (spectra.c
+ * resolve_segments). Python counterpart: gap_law.provider_partition. */
+int vn_x_provider_partition(const vn_plan *p, const vn_spectra_spec *sp, vn_x_partition *q) {
+    const double w0 = p->window_gps[0], w1 = p->window_gps[1], W = w1 - w0, Ts = sp->T_seg, ref = p->box.ref_time_gps;
+    memset(q, 0, sizeof *q);
+    if (!(Ts > 0.0) || !(W > 0.0)) return 0;
+    const double rf = sp->read_factor > 0.0 ? sp->read_factor : 1.0;
+    double T_bs = p->T_read > 0.0 ? p->T_read * rf : W;
+    if (T_bs > W) T_bs = W;
+    double t0 = ref - 0.5 * T_bs;
+    if (t0 < w0) t0 = w0;
+    if (t0 > w1 - T_bs) t0 = w1 - T_bs;
+    int64_t n_tot = (int64_t)floor(T_bs / Ts + 1e-9);
+    if (n_tot < 1) n_tot = 1;
+    int64_t n_sel = sp->segments.count > 0 ? sp->segments.count : (sp->n_seg > 0 ? sp->n_seg : n_tot);
+    if (n_sel > n_tot) n_sel = n_tot;
+    q->T_bs = T_bs;
+    q->t0 = t0;
+    q->x0 = (T_bs >= (double)n_tot * Ts ? t0 + 0.5 * (T_bs - (double)n_tot * Ts) : t0) - ref;
+    q->n_total = n_tot;
+    q->n_sel = n_sel;
+    q->list = sp->segments.kind == VN_SEGSEL_LIST ? sp->segments.list : NULL;
+    q->g0 = q->list ? 0 : central_run(q->x0, Ts, n_tot, n_sel);
+    /* one segment over the whole series (spectra.c segment_bounds_and_tmid; the power kinds keep T_seg) */
+    q->full = n_tot == 1 && T_bs <= 1.25 * Ts &&
+              (sp->kind == VN_SPEC_COH_SPAN || sp->kind == VN_SPEC_FSTAT_SEG || sp->kind == VN_SPEC_ZOOM);
+    return 1;
+}
+
+/* Centre (relative to refTime) of the segments stage st combines, as the executor selects them: the combiners take the
+ * central N G segments of the provider, s_start = (n_seg - N G) / 2; a stage "list" the provider segments whose midpoints
+ * lie in the listed window blocks of length T (exec.c stage_view).
+ * The stage's metric lattice is built about this epoch: a lattice centred elsewhere (e.g. on the blocks of a partition
+ * of the whole window into lengths T, T / 2 away for a single block and an even block count) does not cover its cell at
+ * the designed mismatch. Certificate side and twin: gap_law.stage_centre (same arithmetic), gap_law.stage_segments;
+ * agreement with the segments the executor resolves: tests/unit/test_stage_centre.py. Snapped to 0 below 1e-9 T. */
 static double stage_centre(const vn_plan *p, const vn_stage_spec *st) {
-    double W = p->window_gps[1] - p->window_gps[0], T = st->T;
-    int64_t n = (int64_t)floor(W / T + 1e-9);
-    if (n < 1 || !(T > 0)) return 0.0;
-    double t0 = p->window_gps[0] + 0.5 * (W - (double)n * T) - p->box.ref_time_gps; /* start of block 0 */
-    double sum = 0.0;
+    const vn_spectra_spec *sp = &p->spectra[st->spectra];
+    const double Ts = sp->T_seg, T = st->T, ref = p->box.ref_time_gps;
+    vn_x_partition q;
+    if (!(T > 0.0) || !vn_x_provider_partition(p, sp, &q)) return 0.0;
+    double c, sum = 0.0;
     int64_t m = 0;
-    if (st->segments.kind == VN_SEGSEL_LIST && st->segments.list) {
-        for (int32_t i = 0; i < st->segments.count; i++, m++) sum += t0 + ((double)st->segments.list[i] + 0.5) * T;
-    } else if (st->segments.kind == VN_SEGSEL_ALL) {
-        for (int64_t g = 0; g < n; g++, m++) sum += t0 + ((double)g + 0.5) * T;
-    } else {
-        /* central: the N blocks with the smallest |t_mid| (ties to the earlier block) form one contiguous run */
-        int64_t N = st->N < n ? st->N : n, best = 0;
-        double bestv = INFINITY;
-        for (int64_t a = 0; a + N <= n; a++) {
-            double c = t0 + ((double)a + 0.5 * (double)N) * T; /* run midpoint */
-            if (fabs(c) < bestv - 1e-9 * T) { bestv = fabs(c); best = a; }
+    if (q.full) {
+        c = (q.t0 - ref) + 0.5 * q.T_bs;
+    } else if (st->segments.kind == VN_SEGSEL_LIST && st->segments.list) {
+        const double W = p->window_gps[1] - p->window_gps[0];
+        const double b0 = p->window_gps[0] + 0.5 * (W - floor(W / T + 1e-9) * T) - ref;
+        for (int64_t s = 0; s < q.n_sel; s++) {
+            const double tm = q.x0 + ((double)(q.list ? q.list[s] : q.g0 + s) + 0.5) * Ts, b = floor((tm - b0) / T);
+            for (int32_t i = 0; i < st->segments.count; i++)
+                if ((double)st->segments.list[i] == b) { sum += tm; m++; break; }
         }
-        for (int64_t g = best; g < best + N; g++, m++) sum += t0 + ((double)g + 0.5) * T;
+        c = m ? sum / (double)m : 0.0;
+    } else {
+        int64_t G = (int64_t)floor(T / Ts + 0.5);
+        if (G < 1 || q.n_sel == 1) G = 1;
+        const int64_t need = (int64_t)st->N * G < q.n_sel ? (int64_t)st->N * G : q.n_sel, s0 = (q.n_sel - need) / 2;
+        if (q.list) {
+            for (int64_t s = s0; s < s0 + need; s++, m++) sum += q.x0 + ((double)q.list[s] + 0.5) * Ts;
+            c = m ? sum / (double)m : 0.0;
+        } else {
+            c = q.x0 + ((double)(q.g0 + s0) + 0.5 * (double)need) * Ts;
+        }
     }
-    double c = m ? sum / (double)m : 0.0;
     return fabs(c) < 1e-9 * T ? 0.0 : c;
 }
 
@@ -1073,7 +1405,7 @@ static int coherent_comb(vn_combiner_kind k) { return k == VN_COMB_COH_SEGCOMB |
  *  - f_bin_hz = 1 / (P T_seg) of the stage's provider;
  *  - fftgrid / rect_fmean: step[0] = 0 (f step = f_bin_hz); step[1], step[2] = tile extent / provider columns for a
  *    dimension with more than one column, else 0 (unresolved); fd gets one column per tile when fdd is resolved;
- *  - t_centre = midpoint of the stage's blocks minus refTime (stage_centre);
+ *  - t_centre = centre of the segments the stage combines minus refTime (stage_centre);
  *  - nest_cell (shift "nested", rectangular grid under a rectangular parent grid) = the parent stage's grid cell;
  *  - phase64 = 1 when a segment-centred phase can exceed VN_FP32_PHASE_MAX_CYCLES: fs T_seg / 4 cycles at the band
  *    series rate fs = fs_over_band band_hz (tile 0). */
@@ -1190,8 +1522,16 @@ static void anchor_rules(perr *e, const vn_plan *p) {
     for (int k = 0; k < p->n_stages; k++) {
         const vn_stage_spec *st = &p->stages[k];
         const vn_bank_spec *b = &st->bank;
+        if (b->anchored && p->box.rect_at_fmax == VN_BOX_PER_TILE)
+            E(e, "stages/%d: anchored banks (provider columns) are not supported with a \"per_tile\" box", k);
         if (st->combine.kind == VN_COMB_MAXPLUS_TRACK && !b->anchored)
             E(e, "stages/%d: MAXPLUS_TRACK needs a rectangular bank (fftgrid / rect_fmean) on its provider's bins", k);
+        /* Random strip offset (shift "strip"): defined for the INCOH_TREE stage bank only (box-centred rectangular
+         * drift lattice, its own fd steps); anywhere else "strip" has no meaning. */
+        if (b->shift == VN_SHIFT_STRIP &&
+            (st->combine.kind != VN_COMB_INCOH_TREE || b->kind == VN_BANK_CHILDREN || b->anchored ||
+             !(b->kind == VN_BANK_FFTGRID || b->kind == VN_BANK_RECT_FMEAN)))
+            E(e, "stages/%d: bank shift 'strip' needs an INCOH_TREE stage with an fftgrid / rect_fmean bank", k);
         if (!b->anchored || k == 0 || !b0->anchored) continue;
         double fk = b->step[0] > 0 ? b->step[0] : b->f_bin_hz, r = f0 / fk;
         if (!(fabs(r - floor(r + 0.5)) <= 1e-9 * r && r >= 1.0 - 1e-9))
@@ -1240,6 +1580,8 @@ vn_status vn_plan_load_json(const char *json, size_t n, vn_plan **out) {
             E(e, "binary: only allowed with box.source 'binary_circ'");
         decode_prep(e, req(e, root, "prep", "(root)"), &p->prep);
         decode_data(e, req(e, root, "data", "(root)"), p); /* after prep: sets prep.noise */
+        if (p->prep.median_bias < 0) /* default floor estimator by noise kind */
+            p->prep.median_bias = p->prep.noise == VN_NOISE_RUNNING_MEDIAN ? 1 : 0;
         const vj_node *sa = req(e, root, "spectra", "(root)");
         if (sa) {
             if (sa->type != VJ_ARR || sa->n < 1 || sa->n > VN_MAX_SPECTRA) E(e, "spectra: expected 1..8 providers");
@@ -1287,11 +1629,17 @@ vn_status vn_plan_load_json(const char *json, size_t n, vn_plan **out) {
             opt_int(e, cost, "max_ram_bytes", "cost", 0, INT64_MAX, 0, &p->max_ram_bytes);
         }
     }
+    if (p->prep.mask_fill) p->prep.mask_fill_seed = vn_mf_seed_from_rng(p->seed); /* mask-fill seed from the plan rng */
     /* fix up segment list pointers (stored as offset + 1 while the storage could move) */
     p->seglists = lists;
-    for (int i = 0; i < p->n_spectra; i++)
+    for (int i = 0; i < p->n_spectra; i++) {
         if (p->spectra[i].segments.list)
             p->spectra[i].segments.list = lists + ((intptr_t)p->spectra[i].segments.list - 1);
+        if (p->spectra[i].keep_mask)
+            p->spectra[i].keep_mask = lists + ((intptr_t)p->spectra[i].keep_mask - 1);
+        if (p->spectra[i].term_weight)
+            p->spectra[i].term_weight = (const float *)(lists + ((intptr_t)p->spectra[i].term_weight - 1));
+    }
     for (int i = 0; i < p->n_stages; i++)
         if (p->stages[i].segments.list)
             p->stages[i].segments.list = lists + ((intptr_t)p->stages[i].segments.list - 1);
@@ -1300,6 +1648,7 @@ vn_status vn_plan_load_json(const char *json, size_t n, vn_plan **out) {
     if (e->n == 0) err_st = fft_sizes(e, p);
     if (e->n == 0) derive(p);
     if (e->n == 0) anchor_rules(e, p);
+    if (e->n == 0 && vn_x_per_tile_offsets(p) != VN_OK) E(e, "box: per-tile fd tiling has too many f tiles");
     vj_free(pool);
     free(fl);
     if (e->n) {
@@ -1317,6 +1666,8 @@ vn_status vn_plan_load_json(const char *json, size_t n, vn_plan **out) {
 
 void vn_plan_free(vn_plan *p) {
     if (!p) return;
+    for (int i = 0; i < VN_MAX_STAGES; i++) free((void *)p->stages[i].bank.pattern);
+    free(p->pt_off);
     free(p->seglists);
     free(p);
 }

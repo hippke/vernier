@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Ladder shapes, box scaling, plan translators (vernier-plan/1), RAM & unit estimators."""
 import copy
+import contextlib
 import math
 import os
 import re
 from scipy import stats
 
+from . import impls as _impls
 from . import plan as _plan
 from . import prices as _prices
 
@@ -28,15 +30,23 @@ REF_F_HI = 1500.0
 REF_TAU_S = 330.0 * 365.25 * DAY  # 10414008000 s (Cas A age)
 REF_GPS0 = 1368975618.0
 
+# REF_BOX sky: a rounded Cas A position for the Gaussian benchmark (antenna patterns only); it lies ~50 arcsec from the
+# CCO. Real-data Cas A searches must use vernier.skybudget.CAS_A_CCO propagated to the data epoch (position_at) and
+# check the full-year stages against skybudget.cell_radius (the position offset matters at full-year coherence).
 REF_BOX = {
     "sky": {"ra": 6.1237, "dec": 1.0267},
     "ref_time_gps": REF_GPS0 + 0.5 * YEAR,
     "f": [REF_F_LO, REF_F_HI],
     "fd": {"rule": "age", "tau_s": REF_TAU_S},
     "fdd": {"rule": "age", "k_hi": 5.0, "tau_s": REF_TAU_S},
-    "rect_at_fmax": True,
+    "rect_at_fmax": "per_tile",   # default: the age rules at each tile's own f_hi
     "pad": "R2",
 }
+
+# The box the certified atlas rows were conformed and certified on: the reference box with the rectangle at f_hi. Their
+# stored plans, certificates (plan_sha256) and Lean records refer to it; AtlasEntry.to_design, lean_record and the atlas
+# tools rebuild rows on ATLAS_BOX, the planner's default problem is REF_BOX (per-tile).
+ATLAS_BOX = dict(REF_BOX, rect_at_fmax=True)
 
 REF_DATA_LAYOUT = {
     "detectors": ["H1", "L1"],
@@ -50,7 +60,7 @@ REF_DATA_LAYOUT = {
 
 
 def canonical_shape(family_str):
-    """Map any round / UNIFY family label to one of the 8 canonical Vernier SHAPES."""
+    """Map any design-family label (historical or unified naming) to one of the 8 canonical Vernier SHAPES."""
     if not family_str:
         return "fdmt_subcoh_zoom"
     s = str(family_str).strip()
@@ -97,21 +107,189 @@ def box_fdd_span(box):
         return abs(float(fdd["hi"]) - float(fdd["lo"]))
     if fdd["rule"] == "age":
         return float(fdd["k_hi"]) * f_hi / (float(fdd["tau_s"]) ** 2)
-    # braking rule: n * fd^2 / f
-    fd_max = box_fd_span(box)
-    return abs(float(fdd["n_hi"]) - float(fdd["n_lo"])) * (fd_max ** 2) / max(1e-3, f_hi)
+    # braking rule n fd^2 / f: the executed bounding rectangle (bank.c vn__box_bounds / tiles.c; it was
+    # (n_hi - n_lo) fd_max^2 / f_hi, 1.4 f_hi / f_lo below the executed range for n in [2, 7])
+    f_lo = max(1e-3, float(box["f"][0]))
+    fdr = box["fd"]
+    if fdr["rule"] == "range":
+        lo, hi = float(fdr["lo"]), float(fdr["hi"])
+    else:
+        lo, hi = -f_hi / float(fdr["tau_s"]), 0.0
+    q_min = 0.0 if (lo <= 0.0 <= hi) else min(lo * lo, hi * hi)
+    q_max = max(lo * lo, hi * hi)
+    v = [float(n) * q / f for n in (fdd["n_lo"], fdd["n_hi"]) for q in (q_min, q_max) for f in (f_lo, max(1e-3, f_hi))]
+    from . import twins_bank as _tb
+    cap = _tb.braking_cap(box, f_hi)                 # braking wedge AND age box
+    ta = _tb.agecons_tau(box)
+    if ta > 0 and not fdd.get("k_hi"):               # age-consistent cap of the bounding rectangle
+        cap = min(cap, _tb.agecons_cap(ta, lo, hi, f_lo))
+    return min(max(v), cap) - min(min(v), cap)
 
 
 def box_volume_ratio(box, ref_box=None):
-    """Dimensionless search-space volume ratio (B * |fd| * |fdd|) relative to the Cas A reference box."""
-    ref = ref_box or REF_BOX
+    """Dimensionless search-space volume ratio (B * |fd| * |fdd|) relative to the Cas A reference box on which the atlas
+    rows are priced and certified (ATLAS_BOX, the rectangle), so a per-tile box scales the rows' costs by its area
+    factor whatever the default problem box is."""
+    ref = ref_box or ATLAS_BOX
     vol = box_bandwidth(box) * max(1e-30, box_fd_span(box)) * max(1e-45, box_fdd_span(box))
     rvol = box_bandwidth(ref) * max(1e-30, box_fd_span(ref)) * max(1e-45, box_fdd_span(ref))
+    # per-tile boxes: the executed (fd, fdd) area relative to the rectangle (per-tile staircase at 2 Hz tiles); 1 for the
+    # rectangle, so rect boxes are unchanged
+    if box.get("rect_at_fmax", True) == "per_tile":
+        vol *= box_area_factor(box, 2.0)
+    if ref.get("rect_at_fmax", True) == "per_tile":
+        rvol *= box_area_factor(ref, 2.0)
     return max(1e-12, vol / rvol)
 
 
+def plan_has_anchored_bank(plan_doc):
+    """True if a stage bank is anchored on its provider's columns (I4); per-tile boxes do not support those."""
+    from . import twins_bank as _tb
+    try:
+        return any(_tb.plan_bank_geom(plan_doc, k)["anchored"] for k in range(len(plan_doc["stages"])))
+    except (KeyError, ValueError, ZeroDivisionError):
+        return True
+
+
+def per_tile_fallback(plan_doc):
+    """A per-tile plan whose design has anchored banks falls back to the rectangle (in place; returns it)."""
+    if plan_doc.get("box", {}).get("rect_at_fmax") == "per_tile" and plan_has_anchored_bank(plan_doc):
+        plan_doc["box"]["rect_at_fmax"] = True
+    return plan_doc
+
+
+def box_tile_spans(box, tile_df_hz=None):
+    """[(w, fd_span, fdd_span)] of the f slices the executor searches. rect / per-f boxes: one slice over the
+    whole band with the f_max spans (the planner's convention). per_tile boxes ('rect_at_fmax': 'per_tile'): one slice
+    per f tile (tiles.c grid, tile_df_hz = prep.tile.df_hz) with the age rules at the tile's f_hi (the covering f pad
+    of tiles.c per_tile_ranges, <= 1e-3 Hz, is left out of this analytic model; the bank twin counts it exactly)."""
+    B = box_bandwidth(box)
+    if box.get("rect_at_fmax") != "per_tile":
+        return [(B, box_fd_span(box), box_fdd_span(box))]
+    from . import twins_bank as _tb
+    if _tb.agecons_tau(box) > 0:                   # age-consistent region: priced at its area (box_tile_spans_np)
+        w_, a_, c_ = box_tile_spans_np(box, tile_df_hz)
+        return [(float(x), float(y), float(z)) for x, y, z in zip(w_, a_, c_)]
+    f0, f1 = float(box["f"][0]), float(box["f"][1])
+    df = float(tile_df_hz or 0.0)
+    n = max(1, int(math.ceil(B / df * (1.0 - 1e-12)))) if df > 0.0 else 1
+    w = B / n
+    out = []
+    for i in range(n):
+        fh = f1 if i == n - 1 else f0 + w * (i + 1)
+        sub = dict(box, f=[f0 + w * i, fh])        # the tile's own f range (braking spans use its f_lo)
+        out.append((w, box_fd_span(sub), box_fdd_span(sub)))
+    return out
+
+
+def _np_max(x, lo):
+    import numpy as _np
+    return _np.maximum(x, lo)
+
+
+def box_tile_spans_np(box, tile_df_hz=None):
+    """Vectorised box_tile_spans: numpy arrays (w, fd_span, fdd_span), same per-tile formulas."""
+    import numpy as _np
+    if box.get("rect_at_fmax") != "per_tile":
+        return (_np.array([box_bandwidth(box)]), _np.array([box_fd_span(box)]), _np.array([box_fdd_span(box)]))
+    f0, f1 = float(box["f"][0]), float(box["f"][1])
+    B = box_bandwidth(box)
+    df = float(tile_df_hz or 0.0)
+    n = max(1, int(math.ceil(B / df * (1.0 - 1e-12)))) if df > 0.0 else 1
+    w = B / n
+    i = _np.arange(n, dtype=float)
+    fh = f0 + w * (i + 1.0)
+    fh[-1] = f1
+    fl = f0 + w * i
+    fd = box["fd"]
+    if fd["rule"] == "range":
+        fd_lo = _np.full(n, float(fd["lo"])); fd_hi = _np.full(n, float(fd["hi"]))
+    else:
+        fd_lo = -fh / float(fd["tau_s"]); fd_hi = _np.zeros(n)
+    fds = _np.abs(fd_hi - fd_lo)
+    fdd = box["fdd"]
+    if fdd["rule"] == "range":
+        fdds = _np.full(n, abs(float(fdd["hi"]) - float(fdd["lo"])))
+    elif fdd["rule"] == "age":
+        fdds = float(fdd["k_hi"]) * fh / (float(fdd["tau_s"]) ** 2)
+    else:
+        q_min = _np.where((fd_lo <= 0.0) & (fd_hi >= 0.0), 0.0, _np.minimum(fd_lo * fd_lo, fd_hi * fd_hi))
+        q_max = _np.maximum(fd_lo * fd_lo, fd_hi * fd_hi)
+        flo = _np.maximum(1e-3, fl)
+        fhi = _np.maximum(1e-3, fh)
+        vals = [float(nn) * q / ff for nn in (fdd["n_lo"], fdd["n_hi"]) for q in (q_min, q_max) for ff in (flo, fhi)]
+        from . import twins_bank as _tb
+        cap = _tb.braking_cap(box, 1.0) * fh                            # age cap at the tile's f_hi
+        fdds = _np.minimum(_np.max(vals, axis=0), cap) - _np.minimum(_np.min(vals, axis=0), cap)
+        if _tb.agecons_tau(box) > 0 and fd["rule"] == "age":
+            # price the age-consistent region by its (fd, fdd) area per tile, not its bounding rectangle:
+            # the effective fdd span is area / fd span (the executor's polytope keeps ~ the area plus the pads)
+            fdds = agecons_area_np(box, flo, fhi) / _np.maximum(fds, 1e-300)
+    return _np.full(n, w), fds, fdds
+
+
+AGECONS_QUAD_N = 257   # Simpson nodes in |fd| per tile for the age-consistent area
+
+
+def agecons_area_np(box, fl, fh):
+    """(fd, fdd) area of the age-consistent braking region of per-tile boxes with f in [fl, fh] (arrays):
+    fd in [-fh / tau_s, 0], n_lo fd^2 / fh <= fdd <= min(n_hi fd^2 / fl, |fd| / tau_a + fd^2 / fl, k_hi fh / tau^2)
+    (the per-tile rules at the tile's f ends, as box_tile_spans_np). Composite Simpson over |fd| (the integrand is
+    piecewise quadratic with at most two kinks; error < 1e-4 relative at 257 nodes)."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    fdd = box["fdd"]
+    ta = _tb.agecons_tau(box)
+    tau = float(box["fd"]["tau_s"])
+    n_lo, n_hi = float(fdd["n_lo"]), float(fdd["n_hi"])
+    fl = _np.atleast_1d(_np.asarray(fl, dtype=float))
+    fh = _np.atleast_1d(_np.asarray(fh, dtype=float))
+    X = fh / tau
+    t = _np.linspace(0.0, 1.0, AGECONS_QUAD_N)
+    x = X[:, None] * t[None, :]
+    q = x * x
+    up = _np.minimum(n_hi * q / fl[:, None], x / ta + q / fl[:, None])
+    capk = _tb.braking_cap(box, 1.0)
+    if math.isfinite(capk):
+        up = _np.minimum(up, capk * fh[:, None])
+    h = _np.maximum(up - n_lo * q / fh[:, None], 0.0)
+    wts = _np.ones(AGECONS_QUAD_N)
+    wts[1:-1:2] = 4.0
+    wts[2:-1:2] = 2.0
+    return (h @ wts) * (X / (3.0 * (AGECONS_QUAD_N - 1)))
+
+
+def box_area_factor(box, tile_df_hz=None):
+    """Executed (fd, fdd) area integrated over f, relative to the rectangle B * fd_span(f_max) * fdd_span(f_max).
+    rect: 1. per_tile: the staircase sum (box_tile_spans). per-f (rect_at_fmax false): exact integral of the age
+    rules ((f1^3 - f0^3) / (3 f1^2 B) with both age rules, (f1^2 - f0^2) / (2 f1 B) with one)."""
+    mode = box.get("rect_at_fmax", True)
+    if mode == "per_tile":
+        B, fd, fdd = box_bandwidth(box), box_fd_span(box), box_fdd_span(box)
+        if fd <= 0.0 or fdd <= 0.0:
+            return 1.0
+        w, a, c = box_tile_spans_np(box, tile_df_hz)
+        return float((w * a * c).sum()) / (B * fd * fdd)
+    if bool(mode):
+        return 1.0
+    f0, f1 = float(box["f"][0]), float(box["f"][1])
+    n_age = int(box["fd"]["rule"] == "age") + int(box["fdd"]["rule"] == "age")
+    if n_age == 2:
+        return (f1 ** 3 - f0 ** 3) / (3.0 * f1 * f1 * (f1 - f0))
+    if n_age == 1:
+        return (f1 * f1 - f0 * f0) / (2.0 * f1 * (f1 - f0))
+    return 1.0
+
+
 def is_reference_box(box, data_layout=None, rtol=1e-2):
-    """Return True if (box, data_layout) matches the Cas A reference problem within rtol."""
+    """Return True if (box, data_layout) matches the Cas A reference problem within rtol (same fd / fdd rules, and
+    bandwidth, f_hi and spans within rtol). The rules are compared first: a braking box with n_hi - n_lo = k_hi has the
+    age box's span but other sources (before, such boxes were planned as the reference age box)."""
+    fd, fdd, rfd, rfdd = box["fd"], box["fdd"], REF_BOX["fd"], REF_BOX["fdd"]
+    if fd.get("rule") != rfd["rule"] or fdd.get("rule") != rfdd["rule"]:
+        return False
+    if abs(float(fdd.get("k_hi", rfdd["k_hi"])) / float(rfdd["k_hi"]) - 1.0) > rtol:
+        return False
     b_ok = abs(box_bandwidth(box) / REF_B - 1.0) <= rtol and abs(float(box["f"][1]) / REF_F_HI - 1.0) <= rtol
     fd_ok = abs(box_fd_span(box) / box_fd_span(REF_BOX) - 1.0) <= rtol
     fdd_ok = abs(box_fdd_span(box) / box_fdd_span(REF_BOX) - 1.0) <= rtol
@@ -191,11 +369,216 @@ def _a3star_f_step_hz(T, L, N, metric, mu):
     return 4.0 * math.sqrt(max(1e-12, float(mu)) / 5.0) / math.sqrt(max(1e-30, g00))
 
 
+# 5-smooth P (opt-in): provider oversampling values the executor accepts (src/exec/plan.c vn__spec_P_ok:
+# r 2^k <= 64, r in {1, 3, 5, 9}).  The A3* stage-0 P choice uses "pow2" (default, unchanged) or "5smooth"
+# (planner knob knobs={"a3star_p": "5smooth"}; context manager a3star_p_set).
+A3STAR_P_SETS = {
+    "pow2": (1, 2, 4, 8, 16, 32, 64),
+    "5smooth": (1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 16, 18, 20, 24, 32, 36, 40, 48, 64),
+}
+_A3STAR_P_SET = "pow2"
+# (A3STAR_5SMOOTH_P_MAX removed: an A/B benchmark showed a larger P costs up to 2.4x per stage-0 template)
+A3STAR_5SMOOTH_TIE = 0.02      # contraction margin within which the smaller P wins
+
+
+# A3* stage-0 orientation (opt-in). "100" (default, unchanged) | "auto": at the chosen P the bank
+# takes orient "111" (body diagonal along f: uncontracted f step x sqrt(3)/2, same A3* covering) when that gives a
+# larger contraction kappa at an integer stride q no larger than the [100] stride (fewer templates, no costlier
+# stride class). Knob knobs={"a3star_orient": "auto"}; context manager a3star_orient_set.
+# Knob mtf_geom: "family" (default: n3_to_plan and every atlas rebuild path rewrite the SC
+# stages to the family design geometry, mtf_fidelity.conform_family_geometry) | "plan" (the old generic ladder translation). Env VERNIER_MTF_GEOM; context manager
+# mtf_geom_set.
+MTF_GEOM_MODES = ("plan", "family")
+_MTF_GEOM = os.environ.get("VERNIER_MTF_GEOM", "family")
+
+
+def mtf_geom_mode():
+    return _MTF_GEOM
+
+
+@contextlib.contextmanager
+def mtf_geom_set(name):
+    global _MTF_GEOM
+    if name not in MTF_GEOM_MODES:
+        raise ValueError(f"mtf_geom must be one of {list(MTF_GEOM_MODES)}, got {name!r}")
+    old = _MTF_GEOM
+    _MTF_GEOM = name
+    try:
+        yield
+    finally:
+        _MTF_GEOM = old
+
+
+# Knob mtf_s0: stage-0 INCOH_TREE lattice of mtf plans. "native" (plan.c derive; certified by the executed
+# stage-0 law) | "family" (designs whose family CS table is all zero run the family's L_sub plain coarse trees via an
+# explicit bank.step: the family certificate then covers stage 0, mtf_fidelity.conform_stage0). Env VERNIER_MTF_S0;
+# context manager mtf_s0_set.
+MTF_S0_MODES = ("native", "family")
+_MTF_S0 = os.environ.get("VERNIER_MTF_S0", "native")
+
+
+def mtf_s0_mode():
+    return _MTF_S0
+
+
+@contextlib.contextmanager
+def mtf_s0_set(name):
+    global _MTF_S0
+    if name not in MTF_S0_MODES:
+        raise ValueError(f"mtf_s0 must be one of {list(MTF_S0_MODES)}, got {name!r}")
+    old = _MTF_S0
+    _MTF_S0 = name
+    try:
+        yield
+    finally:
+        _MTF_S0 = old
+
+
+A3STAR_ORIENTS = ("100", "auto")
+_A3STAR_ORIENT = "100"
+_ORIENT_FSTEP = {"100": 1.0, "111": 0.86602540378443864676}
+
+
+@contextlib.contextmanager
+def a3star_orient_set(name):
+    """Temporarily select the A3* stage-0 orientation rule ("100" | "auto"); restores the previous rule on exit."""
+    global _A3STAR_ORIENT
+    if name not in A3STAR_ORIENTS:
+        raise ValueError(f"a3star_orient must be one of {list(A3STAR_ORIENTS)}, got {name!r}")
+    old = _A3STAR_ORIENT
+    _A3STAR_ORIENT = name
+    try:
+        yield
+    finally:
+        _A3STAR_ORIENT = old
+
+
+# Opt-in: exact integer half-window of rect_window children stages. A child window must contain the
+# child nearest (per axis, box cell) to every point of the parent's decoded cell: parent at y (child units) with the
+# window centre r = floor(y + 0.5) (children.c enum_parent), so |y - r| <= 1/2, the point lies within R/2 of y
+# (R = pstep / cstep) and its nearest child within 1/2 of the point: |c - r| <= 1 + R/2, i.e. win = floor(R/2 + 1).
+# The default rule ceil(R/2 + 1/2) is the same except for R in (2j+1, 2j+2) (one node wider). Knob
+# knobs={"win_exact": True}; env VERNIER_WIN_EXACT=1; context manager win_exact_set.
+_WIN_EXACT = os.environ.get("VERNIER_WIN_EXACT", "0") == "1"
+
+
+@contextlib.contextmanager
+def win_exact_set(on):
+    """Temporarily select the exact rect_window half-window rule; restores the previous rule on exit."""
+    global _WIN_EXACT
+    old = _WIN_EXACT
+    _WIN_EXACT = old if on is None else bool(on)
+    try:
+        yield
+    finally:
+        _WIN_EXACT = old
+
+
+def win_half(R):
+    """Half-window (nodes) of a rect_window child stage for parent / child step ratio R > 0 (exact half-window knob)."""
+    if _WIN_EXACT:
+        return int(math.floor(0.5 * R + 1.0 + 1e-9))
+    return int(math.ceil(0.5 * R + 0.5))
+
+
+# Stage-0 'screen' kernel: exact uint16 screen + shared pair / quad sums, the DEFAULT kernel of the integer-stride sc_bcc stage 0
+# (INCOH_DIRECT bcc; src/combine/incoh_s0k.c; EXACT, same survivors). Knob knobs={"s0k": False} restores the previous
+# kernels (conform_s0k names impl "ref" on those stages); context manager s0k_set. The kernel keeps a uint16 code copy
+# of the stage-0 rows (half the fp32 size + pads): s0k_code_bytes, counted by estimate_ram_bytes (tile fit) for every
+# stage whose kernel is the screen kernel (impls.s0k_stage_q0).
+_S0K = True
+S0K_PAD = 2 * 256 + 1024 + 128   # zero codes on each side of a code row (S0K_PAD in incoh_s0k.c)
+
+
+@contextlib.contextmanager
+def s0k_set(on):
+    """Temporarily select the screen stage-0 kernel (s0k) (True, the default) or the previous one (False)."""
+    global _S0K
+    old = _S0K
+    _S0K = bool(on) and str(on).lower() not in ("0", "false", "off", "no")
+    try:
+        yield
+    finally:
+        _S0K = old
+
+
+def conform_s0k(plan_doc):
+    """Knob s0k = False (no-op under the default True): name impl "ref" (the previous kernels) on the stages
+    whose default kernel is the s0k screen kernel. Idempotent."""
+    if _S0K:
+        return plan_doc
+    for st in plan_doc.get("stages", []):
+        c = st.get("combine") or {}
+        if _impls.s0k_stage_q0(st) and c.get("impl", "default") in ("default", "s0k"):
+            c["impl"] = "ref"
+    return plan_doc
+
+
+def s0k_code_bytes(n_seg, n_cols, n_bins, q0):
+    """Bytes of the s0k code copy of a power provider read by an s0k stage (vn_s0k_qcopy_bytes)."""
+    q0 = max(1, int(q0))
+    sub = (int(n_bins) + q0 - 1) // q0 + 2 * S0K_PAD
+    sub = (sub + 31) // 32 * 32
+    return int(n_seg) * int(n_cols) * q0 * sub * 2
+
+
+def a3star_stride(step, f_bin):
+    """(q, kappa) of the largest integer stride q f_bin <= step (q >= 1), or (0, 1.0) when step < f_bin."""
+    if not (f_bin > 0) or step < f_bin * (1.0 - 1e-12):
+        return 0, 1.0
+    q = max(1, int(math.floor(step / f_bin + 1e-12)))
+    while q > 1 and q * f_bin > step * (1.0 + 1e-12):
+        q -= 1
+    if q * f_bin > step * (1.0 + 1e-12):
+        return 0, 1.0
+    return q, min(1.0, (q * f_bin) / step)
+
+
+@contextlib.contextmanager
+def a3star_p_set(name):
+    """Temporarily select the A3* stage-0 P set ("pow2" | "5smooth"); restores the previous set on exit."""
+    global _A3STAR_P_SET
+    if name not in A3STAR_P_SETS:
+        raise ValueError(f"a3star_p must be one of {sorted(A3STAR_P_SETS)}, got {name!r}")
+    old = _A3STAR_P_SET
+    _A3STAR_P_SET = name
+    try:
+        yield
+    finally:
+        _A3STAR_P_SET = old
+
+
+def _a3star_contraction_5smooth(step, T, p_lo, p_hi):
+    """5-smooth P choice in [p_lo, p_hi]: the largest contraction kappa = q0 f_bin / step; a smaller P wins within
+    A3STAR_5SMOOTH_TIE of the best kappa.  The caller passes p_hi = the power-of-2 choice: a larger P costs more per
+    stage-0 template (row footprint; measured A/B: P 4 -> 10 is 2.4x per template) than its contraction saves."""
+    cands = []
+    for P in A3STAR_P_SETS["5smooth"]:
+        if P < p_lo or P > p_hi:
+            continue
+        f_bin = 1.0 / (float(P) * float(T))
+        ratio = step / f_bin
+        if ratio < 1.0:
+            continue
+        q0 = max(1, int(math.floor(ratio + 1e-12)))
+        while q0 > 1 and q0 * f_bin > step * (1.0 + 1e-12):
+            q0 -= 1
+        if q0 * f_bin > step * (1.0 + 1e-12):
+            continue
+        cands.append((P, q0, min(1.0, (q0 * f_bin) / step)))
+    if not cands:
+        return None
+    kbest = max(c[2] for c in cands)
+    return min((c for c in cands if c[2] >= kbest - A3STAR_5SMOOTH_TIE), key=lambda c: c[0])
+
+
 def _a3star_contraction(T, L, N, metric, mu, P_min=2, P_max=16):
     """Choose (P, f_stride_q0, contraction) so an A3* bank has an exact integer f-stride (I100 Lemma F3).
 
     Guarantees q0 >= 1 and q0 * f_bin <= step (contraction <= 1.0), enabling INCOH_DIRECT's fast path.
     Prefers the smallest valid power-of-2 P >= P_min achieving contraction >= 0.70 (up to P_max).
+    With the opt-in "5smooth" set (a3star_p_set / knob a3star_p) it may lower P to a 5-smooth value in [P2/2 + 1, P2]
+    (P2 = the power-of-2 choice) when that gives a larger contraction.
     """
     step = _a3star_f_step_hz(T, L, N, metric, mu)
     p_lo = _snap_P(max(1, int(P_min)))
@@ -222,6 +605,12 @@ def _a3star_contraction(T, L, N, metric, mu, P_min=2, P_max=16):
     if best is None:
         # Extreme tiny mu: pick P=64 without contraction
         return 64, 0, 1.0
+    if _A3STAR_P_SET == "5smooth":
+        # 5-smooth P never above the power-of-2 choice: P in [P2/2 + 1, P2] (e.g. 4 -> 3, 8 -> 5 or 6); the certificate
+        # takes sigma from the executed provider P (plan_law C-4), so the certifier prices the coarser bins
+        b5 = _a3star_contraction_5smooth(step, T, max(2, best[0] // 2 + 1), best[0])
+        if b5 is not None and b5[2] > best[2] + 1e-12:
+            return b5
     return best
 
 
@@ -260,14 +649,16 @@ def _det3(M):
     )
 
 
-def _a3star_bank_count(box, T, L, N, metric, mu, contraction=1.0, f_stride_q0=0, f_bin_hz=0.0):
-    """Expected A3* (BCC) template count on `box`, matching src/bank/bank.c + src/bank/metric.c."""
+def _a3star_bank_count(box, T, L, N, metric, mu, contraction=1.0, f_stride_q0=0, f_bin_hz=0.0, tile_df_hz=None,
+                       orient="100"):
+    """Expected A3* (BCC) template count on `box`, matching src/bank/bank.c + src/bank/metric.c. orient "111"
+    (body diagonal along f): the uncontracted f step is sqrt(3)/2 of the [100] step; the cell volume is the same."""
     g00, g02, g11, g22 = _stage_metric_3x3(T, L, N, metric)
     det_g = max(1e-300, g11 * max(1e-300, g00 * g22 - g02 * g02))
     v_cell = 32.0 * ((max(1e-9, float(mu)) / 5.0) ** 1.5) / math.sqrt(det_g)
     kappa = 1.0
     if f_stride_q0 and f_stride_q0 > 0 and f_bin_hz and f_bin_hz > 0:
-        step = _a3star_f_step_hz(T, L, N, metric, mu)
+        step = _a3star_f_step_hz(T, L, N, metric, mu) * _ORIENT_FSTEP.get(str(orient or "100"), 1.0)
         kappa = min(1.0, max(1e-6, (float(f_stride_q0) * float(f_bin_hz)) / max(1e-30, step)))
     elif contraction and 0.0 < float(contraction) <= 1.0:
         kappa = float(contraction)
@@ -275,9 +666,13 @@ def _a3star_bank_count(box, T, L, N, metric, mu, contraction=1.0, f_stride_q0=0,
     fd_s = box_fd_span(box)
     fdd_s = box_fdd_span(box)
     v_box = B * max(1e-30, fd_s) * max(1e-45, fdd_s)
-    if not box.get("rect_at_fmax", True):
-        # Triangular age-rule box volume factor (~0.33-0.5 depending on f_lo/f_hi)
-        v_box *= 0.5
+    if box.get("rect_at_fmax", True) == "per_tile":
+        # exact staircase of the per-tile box (sum over f tiles)
+        w, a, c = box_tile_spans_np(box, tile_df_hz)
+        v_box = float((w * _np_max(a, 1e-30) * _np_max(c, 1e-45)).sum())
+    elif not box.get("rect_at_fmax", True):
+        # per-f age box: exact f-integral of the age rules (was a crude 0.5)
+        v_box *= box_area_factor(box)
     return max(1.0, v_box / max(1e-300, v_cell * kappa))
 
 
@@ -492,12 +887,85 @@ def _tile_band_components(plan_doc):
         halo_bw = tile_dfd * tm + 0.5 * tile_dfdd * tm * tm
     else:
         halo_bw = 2.0 * tile_dfd * tm + tile_dfdd * tm * tm
+    n_tiles = n_f * n_fd * n_fdd
+    if box.get("rect_at_fmax") == "per_tile":
+        # per-tile boxes: variable fd cells per f tile (tiles.c); n_fd becomes the mean count, the halo the top tile's
+        from . import twins_bank as _tb
+        off = _tb.per_tile_offsets(plan_doc)
+        if off is not None:
+            n_tiles = off[-1]
+            n_fd = n_tiles / float(n_f * n_fdd)
+        if box["fdd"].get("rule") == "braking":
+            # braking wedges: the executor's halo is the cell's own (tiles.c band_hz from the cell's fd / fdd ranges); the
+            # global braking span (n_hi fd_max^2 / f_lo) was 10-100x every cell's and drove RAM, columns and prices
+            ext = braking_cell_extents(plan_doc)
+            if ext is not None:
+                tile_dfd, tile_dfdd = ext
+                if prep.get("dechirp", "tile_centre") == "tile_centre":
+                    halo_bw = tile_dfd * tm + 0.5 * tile_dfdd * tm * tm
+                else:
+                    halo_bw = 2.0 * tile_dfd * tm + tile_dfdd * tm * tm
     return {
         "B": B, "fd_s": fd_s, "fdd_s": fdd_s, "tm": tm,
         "tile_df": tile_df, "tile_dfd": tile_dfd, "tile_dfdd": tile_dfdd,
         "halo_bw": halo_bw, "read_bw": tile_df + halo_bw,
-        "n_f": n_f, "n_fd": n_fd, "n_fdd": n_fdd, "n_tiles": n_f * n_fd * n_fdd,
+        "n_f": n_f, "n_fd": n_fd, "n_fdd": n_fdd, "n_tiles": n_tiles,
     }
+
+
+_BRAKE_EXT_CACHE = {}
+
+
+def braking_cell_extents(plan_doc):
+    """(max fd width, max fdd width) over the cells of a per-tile braking box (tiles.c per_tile_ranges: per f
+    tile, fd cells of [-f_eff / tau, 0] (or the fd range), each with fdd in [min, max] of n q / f over n in {n_lo, n_hi},
+    q in {q_min, q_max} of the cell, f in {f_lo - delta, f_eff}, capped, cut into g_fdd equal cells). The widest fdd cell
+    of an f tile is one of its two end fd cells (|fd| largest); widths are maxima over all f tiles, with a 1e-9 relative
+    outward margin. None when the box is not a per-tile braking box. Memoised."""
+    import json as _json
+    import numpy as _np
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    if not is_braking_per_tile(box):
+        return None
+    key = _json.dumps([box, plan_doc["prep"].get("tile"), plan_doc.get("data", {}).get("window_gps"),
+                       [{k: v for k, v in st.items() if k != "select"} for st in plan_doc["stages"]],
+                       plan_doc.get("spectra")], sort_keys=True, default=str)
+    hit = _BRAKE_EXT_CACHE.get(key)
+    if hit is not None:
+        return hit
+    lo, hi = _tb.box_bounds(box)
+    g, delta, off = _per_tile_cell_grid(plan_doc)
+    nf = g[0]
+    i0 = _np.arange(nf, dtype=float)
+    wf = (hi[0] - lo[0]) / nf
+    fl = lo[0] + wf * i0
+    fh = _np.where(i0 == nf - 1, hi[0], lo[0] + wf * (i0 + 1))
+    fe = _np.minimum(fh + delta, float(box["f"][1]))
+    fle = _np.maximum(fl - delta, float(box["f"][0]))
+    if box["fd"]["rule"] == "age":
+        dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(nf)
+    else:
+        dlo, dhi = _np.full(nf, lo[1]), _np.full(nf, hi[1])
+    nfd = ((_np.diff(_np.array(off, dtype=_np.int64)) // g[2]).astype(float) if off is not None
+           else _np.full(nf, float(g[1])))
+    w = (dhi - dlo) / nfd
+    cap = _tb.braking_cap(box, 1.0) * fe
+    best = 0.0
+    for a, b in ((dlo, _np.where(nfd > 1, dlo + w, dhi)), (_np.where(nfd > 1, dhi - w, dlo), dhi)):
+        a2, b2 = a * a, b * b
+        q_min = _np.where((a <= 0) & (b >= 0), 0.0, _np.minimum(a2, b2))
+        q_max = _np.maximum(a2, b2)
+        vals = [float(n) * q / ff for n in (box["fdd"]["n_lo"], box["fdd"]["n_hi"]) for q in (q_min, q_max)
+                for ff in (fle, fe)]
+        vlo = _np.minimum(_np.min(vals, axis=0), cap)
+        vhi = _np.minimum(_np.max(vals, axis=0), cap)
+        best = max(best, float(_np.max(vhi - vlo)) / g[2])
+    out = (float(_np.max(w)) * (1.0 + 1e-9), best * (1.0 + 1e-9))
+    if len(_BRAKE_EXT_CACHE) > 4096:
+        _BRAKE_EXT_CACHE.clear()
+    _BRAKE_EXT_CACHE[key] = out
+    return out
 
 
 def choose_segcomb_variant(
@@ -567,8 +1035,12 @@ def build_plan_from_ladder(
     meta=None,
     validate=True,
     rank_only=False,
+    final_zoom_cell=None,
 ):
-    """Construct a schema-valid and semantically-valid vernier-plan/1 dict for any of the 8 SHAPES."""
+    """Construct a schema-valid and semantically-valid vernier-plan/1 dict for any of the 8 SHAPES.
+    final_zoom_cell: optional {"d_f": Hz, "step_fd": Hz/s, "step_fdd": Hz/s^2} for a final COH_DIRECT zoom stage
+    (certifier zoom cell, see n2_zoom_cell): zoom provider P = smallest power of 2 with 1 / (P T) <= d_f, children bank explicit step
+    [1 / (P T), step_fd, step_fdd] (I7a); the rect_window covers the parent's whole cell (no window caps)."""
     shape = canonical_shape(shape)
     bx = _normalize_box(box or REF_BOX)
     dl_in = data_layout or REF_DATA_LAYOUT
@@ -607,7 +1079,7 @@ def build_plan_from_ladder(
         if xf_stages and len(xf_stages) > len(clean):
             xf_stages = list(xf_stages)[1:]
 
-    # Deduplicate consecutive identical coherent stages (e.g. truncated UNIFY labels repeating [365d, 365d])
+    # Deduplicate consecutive identical coherent stages (e.g. truncated family labels repeating [365d, 365d])
     if shape == "coherent_prefix" and len(clean) >= 2:
         dedup = [clean[0]]
         for tup in clean[1:]:
@@ -728,7 +1200,7 @@ def build_plan_from_ladder(
                 "emit": "complex",
                 "T_seg": float(T),
                 "segments": {"select": "central", "count": int(N)},
-                "P": _snap_P(max(2, P_spec)),
+                "P": _zoom_cell_P(final_zoom_cell, T) if (is_final and final_zoom_cell) else _snap_P(max(2, P_spec)),
                 "lazy": True,
                 "read_factor": float(rf),
                 "storage": "f32",
@@ -933,6 +1405,12 @@ def build_plan_from_ladder(
                     if q0 >= 1 and q0 * fbin0 <= step0 * (1.0 + 1e-12):
                         bank["f_stride_q0"] = q0
                         bank["contraction"] = round(min(1.0, (q0 * fbin0) / step0), 9)
+                        if _A3STAR_ORIENT == "auto":
+                            q1, k1 = a3star_stride(step0 * _ORIENT_FSTEP["111"], fbin0)
+                            if 1 <= q1 <= q0 and k1 > bank["contraction"] + 1e-9:
+                                bank["orient"] = "111"
+                                bank["f_stride_q0"] = q1
+                                bank["contraction"] = round(k1, 9)
             else:
                 bank = {"kind": "fftgrid", "shift": "per_segment" if shape in ("fdmt_subcoh_zoom", "mtf", "ss_chain") else "uniform_cell", "rng_stream": 0}
                 if combine["kind"] in ("COH_SEGCOMB", "COH_DIRECT"):
@@ -969,7 +1447,19 @@ def build_plan_from_ladder(
                 win_fd = max(1, min(4, int(math.ceil(0.5 * l_rat))))
                 win_fdd = 0 if (box_fdd_span(bx) * T * L * L < 1.0 or l_rat <= 1.05) else 1
                 step_override = None
-                if combine["kind"] in ("COH_SEGCOMB", "COH_DIRECT"):
+                zc = final_zoom_cell if (is_final and final_zoom_cell and combine.get("variant") == "zoom") else None
+                if zc is not None:
+                    # the certifier's zoom cell; unresolved where the box has no extent or the step covers it
+                    zs = [1.0 / (float(spec_ids[sid]["P"]) * float(T)), float(zc["step_fd"]), float(zc["step_fdd"])]
+                    use_fd = zs[1] > 0.0 and box_fd_span(bx) > zs[1]
+                    use_fdd = use_fd and zs[2] > 0.0 and box_fdd_span(bx) > zs[2]
+                    stp = [zs[0], zs[1] if use_fd else 0.0, zs[2] if use_fdd else 0.0]
+                    prev_stp = _stage_steps_vec(prev_st, spec_ids, bx)
+                    step_override = stp
+                    win_f = max(1, int(math.ceil(0.5 * prev_stp[0] / stp[0] + 1.0)))
+                    win_fd = 0 if not use_fd else max(1, int(math.ceil(0.5 * (prev_stp[1] if prev_stp[1] > 0.0 else box_fd_span(bx)) / stp[1] + 1.0)))
+                    win_fdd = 0 if not use_fdd else max(1, int(math.ceil(0.5 * (prev_stp[2] if prev_stp[2] > 0.0 else box_fdd_span(bx)) / stp[2] + 1.0)))
+                elif combine["kind"] in ("COH_SEGCOMB", "COH_DIRECT"):
                     stp, use_fd, use_fdd = _coherent_fftgrid_step(T, spec_ids[sid]["P"], bx, L=L, N=N)
                     prev_stp = _stage_steps_vec(prev_st, spec_ids, bx)
                     if N > 1 or not use_fd or not use_fdd:
@@ -1081,7 +1571,12 @@ def build_plan_from_ladder(
         "rng": {"seed": int(seed), "generator": "philox4x32-10"},
         "cost": cost_meta,
     }
+    if plan_meta.get("antenna_ab"):
+        # 2-dof antenna: dominant-response coarse stages (dof 2 N) before the final threshold and caps are sized
+        from . import antenna_ab as _ab
+        _ab.mark_plan(plan_doc)
     conform_plan(plan_doc, alpha=alpha, size_final=True, rank_only=rank_only)
+    per_tile_fallback(plan_doc)          # anchored designs keep the rectangle
     if validate and not rank_only:
         _plan.validate(plan_doc)
     return plan_doc
@@ -1277,7 +1772,7 @@ def conform_windows(plan_doc):
             if pstep[d] > 0:
                 # resolved parent dim: exactly the decoded need (the translation's guess may be too narrow, or
                 # too wide where it assumed an unresolved parent)
-                new[d] = int(math.ceil(0.5 * pstep[d] / cstep[d] + 0.5))
+                new[d] = win_half(pstep[d] / cstep[d])
             elif tsz[d] > 0:
                 new[d] = max(old[d], int(math.ceil(0.5 * float(tsz[d]) / cstep[d] + 0.5)))
         if new != old:
@@ -1287,14 +1782,54 @@ def conform_windows(plan_doc):
     return out
 
 
+# Enclosure of A3* -> A3* children stages. "minkowski_ellipsoid" (default, unchanged plans) or
+# "exact_cell" (children whose Voronoi cell meets the parent's; 1.4-1.65x fewer children, same certificate).
+# Env VERNIER_CHILD_ENCLOSURE overrides the default; use_exact_cells(plan) converts one plan.
+CHILD_ENCLOSURE = os.environ.get("VERNIER_CHILD_ENCLOSURE", "minkowski_ellipsoid")
+CHILD_ENCLOSURES = ("minkowski_ellipsoid", "exact_cell")
+
+
+@contextlib.contextmanager
+def child_enclosure_set(name):
+    """Temporarily select the A3* -> A3* child enclosure (planner knob child_enclosure);
+    None keeps the current one (env default); restores the previous value on exit."""
+    global CHILD_ENCLOSURE
+    old = CHILD_ENCLOSURE
+    if name is not None:
+        if name not in CHILD_ENCLOSURES:
+            raise ValueError(f"child_enclosure must be one of {list(CHILD_ENCLOSURES)}, got {name!r}")
+        CHILD_ENCLOSURE = name
+    try:
+        yield
+    finally:
+        CHILD_ENCLOSURE = old
+
+
+def use_exact_cells(plan_doc):
+    """Switch every minkowski_ellipsoid children stage with A3* child and parent lattices to exact_cell (m_max is
+    re-derived by conform_children from the exact bound). Returns the list of converted stage indices."""
+    st_all = plan_doc["stages"]
+    out = []
+    for k in range(1, len(st_all)):
+        b, pb = st_all[k]["bank"], st_all[k - 1]["bank"]
+        plk = pb.get("lattice", pb["kind"]) if pb["kind"] == "children" else pb["kind"]
+        if (b.get("enclosure") == "minkowski_ellipsoid" and b.get("lattice") == "a3star" and plk == "a3star"
+                and pb.get("enclosure") != "pattern"):
+            b["enclosure"] = "exact_cell"   # m_max: conform_children sets the exact-cell bound
+            out.append(k)
+    return out
+
+
 def conform_children(plan_doc):
-    """P-A: m_max of every minkowski_ellipsoid children stage >= the twin's bound for EVERY shift
-    (twins_bank.children_bound, max over the first, middle and last tile); the twin's expected child count
-    (children_expected) goes to meta.children_expected[k] and is what estimate_plan_units prices.
+    """P-A: m_max of every minkowski_ellipsoid / exact_cell children stage >= the twin's bound for EVERY shift
+    (twins_bank.children_bound / exact_cell_counts, max over the first, middle and last tile); the twin's expected
+    child count goes to meta.children_expected[k] and is what estimate_plan_units prices.
     Returns {k: (old m_max, new m_max, expected)}."""
     from . import twins_bank as _tb
     st_all = plan_doc["stages"]
-    if not any(st["bank"].get("enclosure") == "minkowski_ellipsoid" for st in st_all[1:]):
+    if CHILD_ENCLOSURE == "exact_cell":
+        use_exact_cells(plan_doc)
+    if not any(st["bank"].get("enclosure") in ("minkowski_ellipsoid", "exact_cell") for st in st_all[1:]):
         return {}
     try:
         n_t = int(_tile_band_components(plan_doc)["n_tiles"])
@@ -1306,16 +1841,21 @@ def conform_children(plan_doc):
     exp_meta = {}
     for k in range(1, len(st_all)):
         st = st_all[k]
-        if st["bank"].get("enclosure") != "minkowski_ellipsoid":
+        encl = st["bank"].get("enclosure")
+        if encl not in ("minkowski_ellipsoid", "exact_cell"):
             continue
         bnd, ex = 0, 0.0
         for t in tiles:
             bt = _tb.BankTile(st, plan_doc["box"], t, **_tb.plan_bank_geom(plan_doc, k))
+            if encl == "exact_cell":
+                e_k, b_k = _tb.exact_cell_counts(bt, st_all[k - 1], _tb.plan_bank_geom(plan_doc, k - 1))
+                bnd, ex = max(bnd, int(b_k)), max(ex, float(e_k))
+                continue
             bnd = max(bnd, int(_tb.children_bound(bt, st_all[k - 1])))
             ex = max(ex, float(_tb.children_expected(bt, st_all[k - 1])))
         old = int(st["bank"].get("m_max", 0))
-        if bnd > old:
-            st["bank"]["m_max"] = int(bnd)
+        if bnd > old or (encl == "exact_cell" and bnd > 0):
+            st["bank"]["m_max"] = int(bnd)      # exact_cell: the twin's bound is the m_max
         exp_meta[str(k)] = round(ex, 6)
         out[k] = (old, int(st["bank"]["m_max"]), ex)
     if exp_meta:
@@ -1409,6 +1949,32 @@ def _fast_final_threshold_estimate(plan_doc, alpha=None):
     sel["x"] = float(_chi2_threshold(dof, q_est))
 
 
+def conform_a3star_orient(plan_doc):
+    """Knob a3star_orient = "auto"; no-op under the default "100": re-orient an integer-stride stage-0
+    a3star bank (INCOH_DIRECT bcc) to [111] when that raises kappa at a stride no larger than the current one, at the same
+    mu and provider P. Covers atlas plan templates, which the planner conforms instead of rebuilding from the ladder.
+    Idempotent."""
+    if _A3STAR_ORIENT != "auto" or not plan_doc.get("stages"):
+        return plan_doc
+    st0 = plan_doc["stages"][0]
+    b = st0.get("bank") or {}
+    c = st0.get("combine") or {}
+    if b.get("kind") != "a3star" or str(b.get("orient", "100")) == "111" or not b.get("f_stride_q0") \
+            or c.get("kind") != "INCOH_DIRECT" or c.get("variant") != "bcc":
+        return plan_doc
+    sp0 = next((s for s in plan_doc.get("spectra", []) if s.get("id") == st0.get("spectra")), None)
+    if sp0 is None:
+        return plan_doc
+    step0 = _a3star_f_step_hz(float(st0["T"]), float(st0["L"]), int(st0["N"]), b.get("metric") or "semi", float(b["mu"]))
+    fbin0 = 1.0 / (float(sp0["P"]) * float(sp0["T_seg"]))
+    q0 = int(b["f_stride_q0"])
+    k0 = float(b.get("contraction") or a3star_stride(step0, fbin0)[1])
+    q1, k1 = a3star_stride(step0 * _ORIENT_FSTEP["111"], fbin0)
+    if 1 <= q1 <= q0 and k1 > k0 + 1e-9:
+        b.update(orient="111", f_stride_q0=q1, contraction=round(k1, 9))
+    return plan_doc
+
+
 def conform_plan(plan_doc, alpha=None, final_share=False, yc=None, size_final=False, rank_only=False):
     """Conformance step of every translated plan: the MTF de-chirp cell, child windows and bounds,
     final-stage threshold sizing by bisection on final_size_bound, then the caps.
@@ -1416,6 +1982,8 @@ def conform_plan(plan_doc, alpha=None, final_share=False, yc=None, size_final=Fa
     build_plan_from_ladder); final_share=True raises an unsized prebuilt union_final threshold (never lowers).
     rank_only=True performs geometry-only conformance plus a cheap float64 x_fin estimate for planner ranking only
     (never for certificates). Idempotent."""
+    conform_a3star_orient(plan_doc)    # knob a3star_orient=auto (no-op by default)
+    conform_s0k(plan_doc)              # knob s0k (no-op by default)
     conform_dechirp_cell(plan_doc, yc=yc)
     conform_stage_resolution(plan_doc)  # SS-chain StackSlide banks on the drift lattice, not the columns
     conform_columns(plan_doc)          # fd columns per tile (also when no RAM fit runs)
@@ -1455,9 +2023,15 @@ def stage0_resolution(plan_doc, est=None):
     for d, ext in ((1, tc["tile_dfd"]), (2, tc["tile_dfdd"])):
         if ext > 0 and g["step"][d] > 0:
             rows *= max(1.0, ext / g["step"][d])
-    exec_rows = rows * tc["n_fd"] * tc["n_fdd"]
     T, L = float(st["T"]), float(st["L"])
     bx = _normalize_box(plan_doc["box"])
+    if is_braking_per_tile(bx):
+        # per-tile braking cells: rows of one (widest) cell against the twin's continuum rows of the same
+        # cell (tile_dfd / tile_dfdd are the worst cell's extents, braking_cell_extents; the global braking span
+        # n_hi fd_max^2 / f_lo is no cell's)
+        twin_cell = max(1.0, tc["tile_dfd"] * T * L) * max(1.0, tc["tile_dfdd"] * T * L * L / 6.0)
+        return rows / twin_cell
+    exec_rows = rows * tc["n_fd"] * tc["n_fdd"]
     twin_rows = max(1.0, box_fd_span(bx) * T * L) * max(1.0, box_fdd_span(bx) * T * L * L / 6.0)
     return exec_rows / twin_rows
 
@@ -1496,17 +2070,1013 @@ def _stage0_bank_tile(plan_doc, tile):
                         **_tb.plan_bank_geom(plan_doc, 0))
 
 
+_S0_TILES_CACHE = {}
+PER_TILE_EXACT_MAX_TILES = 20000   # above this, per-tile stage-0 counts use the vectorised cell bound
+CURVED_EXACT_MAX_COLS = 2_000_000  # curved region: above this many (c1, c2) columns per tile the polytope count bounds it
+
+
+def _stage0_tile_count(plan_doc, t):
+    """Stage-0 count of one tile for the planner / certificate: exact; for the curved braking region (box.fdd.region
+    "curved") exact column by column when the tile has <= CURVED_EXACT_MAX_COLS columns, else the count of the same
+    bank without the curved test (the polytope bank, a superset: rigorous upper bound, O(n2) fast paths)."""
+    bt = _stage0_bank_tile(plan_doc, t)
+    if bt.region.get("cv") is not None:
+        ncol = max(0, bt.hi[1] - bt.lo[1]) * max(0, bt.hi[2] - bt.lo[2])
+        if ncol > CURVED_EXACT_MAX_COLS:
+            return bt.count(curved=False)
+    return bt.count()
+
+
+def _per_tile_cell_grid(plan_doc):
+    """(g, delta, off) of the per-tile tiling (tile counts, covering f pad, per-tile offsets) for _per_tile_cell_arrays."""
+    from . import twins_bank as _tb
+    lo, hi = _tb.box_bounds(plan_doc["box"])
+    t = plan_doc["prep"].get("tile", {})
+    steps = (t.get("df_hz", 0.0), t.get("dfd", 0.0), t.get("dfdd", 0.0))
+    g = [max(1, int(math.ceil((hi[d] - lo[d]) / steps[d] * (1 - 1e-12)))) if (steps[d] > 0 and hi[d] > lo[d]) else 1
+         for d in range(3)]
+    delta = _tb.plan_fpad(plan_doc)
+    return g, delta, _tb.per_tile_offsets(plan_doc, delta)
+
+
+def _per_tile_cell_arrays(plan_doc, f_range=None, _grid=None):
+    """Per-tile cells (tiles.c per_tile_ranges) of every tile as numpy arrays f_lo, f_hi, fd_lo, fd_hi, fdd_lo,
+    fdd_hi (float; the bound below widens them outward, so last-bit differences to the C tiler do not matter).
+    f_range = (a, b): only the cells of f tiles a <= i < b (the same values, in the same order)."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    lo, hi = _tb.box_bounds(box)
+    g, delta, off = _grid or _per_tile_cell_grid(plan_doc)
+    fa, fb = (0, g[0]) if f_range is None else (int(f_range[0]), min(int(f_range[1]), g[0]))
+    nf = fb - fa
+    i0 = _np.arange(fa, fb, dtype=float)
+    wf = (hi[0] - lo[0]) / g[0]
+    fl = lo[0] + wf * i0
+    fh = _np.where(i0 == g[0] - 1, hi[0], lo[0] + wf * (i0 + 1))
+    fe = _np.minimum(fh + delta, hi[0])
+    fle = _np.maximum(fl - delta, lo[0])
+    j = _np.arange(g[1], dtype=float)
+    k = _np.arange(g[2], dtype=float)
+    F = lambda a: _np.repeat(a, g[1] * g[2])                          # noqa: E731  f-major tile order
+    if box["fd"]["rule"] == "age":
+        dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(nf)
+    else:
+        dlo, dhi = _np.full(nf, lo[1]), _np.full(nf, hi[1])
+    if off is not None:
+        # variable fd cells per f tile (tiles.c): n_fd(i) = (off[i+1] - off[i]) / n_fdd
+        nfd = (_np.diff(_np.array(off, dtype=_np.int64)) // g[2]).astype(_np.int64)[fa:fb]
+        fi = _np.repeat(_np.arange(nf), nfd)
+        jj = (_np.arange(nfd.sum()) - _np.repeat(_np.concatenate(([0], _np.cumsum(nfd)[:-1])), nfd)).astype(float)
+        nn = nfd[fi].astype(float)
+        wd = (dhi[fi] - dlo[fi]) / nn
+        fd_lo = dlo[fi] + wd * jj
+        fd_hi = _np.where(jj == nn - 1, dhi[fi], dlo[fi] + wd * (jj + 1))
+        fd_lo = _np.repeat(fd_lo, g[2]); fd_hi = _np.repeat(fd_hi, g[2])
+        F = lambda a: _np.repeat(_np.repeat(a, nfd), g[2])            # noqa: E731
+    else:
+        wd = (dhi - dlo) / g[1]
+        fd_lo = (dlo[:, None] + wd[:, None] * j[None, :])
+        fd_hi = _np.where(j[None, :] == g[1] - 1, dhi[:, None], dlo[:, None] + wd[:, None] * (j[None, :] + 1))
+        fd_lo = _np.repeat(fd_lo.ravel(), g[2]); fd_hi = _np.repeat(fd_hi.ravel(), g[2])
+    rule = box["fdd"]["rule"]
+    if rule == "age":
+        tf = _tb.box_tau_fdd(box)
+        ddlo, ddhi = F(_np.zeros(nf)), F(box["fdd"]["k_hi"] * fe / (tf * tf))
+    elif rule == "braking":
+        a2, b2 = fd_lo * fd_lo, fd_hi * fd_hi
+        q_min = _np.where((fd_lo <= 0) & (fd_hi >= 0), 0.0, _np.minimum(a2, b2)); q_max = _np.maximum(a2, b2)
+        fle_t, fe_t = F(fle), F(fe)
+        vals = [float(n) * q / ff for n in (box["fdd"]["n_lo"], box["fdd"]["n_hi"]) for q in (q_min, q_max)
+                for ff in (fle_t, fe_t)]
+        ddlo, ddhi = _np.min(vals, axis=0), _np.max(vals, axis=0)
+        cap = _tb.braking_cap(box, 1.0) * fe_t                        # braking cap as in tiles.c per_tile_ranges
+        ddlo, ddhi = _np.minimum(ddlo, cap), _np.minimum(ddhi, cap)
+        ta = _tb.agecons_tau(box)
+        if ta > 0:                                                    # age-consistent cap as in tiles.c per_tile_ranges
+            m = _np.maximum(_np.abs(fd_lo), _np.abs(fd_hi))
+            cap = (m / ta + (m * m) / fle_t) * (1.0 + 1e-12)
+            ddlo, ddhi = _np.minimum(ddlo, cap), _np.minimum(ddhi, cap)
+    else:
+        ddlo, ddhi = F(_np.full(nf, lo[2])), F(_np.full(nf, hi[2]))
+    kk = _np.tile(k, len(fd_lo) // g[2])
+    wdd = (ddhi - ddlo) / g[2]
+    fdd_lo = ddlo + wdd * kk
+    fdd_hi = _np.where(kk == g[2] - 1, ddhi, ddlo + wdd * (kk + 1))
+    return F(fl), F(fh), fd_lo, fd_hi, fdd_lo, fdd_hi, g
+
+
+def _n_tiles_of(plan_doc):
+    from . import twins_bank as _tb
+    off = _tb.per_tile_offsets(plan_doc)
+    if off is not None:
+        return off[-1]
+    lo, hi = _tb.box_bounds(plan_doc["box"])
+    t = plan_doc["prep"].get("tile", {})
+    n = 1
+    for d, key in enumerate(("df_hz", "dfd", "dfdd")):
+        st = float(t.get(key) or 0.0)
+        if st > 0 and hi[d] > lo[d]:
+            n *= max(1, int(math.ceil((hi[d] - lo[d]) / st * (1 - 1e-12))))
+    return n
+
+
+def _cell_f_span(fl, fh, lo, hi, pp, pm, f_reach=None, p0=(0.0, 0.0)):
+    """f extent of a per-tile cell's bank region (numpy arrays of the f slices [fl, fh]). f_reach None: a stage-0 cell
+    (f faces padded only at the box faces). f_reach r (stage k >= 1, per-tile cells): the children of the cell's stage-0
+    points, i.e. the slice widened by the stage-0 f pads p0 = (pad(+f), pad(-f)) and r on both sides, cut to the box
+    padded by the stage-k pads (children are clipped to the global box in f); r = inf gives the whole padded box."""
+    import numpy as _np
+    if f_reach is None:
+        return _np.where(fl <= lo[0], fl - pm[0], fl), _np.where(fh >= hi[0], fh + pp[0], fh)
+    r = float(f_reach)
+    return _np.maximum(lo[0] - pm[0], fl - p0[1] - r), _np.minimum(hi[0] + pp[0], fh + p0[0] + r)
+
+
+def _per_tile_cell_bound_by_f(plan_doc, bt, grid, lo, hi, pp, pm):
+    """per_tile_cell_bound for age / range fdd rules in O(f tiles): all cells of an f tile share its f slice and are
+    equal slices of the tile's fd and fdd ranges, so each cell's span is at most the slice width plus a float-rounding
+    allowance (cell bounds lo + w j differ from w by a few ulp of the range ends); the per-cell bound is monotone in
+    the spans, so n_cells(f tile) x bound(max spans) is an upper bound of the per-cell sum (rigorous, >= that sum)."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    g, delta, off = grid
+    eps = 4.0 * 2.220446049250313e-16
+    i0 = _np.arange(g[0], dtype=float)
+    wf = (hi[0] - lo[0]) / g[0]
+    fl = lo[0] + wf * i0
+    fh = _np.where(i0 == g[0] - 1, hi[0], lo[0] + wf * (i0 + 1))
+    fe = _np.minimum(fh + delta, hi[0])
+    if box["fd"]["rule"] == "age":
+        dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(g[0])
+    else:
+        dlo, dhi = _np.full(g[0], lo[1]), _np.full(g[0], hi[1])
+    nfd = (_np.diff(_np.array(off, dtype=_np.int64)) // g[2]).astype(float) if off is not None else _np.full(g[0], float(g[1]))
+    if box["fdd"]["rule"] == "age":
+        tf = _tb.box_tau_fdd(box)
+        ddlo, ddhi = _np.zeros(g[0]), box["fdd"]["k_hi"] * fe / (tf * tf)
+    else:
+        ddlo, ddhi = _np.full(g[0], lo[2]), _np.full(g[0], hi[2])
+    def wmax(a, b, n):
+        return (b - a) / n * (1.0 + 1e-12) + eps * (_np.abs(a) + _np.abs(b))
+    flo = _np.where(fl <= lo[0], fl - pm[0], fl)
+    fhi = _np.where(fh >= hi[0], fh + pp[0], fh)
+    spans = [fhi - flo,
+             wmax(dlo, dhi, nfd) + pp[1] + pm[1] + eps * (_np.abs(dlo) + _np.abs(dhi) + pp[1] + pm[1]),
+             wmax(ddlo, ddhi, g[2]) + pp[2] + pm[2] + eps * (_np.abs(ddlo) + _np.abs(ddhi) + pp[2] + pm[2])]
+    ncell = nfd * g[2]
+    gen = bt.gen
+    if bt.kind in (0, 3):
+        cnt = _np.ones(g[0])
+        for d in range(3):
+            if bt.active[d]:
+                cnt = cnt * (_np.floor(_np.maximum(spans[d], 0.0) / abs(gen[d][d]) * (1 + 1e-9)) + 2.0)
+        return float(math.fsum((ncell * cnt).tolist()) * (1 + 1e-12))
+    nd = 3 if bt.kind == 1 else 2
+    G = _np.array([[gen[i][j] for j in range(nd)] for i in range(nd)])
+    det = abs(_np.linalg.det(G))
+    vol = _np.ones(g[0])
+    for d in range(nd):
+        row = sorted((abs(gen[d][j]) for j in range(nd)), reverse=True)
+        h = row[0] + row[1] / 2 if nd == 3 else row[0]
+        vol = vol * (_np.maximum(spans[d], 0.0) + 2 * h)
+    cvol = 4.0 if nd == 3 else 2.0
+    return float(math.fsum((ncell * (_np.floor(vol / (cvol * det) * (1 + 1e-9)) + 1.0)).tolist()))
+
+
+def per_tile_cell_bound(plan_doc, k=0):
+    """Rigorous upper bound on the stage-k bank points summed over all per-tile cells, vectorised (millions of
+    cells in seconds). Region of a cell: its f slice (outer box faces padded), its fd / fdd ranges padded on both sides
+    (each cell is padded, tiles.c / bank.c), polytope faces ignored (superset). Rectangular banks with a diagonal
+    generator: prod_d (floor(span_d / |g_dd| (1 + 1e-9)) + 2); A3* / A2*: the Voronoi packing bound of stage_box_count,
+    vol(region (+) V) / (c_vol |det G|) (1 + 1e-9) + 1. Returns inf where no bound is implemented."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    st = plan_doc["stages"][k]
+    t = _tb.plan_tiles(plan_doc, [0])[0]
+    try:
+        bt = _tb.BankTile(st, plan_doc["box"], t, seed=(plan_doc.get("rng") or {}).get("seed", 0),
+                          **_tb.plan_bank_geom(plan_doc, k))
+    except ValueError:
+        return math.inf
+    lo, hi = _tb.box_bounds(plan_doc["box"])
+    pad = plan_doc["box"].get("pad", "R2") == "R2"
+    E = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    M = [[-1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]]
+    pp = [bt.pad(E[d]) if pad else 0.0 for d in range(3)]
+    pm = [bt.pad(M[d]) if pad else 0.0 for d in range(3)]
+    gen = bt.gen
+    if bt.kind in (0, 3):
+        if any(gen[i][j] != 0.0 for i in range(3) for j in range(3) if i != j):
+            return math.inf
+    elif bt.kind in (1, 2):
+        nd = 3 if bt.kind == 1 else 2
+        G = _np.array([[gen[i][j] for j in range(nd)] for i in range(nd)])
+        det = abs(_np.linalg.det(G))
+        if not det > 0:
+            return math.inf
+    else:
+        return math.inf
+    grid = _per_tile_cell_grid(plan_doc)
+    if plan_doc["box"]["fdd"]["rule"] != "braking":
+        return _per_tile_cell_bound_by_f(plan_doc, bt, grid, lo, hi, pp, pm)
+    # braking (fdd range per fd cell): f-tile chunks of about 2^21 cells (memory-bounded), chunk sums added with fsum
+    n_f = grid[0][0]
+    n_cells = grid[2][-1] if grid[2] is not None else grid[0][0] * grid[0][1] * grid[0][2]
+    step = max(1, int((1 << 21) * n_f // max(1, n_cells)))
+    parts = []
+    for a in range(0, n_f, step):
+        fl, fh, dl, dh, ddl, ddh, g = _per_tile_cell_arrays(plan_doc, (a, a + step), _grid=grid)
+        flo = _np.where(fl <= lo[0], fl - pm[0], fl)
+        fhi = _np.where(fh >= hi[0], fh + pp[0], fh)
+        spans = [fhi - flo, (dh + pp[1]) - (dl - pm[1]), (ddh + pp[2]) - (ddl - pm[2])]
+        if bt.kind in (0, 3):
+            cnt = _np.ones(len(fl))
+            for d in range(3):
+                if bt.active[d]:
+                    cnt = cnt * (_np.floor(_np.maximum(spans[d], 0.0) / abs(gen[d][d]) * (1 + 1e-9)) + 2.0)
+            parts.append(float(cnt.sum()))
+        else:
+            vol = _np.ones(len(fl))
+            for d in range(nd):
+                row = sorted((abs(gen[d][j]) for j in range(nd)), reverse=True)
+                h = row[0] + row[1] / 2 if nd == 3 else row[0]
+                vol = vol * (_np.maximum(spans[d], 0.0) + 2 * h)
+            cvol = 4.0 if nd == 3 else 2.0
+            parts.append(float((_np.floor(vol / (cvol * det) * (1 + 1e-9)) + 1.0).sum()))
+    total = math.fsum(parts)
+    return float(total * (1 + 1e-12)) if bt.kind in (0, 3) else float(total)
+
+
+# -------------------------------------------------------------------------------------- braking wedges
+# Per-tile braking wedges (box.fdd.rule "braking", box.rect_at_fmax "per_tile") cut every f tile into fd x fdd cells
+# (tiles.c per_tile_ranges); each cell is its own padded bank region. The executor's stage-0 count is the sum of the cell
+# counts (exec.c evaluated[0] = vn_bank_count per tile), and the children of stage k >= 1 are clipped to the cell's own
+# fd / fdd ranges (children.c children_impl: vn__region_make(tile_faces=0); only f is the global box). The functions
+# below give (a) the planner's stage-0 price count = the executed count (exact <= PER_TILE_EXACT_MAX_TILES tiles, else a
+# rigorous cell bound) and (b) a rigorous per-cell union bound on the distinct stage-k lattice points (k >= 1) the
+# executor can emit, replacing the global bounding rectangle (L_box) in the size certificate.
+WEDGE_PRICE_EXACT_MAX = 64            # cells: the planner's price count is the exact twin sum up to this many tiles
+_WEDGE_K0_CACHE = {}
+
+
+def is_braking_per_tile(box):
+    from . import twins_bank as _tb
+    return _tb.box_mode(box) == "per_tile" and box.get("fdd", {}).get("rule") == "braking"
+
+
+def _closed_form_ok(box):
+    """The closed-form cell sums need n_lo >= 0, no age cap (k_hi) and fd <= 0 (age rule or a non-positive range)."""
+    fdd, fd = box["fdd"], box["fd"]
+    if fdd.get("rule") != "braking" or fdd.get("k_hi") or not float(fdd["n_lo"]) >= 0.0:
+        return False
+    if fdd.get("region", "polytope") not in ("polytope", "curved"):
+        return False
+    return fd["rule"] == "age" or (fd["rule"] == "range" and float(fd["hi"]) <= 0.0)
+
+
+def per_tile_cell_bound_fast(plan_doc, k=0, f_reach=None):
+    """Closed-form O(f tiles) rigorous upper bound on the stage-k bank points summed over all per-tile cells of
+    a braking wedge (per_tile_cell_bound's per-cell bound summed analytically over the fd and fdd cells of every f tile;
+    floor(x) <= x; outward margins: relative 1e-9 on the fd^2 sums, eps (|a| + |b|) on every span, 1e-9 on the total).
+
+    f_reach None: stage-0 tile regions (f faces padded only at the box faces, as per_tile_cell_bound).
+    f_reach r >= 0 (stage k >= 1): region of the children of the cell's stage-0 points: f within the cell's f range padded by
+    the stage-0 bank's f pads and r on both sides, cut to the box padded by the stage-k pads (children are clipped to the
+    global box in f, tile_faces=0); fd / fdd = the cell's ranges padded by the stage-k pads (polytope faces ignored:
+    superset). Returns inf where the closed form does not apply (_closed_form_ok) or the bank has no bound."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    if not (is_braking_per_tile(box) and _closed_form_ok(box)):
+        return math.inf
+    seed = (plan_doc.get("rng") or {}).get("seed", 0)
+    t0 = _tb.plan_tiles(plan_doc, [0])[0]
+    try:
+        bt = _tb.BankTile(plan_doc["stages"][k], box, t0, seed=seed, **_tb.plan_bank_geom(plan_doc, k))
+        bt0 = bt if k == 0 else _tb.BankTile(plan_doc["stages"][0], box, t0, seed=seed, **_tb.plan_bank_geom(plan_doc, 0))
+    except ValueError:
+        return math.inf
+    lo, hi = _tb.box_bounds(box)
+    padded = box.get("pad", "R2") == "R2"
+    E = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    M = [[-1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]]
+    pp = [bt.pad(E[d]) if padded else 0.0 for d in range(3)]
+    pm = [bt.pad(M[d]) if padded else 0.0 for d in range(3)]
+    gen = bt.gen
+    if bt.kind in (0, 3):
+        if any(gen[i][j] != 0.0 for i in range(3) for j in range(3) if i != j):
+            return math.inf
+        nd = 0
+    elif bt.kind in (1, 2):
+        nd = 3 if bt.kind == 1 else 2
+        G = _np.array([[gen[i][j] for j in range(nd)] for i in range(nd)])
+        det = abs(float(_np.linalg.det(G)))
+        if not det > 0:
+            return math.inf
+        h = []
+        for d in range(nd):
+            row = sorted((abs(gen[d][j]) for j in range(nd)), reverse=True)
+            h.append(row[0] + row[1] / 2 if nd == 3 else row[0])
+    else:
+        return math.inf
+    g, delta, off = _per_tile_cell_grid(plan_doc)
+    eps = 4.0 * 2.220446049250313e-16
+    nf = g[0]
+    i0 = _np.arange(nf, dtype=float)
+    wf = (hi[0] - lo[0]) / nf
+    fl = lo[0] + wf * i0
+    fh = _np.where(i0 == nf - 1, hi[0], lo[0] + wf * (i0 + 1))
+    fe = _np.minimum(fh + delta, hi[0])
+    fle = _np.maximum(fl - delta, lo[0])
+    if box["fd"]["rule"] == "age":
+        dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(nf)
+    else:
+        dlo, dhi = _np.full(nf, lo[1]), _np.full(nf, hi[1])
+    nfd = ((_np.diff(_np.array(off, dtype=_np.int64)) // g[2]).astype(float) if off is not None
+           else _np.full(nf, float(g[1])))
+    w = (dhi - dlo) / nfd
+    # sum over the fd cells [A - w (j+1), A - w j] (A = -dlo >= 0) of q_max = (A - w j)^2 and q_min = (A - w (j+1))^2
+    A = -dlo
+    S1 = nfd * (nfd - 1.0) / 2.0
+    S2 = (nfd - 1.0) * nfd * (2.0 * nfd - 1.0) / 6.0
+    sq_max = _np.maximum(0.0, nfd * A * A - 2.0 * A * w * S1 + w * w * S2) * (1.0 + 1e-9)
+    sq_min = _np.maximum(0.0, nfd * A * A - 2.0 * A * w * (S1 + nfd) + w * w * (S2 + 2.0 * S1 + nfd)) * (1.0 - 1e-9)
+    n_lo, n_hi = float(box["fdd"]["n_lo"]), float(box["fdd"]["n_hi"])
+    s_hi = n_hi * sq_max / fle                                      # sum_j fdd_hi(j)
+    s_lo = n_lo * sq_min / fe                                       # sum_j fdd_lo(j)  (n_lo >= 0: n_lo q_min / f_eff)
+    ncell = nfd * g[2]
+    # f spans
+    if f_reach is None:
+        flo = _np.where(fl <= lo[0], fl - pm[0], fl)
+        fhi = _np.where(fh >= hi[0], fh + pp[0], fh)
+    else:
+        p0p, p0m = (bt0.pad(E[0]), bt0.pad(M[0])) if padded else (0.0, 0.0)
+        flo = _np.maximum(lo[0] - pm[0], fl - p0m - float(f_reach))
+        fhi = _np.minimum(hi[0] + pp[0], fh + p0p + float(f_reach))
+    span_f = _np.maximum(fhi - flo, 0.0) + eps * (_np.abs(flo) + _np.abs(fhi))
+    span_fd = w * (1.0 + 1e-12) + eps * (_np.abs(dlo) + _np.abs(dhi)) + pp[1] + pm[1]
+    # sum over the cells of one f tile of the fdd spans: sum_j (fdd_hi(j) - fdd_lo(j)) + rounding + pads
+    sum_fdd = (s_hi - s_lo) * (1.0 + 1e-12) + 2.0 * g[2] * eps * (s_hi + s_lo) + ncell * (pp[2] + pm[2])
+    sum_fdd = _np.maximum(sum_fdd, ncell * (pp[2] + pm[2]))
+    if nd == 0:
+        cnt = ncell.copy()
+        fac = _np.ones(nf)
+        spans = (span_f, span_fd)
+        for d in range(2):
+            if bt.active[d]:
+                fac = fac * (spans[d] / abs(gen[d][d]) * (1.0 + 1e-9) + 2.0)
+        if bt.active[2]:
+            cnt = sum_fdd / abs(gen[2][2]) * (1.0 + 1e-9) + 2.0 * ncell
+        tot = fac * cnt
+    elif nd == 3:
+        tot = ((span_f + 2 * h[0]) * (span_fd + 2 * h[1]) * (sum_fdd + 2 * h[2] * ncell) / (4.0 * det) * (1.0 + 1e-9)
+               + ncell)
+    else:
+        tot = (span_f + 2 * h[0]) * (span_fd + 2 * h[1]) * ncell / (2.0 * det) * (1.0 + 1e-9) + ncell
+    return float(math.fsum(tot.tolist()) * (1.0 + 1e-9))
+
+
+def _n_cells_of(plan_doc):
+    return _n_tiles_of(plan_doc)
+
+
+def stage0_price_count(plan_doc):
+    """The planner's stage-0 count of a per-tile braking wedge = the executed bank, exact or a proven upper
+    bound: the exact per-tile twin sum for <= WEDGE_PRICE_EXACT_MAX tiles, else the closed-form cell bound (O(f tiles);
+    A3*: equal to the vectorised cell bound to 1e-6, drift lattices 1.02-1.06x the exact sum; the planner prices
+    thousands of tilings per call), else (closed form not applicable) the vectorised cell bound / exact sum. The
+    certificate keeps its own K_0 (stage0_exact_count). Memoised on the geometry."""
+    import hashlib
+    import json as _json
+    key = hashlib.sha256(_json.dumps([plan_doc.get(k) for k in ("box", "data", "prep", "spectra", "rng")] +
+                                     [{k: v for k, v in st.items() if k != "select"} for st in plan_doc["stages"]],
+                                     sort_keys=True, default=str).encode()).hexdigest()
+    hit = _WEDGE_K0_CACHE.get(key)
+    if hit is not None:
+        return hit
+    # the planner prices thousands of tilings per call (RAM fit of every atlas row): the closed-form bound (O(f tiles),
+    # A3*: = the cell bound to 1e-6; drift lattices: 1.02-1.06x the exact sum) first; tiny tilings exactly
+    n = _n_cells_of(plan_doc)
+    v = float(stage0_exact_count_tiles(plan_doc)) if n <= WEDGE_PRICE_EXACT_MAX else per_tile_cell_bound_fast(plan_doc, 0)
+    if not math.isfinite(v):
+        v = float(per_tile_cell_bound(plan_doc, 0)) if n > PER_TILE_EXACT_MAX_TILES else float(stage0_exact_count_tiles(plan_doc))
+    if len(_WEDGE_K0_CACHE) > 4096:
+        _WEDGE_K0_CACHE.clear()
+    _WEDGE_K0_CACHE[key] = v
+    return v
+
+
+def children_f_reach(plan_doc, k):
+    """Rigorous bound on |f(stage-k child) - f(its stage-0 ancestor)| through minkowski_ellipsoid or exact_cell
+    children stages 1..k (children.c enum_parent: child c within [y_d - h_d, y_d + h_d] around the parent's position y in
+    the child's c space, h_d = sqrt(E_c[d][d]) of enclosure_c; |df| <= sum_j |gen[0][j]| h_j), with a relative 1e-6 and
+    a two-f-step margin per stage. exact_cell: a child's Voronoi cell meets the parent's, c - y in K V (+) V_c,
+    and K V (parent cell) lies in the parent cover, V_c in the child covering ellipsoid, so c - y lies in the same
+    outer ellipsoid E_c (exact_cell children are a subset of the minkowski_ellipsoid children; for orient '111' parents the
+    cell is (gen_p S^-1) V, the same set). inf for other enclosures (no bound implemented)."""
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    seed = (plan_doc.get("rng") or {}).get("seed", 0)
+    t0 = _tb.plan_tiles(plan_doc, [0])[0]
+    r = 0.0
+    for i in range(1, k + 1):
+        st = plan_doc["stages"][i]
+        b = st["bank"]
+        if b["kind"] != "children" or b.get("enclosure", "rect_window") not in ("minkowski_ellipsoid", "exact_cell", "pattern"):
+            return math.inf
+        try:
+            bti = _tb.BankTile(st, box, t0, seed=seed, **_tb.plan_bank_geom(plan_doc, i))
+            if b.get("enclosure") == "pattern":
+                pat = b["pattern"]
+                M_pat = float(pat["M"])
+                # child = p + gen_coarse @ o_j + gen_fine @ e_j, |e_j| <= 0.5
+                max_df = max(abs(bti.gen[0][0] * M_pat * o[0] + bti.gen[0][1] * M_pat * o[1] + bti.gen[0][2] * M_pat * o[2])
+                             for o in pat["offsets"])
+                r += (max_df + 0.5 * sum(abs(bti.gen[0][j]) for j in range(3))) * (1.0 + 1e-6) + 2.0 * abs(bti.gen[0][0])
+                continue
+            Ec, nd, _ = _tb.enclosure_c(bti, plan_doc["stages"][i - 1])
+        except (ValueError, ZeroDivisionError):
+            return math.inf
+        hh = [math.sqrt(max(0.0, Ec[d][d])) for d in range(nd)]
+        r += sum(abs(bti.gen[0][j]) * hh[j] for j in range(nd)) * (1.0 + 1e-6) + 2.0 * abs(bti.gen[0][0])
+    return r
+
+
+def per_tile_union_bound(plan_doc, k):
+    """Rigorous upper bound on the distinct stage-k (k >= 1) lattice points the executor can emit for a per-tile
+    braking wedge: sum over the cells of the children region bound (per_tile_cell_bound_fast with the children f reach).
+    inf where it does not apply (other boxes / enclosures)."""
+    if k < 1 or not is_braking_per_tile(plan_doc["box"]):
+        return math.inf
+    r = children_f_reach(plan_doc, k)
+    if not math.isfinite(r):
+        return math.inf
+    return per_tile_cell_bound_fast(plan_doc, k, f_reach=r)
+
+
+def per_tile_has_cells(plan_doc):
+    """True for a per-tile box with an f tile cut into more than one fd / fdd cell. Its cells' bank
+    regions overlap by the stage pads at every stage, every cell evaluates its own region, and the run merge keeps the
+    union of the final-stage copies (run.merge_candidates), so a lattice point near a cell face is evaluated once per
+    cell holding it (up to 4 at corners)."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    if _tb.box_mode(plan_doc["box"]) != "per_tile":
+        return False
+    g, _, off = _per_tile_cell_grid(plan_doc)
+    if off is not None:
+        return bool((_np.diff(_np.asarray(off, dtype=_np.int64)) > 1).any())
+    return g[1] * g[2] > 1
+
+
+def _children_f_reach_any(plan_doc, k):
+    """f reach of stage-k children around their stage-0 ancestor: children_f_reach (minkowski enclosures), else the
+    accumulated rect-window reach (fftgrid / rect_fmean rect_window stages), else inf."""
+    r = children_f_reach(plan_doc, k)
+    if not math.isfinite(r) and all(
+            (st["bank"].get("lattice", st["bank"]["kind"]) in ("fftgrid", "rect_fmean")
+             and st["bank"].get("enclosure", "rect_window") == "rect_window" and st["bank"].get("win"))
+            for st in plan_doc["stages"][1:k + 1]):
+        r = _rect_reach_rho(plan_doc, k)[0]
+    return r
+
+
+def _children_reach_dims(plan_doc, k):
+    """Per-dimension bound [r_f, r_fd, r_fdd] on |theta_d(stage-k child) - theta_d(its stage-0 ancestor)|
+    through children stages 1..k. Minkowski-ellipsoid stages: the child's c within [y - h, y + h] of the parent's
+    position y in the child's c space (twins_bank.enclosure_c), |d theta_d| <= sum_j |gen[d][j]| h_j (relative 1e-6 and
+    two child steps of margin per stage, as children_f_reach). Rect-window stages (fftgrid / rect_fmean): the largest
+    window offset + 1 child step (children.c places the window at the rounded parent lam; every stage's lam is relative
+    to the same tile centre track, so no frame drift). inf where neither applies.""" 
+    from . import twins_bank as _tb
+    box = plan_doc["box"]
+    seed = (plan_doc.get("rng") or {}).get("seed", 0)
+    t0 = _tb.plan_tiles(plan_doc, [0])[0]
+    r = [0.0, 0.0, 0.0]
+    for i in range(1, k + 1):
+        st = plan_doc["stages"][i]
+        b = st["bank"]
+        enc = b.get("enclosure", "rect_window")
+        if b["kind"] == "children" and enc in ("minkowski_ellipsoid", "exact_cell"):
+            # exact_cell: c - y in K V (+) V_c (the child's Voronoi cell meets the parent's), inside the same
+            # outer ellipsoid E_c as the minkowski_ellipsoid children (a subset), so the same reach
+            try:
+                bti = _tb.BankTile(st, box, t0, seed=seed, **_tb.plan_bank_geom(plan_doc, i))
+                Ec, nd, _ = _tb.enclosure_c(bti, plan_doc["stages"][i - 1])
+            except (ValueError, ZeroDivisionError):
+                return [math.inf] * 3
+            hh = [math.sqrt(max(0.0, Ec[d][d])) for d in range(nd)]
+            for d in range(3):
+                if d < nd:
+                    r[d] += sum(abs(bti.gen[d][j]) * hh[j] for j in range(nd)) * (1.0 + 1e-6) + 2.0 * abs(bti.gen[d][d])
+            continue
+        if (b.get("lattice", b["kind"]) in ("fftgrid", "rect_fmean") and enc == "rect_window" and b.get("win")):
+            # children.c (vn__children_rect_geom): child index = round((lam_d - o_d) / g_d - s_d) + w, w in [wlo, whi],
+            # lam of every stage relative to the same tile centre track (no frame drift between stages):
+            # |d theta_d| <= (max(|wlo|, |whi|) + 1/2) g_d; + 1/2 cell margin
+            s_i, _ = _inst_steps(plan_doc, i)
+            win = list(b.get("win") or [])[:3] + [0] * (3 - len(b.get("win") or []))
+            for d in range(3):
+                w = win[d]
+                reach_cells = max(abs(int(w[0])), abs(int(w[1]))) if isinstance(w, (list, tuple)) else abs(int(w))
+                r[d] += (reach_cells + 1.0) * s_i[d] if s_i[d] > 0 else 0.0
+            continue
+        return [math.inf] * 3
+    return r
+
+
+_TFX_CACHE = {}
+
+
+def tile_face_overlap_extra(plan_doc, k):
+    """Memoised _tile_face_overlap_extra (independent of the thresholds)."""
+    import json as _json
+    key = _json.dumps([plan_doc.get(x) for x in ("box", "data", "prep", "spectra", "rng")] +
+                      [[{a: v for a, v in st.items() if a != "select"} for st in plan_doc.get("stages", ())], k],
+                      sort_keys=True, default=str)
+    hit = _TFX_CACHE.get(key)
+    if hit is None:
+        if len(_TFX_CACHE) > 8192:
+            _TFX_CACHE.clear()
+        hit = _tile_face_overlap_extra(plan_doc, k)
+        _TFX_CACHE[key] = hit
+    return hit
+
+
+def _tile_face_overlap_extra(plan_doc, k):
+    """Tile-face copies: rigorous upper bound on the EXTRA evaluations (copies beyond the first) of stage-k lattice points across
+    the tile faces of stage 0, for 1 <= k < K - 1. Stage 0 is partitioned by the tile faces (rectangle boxes: f, fd and
+    fdd faces; per-tile boxes: f faces, the fd / fdd cells are padded boxes of their own), but the children of every
+    later stage are clipped to the global box (per-tile: in f), so a point within the children reach of a face can be
+    evaluated by the tiles on both sides (each de-duplicates only its own survivors). The final stage is partitioned
+    again (I5), so k = K - 1 has no tile-face copies (0 is returned).
+    Bound: a tile's stage-k points lie in its slice widened by the children reach r (_children_reach_dims; the
+    widened slices of one dimension are consecutive intervals), so for a point p the tiles holding it along a
+    dimension are consecutive and copies(p) - 1 <= #'upper strips' containing p, the strip of a tile along d being
+    its region cut to theta_d in [face - r_d, face + r_d] (map each tile but the lowest to the strip of the tile
+    below it; lexicographically over the dimensions). Rectangle tiles are a Cartesian product of per-dimension
+    slices, so the strip sums factorise; per-tile boxes sum their f strips over the cells of the f tile below the
+    face. Counting: rect lattices <= floor(span / g) + 1 rows per closed interval; parity lattices the Voronoi bound
+    vol(region (+) V) / (c_vol |det G|) + 1 per region (the +1 summed over the regions). inf where no bound exists."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    n_st = len(plan_doc["stages"])
+    if k < 1 or k >= n_st - 1:
+        return 0.0
+    box = plan_doc["box"]
+    per_tile = _tb.box_mode(box) == "per_tile"
+    ivs = _tile_dim_intervals(plan_doc)
+    g = [len(iv) for iv in ivs]
+    if per_tile:
+        g_f = _per_tile_cell_grid(plan_doc)[0][0]
+        if g_f < 2:
+            return 0.0
+    elif g[0] * g[1] * g[2] < 2:
+        return 0.0
+    st = plan_doc["stages"][k]
+    seed = (plan_doc.get("rng") or {}).get("seed", 0)
+    t = _tb.plan_tiles(plan_doc, [0])[0]
+    try:
+        bt = _tb.BankTile(st, box, t, seed=seed, **_tb.plan_bank_geom(plan_doc, k))
+    except ValueError:
+        return math.inf
+    r = _children_reach_dims(plan_doc, k)
+    lo, hi = _tb.box_bounds(box)
+    pad = box.get("pad", "R2") == "R2"
+    E = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    M = [[-1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]]
+    pp = [bt.pad(E[d]) if pad else 0.0 for d in range(3)]
+    pm = [bt.pad(M[d]) if pad else 0.0 for d in range(3)]
+    gen = bt.gen
+    eps = 4.0 * 2.220446049250313e-16
+    if bt.kind in (0, 3):
+        if any(gen[i][j] != 0.0 for i in range(3) for j in range(3) if i != j):
+            return math.inf
+        parity = False
+        hh = [0.0, 0.0, 0.0]
+    elif bt.kind in (1, 2):
+        nd = 3 if bt.kind == 1 else 2
+        G = _np.array([[gen[i][j] for j in range(nd)] for i in range(nd)])
+        det = abs(float(_np.linalg.det(G)))
+        if not det > 0:
+            return math.inf
+        parity = True
+        hh = [0.0, 0.0, 0.0]
+        for d in range(nd):
+            row = sorted((abs(gen[d][j]) for j in range(nd)), reverse=True)
+            hh[d] = row[0] + row[1] / 2 if nd == 3 else row[0]
+        cvol = 4.0 if nd == 3 else 2.0
+    else:
+        return math.inf
+
+    def active(d):
+        return bt.active[d] if not parity else d < nd
+
+    def clip(d, a, b):
+        return max(a, lo[d] - pm[d]), min(b, hi[d] + pp[d])
+
+    def rows(d, a, b, extra_rows=1.0):
+        """lattice rows of dimension d in the closed interval [a, b] (rect lattices)"""
+        if not active(d):
+            return 1.0
+        return math.floor(max(0.0, b - a) * (1 + 1e-12) / abs(gen[d][d]) * (1 + 1e-9)) + extra_rows
+
+    def vspan(d, a, b):
+        """Voronoi-padded span of dimension d (parity lattices)"""
+        return (max(0.0, b - a) * (1 + 1e-12) + eps * (abs(a) + abs(b)) + 2.0 * hh[d]) if active(d) else 1.0
+
+    if not per_tile:
+        if not all(math.isfinite(r[d]) for d in range(3) if g[d] > 1):
+            return math.inf
+        wid = [[clip(d, a - r[d], b + r[d]) for a, b in ivs[d]] for d in range(3)]
+        strips = [[clip(d, ivs[d][i][1] - r[d], ivs[d][i][1] + r[d]) for i in range(g[d] - 1)] for d in range(3)]
+        tot = []
+        for d in range(3):
+            if g[d] < 2:
+                continue
+            others = [e for e in range(3) if e != d]
+            if not parity:
+                S = math.fsum(rows(d, a, b) for a, b in strips[d])
+                W = 1.0
+                for e in others:
+                    W *= math.fsum(rows(e, a, b) for a, b in wid[e])
+                tot.append(S * W * (1 + 1e-12))
+            else:
+                S = math.fsum(vspan(d, a, b) for a, b in strips[d])
+                W = 1.0
+                n_strips = float(g[d] - 1)
+                for e in others:
+                    W *= math.fsum(vspan(e, a, b) for a, b in wid[e])
+                    n_strips *= g[e]
+                tot.append(math.floor(S * W / (cvol * det) * (1 + 1e-9)) + n_strips)
+        return float(math.fsum(tot))
+
+    # per-tile boxes: f faces only; strips summed over the cells of the f tile below each interior f face
+    if not math.isfinite(r[0]):
+        return math.inf
+    grid = _per_tile_cell_grid(plan_doc)
+    gg, delta, off = grid
+    nf = gg[0]
+    nfd_all = ((_np.diff(_np.asarray(off, dtype=_np.int64)) // gg[2]) if off is not None
+               else _np.full(nf, gg[1], dtype=_np.int64))
+    wf = (hi[0] - lo[0]) / nf
+    i0 = _np.arange(nf, dtype=float)
+    fh_all = _np.where(i0 == nf - 1, hi[0], lo[0] + wf * (i0 + 1))
+    # f strip rows below each f tile's upper face (f tiles 0 .. nf-2); vectorised
+    sa = _np.maximum(fh_all - r[0], lo[0] - pm[0])
+    sb = _np.minimum(fh_all + r[0], hi[0] + pp[0])
+    if not parity:
+        frows = (_np.floor(_np.maximum(sb - sa, 0.0) * (1 + 1e-12) / abs(gen[0][0]) * (1 + 1e-9)) + 1.0) if active(0) \
+            else _np.ones(nf)
+    else:
+        fspan = _np.maximum(sb - sa, 0.0) * (1 + 1e-12) + eps * (_np.abs(sa) + _np.abs(sb)) + 2.0 * hh[0]
+    has_up = i0 < nf - 1
+    if box["fdd"]["rule"] != "braking":
+        fe = _np.minimum(fh_all + delta, hi[0])
+        if box["fd"]["rule"] == "age":
+            dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(nf)
+        else:
+            dlo, dhi = _np.full(nf, lo[1]), _np.full(nf, hi[1])
+        if box["fdd"]["rule"] == "age":
+            tf = _tb.box_tau_fdd(box)
+            ddlo, ddhi = _np.zeros(nf), box["fdd"]["k_hi"] * fe / (tf * tf)
+        else:
+            ddlo, ddhi = _np.full(nf, lo[2]), _np.full(nf, hi[2])
+        nfd = nfd_all.astype(float)
+        sfd = (dhi - dlo) / nfd * (1 + 1e-12) + eps * (_np.abs(dlo) + _np.abs(dhi)) + pp[1] + pm[1]
+        sfdd = (ddhi - ddlo) / gg[2] * (1 + 1e-12) + eps * (_np.abs(ddlo) + _np.abs(ddhi)) + pp[2] + pm[2]
+        ncell = nfd * gg[2]
+        if not parity:
+            c = _np.ones(nf)
+            if active(1):
+                c = c * (_np.floor(_np.maximum(sfd, 0.0) / abs(gen[1][1]) * (1 + 1e-9)) + 2.0)
+            if active(2):
+                c = c * (_np.floor(_np.maximum(sfdd, 0.0) / abs(gen[2][2]) * (1 + 1e-9)) + 2.0)
+            v = frows * ncell * c
+        else:
+            vol = fspan * (sfd + 2 * hh[1] if active(1) else 1.0) * (sfdd + 2 * hh[2] if active(2) else 1.0)
+            v = ncell * (_np.floor(vol / (cvol * det) * (1 + 1e-9)) + 1.0)
+        return float(math.fsum(v[has_up].tolist()) * (1 + 1e-12))
+    # braking: fdd ranges per fd cell; cell arrays in chunks of f tiles, each cell weighted by its f tile's strip
+    n_cells = int(nfd_all.sum()) * gg[2]
+    step = max(1, int((1 << 21) * nf // max(1, n_cells)))
+    tot = []
+    for a0 in range(0, nf - 1, step):
+        b0 = min(nf - 1, a0 + step)
+        if b0 <= a0:
+            break
+        fl, fh, dl, dh, ddl, ddh, _ = _per_tile_cell_arrays(plan_doc, (a0, b0), _grid=grid)
+        fi = _np.repeat(_np.arange(a0, b0), nfd_all[a0:b0] * gg[2])
+        sfd = (dh + pp[1]) - (dl - pm[1]) + eps * (_np.abs(dl) + _np.abs(dh) + pp[1] + pm[1])
+        sfdd = (ddh + pp[2]) - (ddl - pm[2]) + eps * (_np.abs(ddl) + _np.abs(ddh) + pp[2] + pm[2])
+        if not parity:
+            c = _np.ones(len(fl))
+            if active(1):
+                c = c * (_np.floor(_np.maximum(sfd, 0.0) / abs(gen[1][1]) * (1 + 1e-9)) + 2.0)
+            if active(2):
+                c = c * (_np.floor(_np.maximum(sfdd, 0.0) / abs(gen[2][2]) * (1 + 1e-9)) + 2.0)
+            tot.append(float(math.fsum((frows[fi] * c).tolist())))
+        else:
+            vol = fspan[fi] * (sfd + 2 * hh[1] if active(1) else 1.0) * (sfdd + 2 * hh[2] if active(2) else 1.0)
+            tot.append(float(math.fsum((_np.floor(vol / (cvol * det) * (1 + 1e-9)) + 1.0).tolist())))
+    return float(math.fsum(tot) * (1 + 1e-12))
+
+
+_OVX_CACHE = {}
+_OVX_CACHE = {}
+
+
+def per_tile_cell_overlap_extra(plan_doc, k):
+    """Memoised _per_tile_cell_overlap_extra (the bound does not depend on the thresholds)."""
+    import json as _json
+    key = _json.dumps([plan_doc.get(x) for x in ("box", "data", "prep", "spectra", "rng")] +
+                      [[{a: v for a, v in st.items() if a != "select"} for st in plan_doc.get("stages", ())], k],
+                      sort_keys=True, default=str)
+    hit = _OVX_CACHE.get(key)
+    if hit is None:
+        if len(_OVX_CACHE) > 8192:
+            _OVX_CACHE.clear()
+        hit = _per_tile_cell_overlap_extra(plan_doc, k)
+        _OVX_CACHE[key] = hit
+    return hit
+
+
+def _per_tile_cell_overlap_extra(plan_doc, k):
+    """Per-tile cell copies: rigorous upper bound on the EXTRA evaluations (copies beyond the first) of stage-k (k >= 1) lattice
+    points of a per-tile design with fd / fdd cells. Cells of one f tile overlap by the stage-k covering pads at their
+    interior faces (each is a padded box of its own) and every cell evaluates its region; the run merge keeps the
+    union of the final-stage copies, so the false-alarm terms must count every copy (up to 4 at corners).
+    For a point p held by the cells C: copies(p) - 1 <= the number of 'upper strips' containing p, where each cell
+    with an upper fd (fdd) neighbour has the strip {fd in [face - pad(-fd), face + pad(+fd)]} (resp. fdd) of its own
+    region (map every cell of C that is not lowest in its fd column to the upper-fdd strip of the cell below it, and
+    the lowest cell of every column but the lowest column to an upper-fd strip of a cell in the column below: an
+    injection). So the sum over cells of the lattice points in their strips bounds the extra copies. Strip regions:
+    f = the cell's children f extent (_cell_f_span), the other dimension = the cell's own range padded (the strip lies
+    in the cell's region); counted with per_tile_cell_bound's per-region formulas. Overlaps across f tiles (children
+    near f tile faces) are not counted here (as for every multi-tile design, see the MR). inf where no bound exists."""
+    import numpy as _np
+    from . import twins_bank as _tb
+    if k < 1 or not per_tile_has_cells(plan_doc):
+        return 0.0
+    box = plan_doc["box"]
+    st = plan_doc["stages"][k]
+    seed = (plan_doc.get("rng") or {}).get("seed", 0)
+    t = _tb.plan_tiles(plan_doc, [0])[0]
+    try:
+        bt = _tb.BankTile(st, box, t, seed=seed, **_tb.plan_bank_geom(plan_doc, k))
+        bt0 = _tb.BankTile(plan_doc["stages"][0], box, t, seed=seed, **_tb.plan_bank_geom(plan_doc, 0))
+    except ValueError:
+        return math.inf
+    lo, hi = _tb.box_bounds(box)
+    pad = box.get("pad", "R2") == "R2"
+    E = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    M = [[-1.0, 0, 0], [0, -1.0, 0], [0, 0, -1.0]]
+    pp = [bt.pad(E[d]) if pad else 0.0 for d in range(3)]
+    pm = [bt.pad(M[d]) if pad else 0.0 for d in range(3)]
+    p0 = (bt0.pad(E[0]), bt0.pad(M[0])) if pad else (0.0, 0.0)
+    gen = bt.gen
+    if bt.kind in (0, 3):
+        if any(gen[i][j] != 0.0 for i in range(3) for j in range(3) if i != j):
+            return math.inf
+        nd = 0
+    elif bt.kind in (1, 2):
+        nd = 3 if bt.kind == 1 else 2
+        G = _np.array([[gen[i][j] for j in range(nd)] for i in range(nd)])
+        det = abs(float(_np.linalg.det(G)))
+        if not det > 0:
+            return math.inf
+        hh = []
+        for d in range(nd):
+            row = sorted((abs(gen[d][j]) for j in range(nd)), reverse=True)
+            hh.append(row[0] + row[1] / 2 if nd == 3 else row[0])
+    else:
+        return math.inf
+
+    def count(spans, strip_dim, mult=None):
+        if mult is not None:   # strips per entry (O(f tiles) path): entries without strips contribute nothing
+            keep = mult > 0
+            if not keep.any():
+                return 0.0
+            spans = [sp[keep] for sp in spans]
+            mult = mult[keep]
+        else:
+            mult = _np.ones(len(spans[0]))
+        if bt.kind in (0, 3):
+            # rect lattice rows at spacing |g_dd|: a closed interval of width w holds <= floor(w / g) + 1 of them (the
+            # strip's interval [face - pad(-), face + pad(+)]); the other spans keep per_tile_cell_bound's + 2
+            c = _np.ones(len(spans[0]))
+            for d in range(3):
+                if bt.active[d]:
+                    c = c * (_np.floor(_np.maximum(spans[d], 0.0) / abs(gen[d][d]) * (1 + 1e-9))
+                             + (1.0 if d == strip_dim else 2.0))
+            return float(math.fsum((mult * c).tolist()) * (1 + 1e-12))
+        vol = _np.ones(len(spans[0]))
+        for d in range(nd):
+            vol = vol * (_np.maximum(spans[d], 0.0) + 2 * hh[d])
+        cvol = 4.0 if nd == 3 else 2.0
+        return float(math.fsum((mult * (_np.floor(vol / (cvol * det) * (1 + 1e-9)) + 1.0)).tolist()))
+
+    r = _children_f_reach_any(plan_doc, k)
+    grid = _per_tile_cell_grid(plan_doc)
+    g, delta, off = grid
+    nf = g[0]
+    nfd_all = ((_np.diff(_np.asarray(off, dtype=_np.int64)) // g[2]) if off is not None
+               else _np.full(nf, g[1], dtype=_np.int64))
+    eps = 4.0 * 2.220446049250313e-16
+    if box["fdd"]["rule"] != "braking":
+        # age / range fdd rules: the cells of an f tile are equal slices of its fd and fdd ranges, so every strip of
+        # an f tile has the same spans up to float rounding (the per-strip bound is monotone in the spans): O(f tiles),
+        # n_fd(i) - 1 upper-fd strips and n_fd(i) (n_fdd - 1) upper-fdd strips per fdd row / f tile
+        i0 = _np.arange(nf, dtype=float)
+        wf = (hi[0] - lo[0]) / nf
+        fl = lo[0] + wf * i0
+        fh = _np.where(i0 == nf - 1, hi[0], lo[0] + wf * (i0 + 1))
+        fe = _np.minimum(fh + delta, hi[0])
+        if box["fd"]["rule"] == "age":
+            dlo, dhi = -fe / _tb.box_tau(box), _np.zeros(nf)
+        else:
+            dlo, dhi = _np.full(nf, lo[1]), _np.full(nf, hi[1])
+        if box["fdd"]["rule"] == "age":
+            tf = _tb.box_tau_fdd(box)
+            ddlo, ddhi = _np.zeros(nf), box["fdd"]["k_hi"] * fe / (tf * tf)
+        else:
+            ddlo, ddhi = _np.full(nf, lo[2]), _np.full(nf, hi[2])
+        nfd = nfd_all.astype(float)
+
+        def wmax(a_, b_, n_):
+            return (b_ - a_) / n_ * (1.0 + 1e-12) + eps * (_np.abs(a_) + _np.abs(b_))
+        flo, fhi = _cell_f_span(fl, fh, lo, hi, pp, pm, r, p0)
+        sf = _np.maximum(fhi - flo, 0.0) + eps * (_np.abs(flo) + _np.abs(fhi))
+        sfd = wmax(dlo, dhi, nfd) + pp[1] + pm[1] + eps * (_np.abs(dlo) + _np.abs(dhi) + pp[1] + pm[1])
+        sfdd = wmax(ddlo, ddhi, g[2]) + pp[2] + pm[2] + eps * (_np.abs(ddlo) + _np.abs(ddhi) + pp[2] + pm[2])
+        w1 = (pp[1] + pm[1]) * (1 + 1e-12) + eps * (_np.abs(dlo) + _np.abs(dhi) + pp[1] + pm[1])
+        w2 = (pp[2] + pm[2]) * (1 + 1e-12) + eps * (_np.abs(ddlo) + _np.abs(ddhi) + pp[2] + pm[2])
+        n_up_fd = _np.maximum(nfd - 1.0, 0.0) * g[2]
+        n_up_fdd = nfd * max(g[2] - 1, 0)
+        return float(math.fsum([count([sf, w1, sfdd], 1, n_up_fd), count([sf, sfd, w2], 2, n_up_fdd)]))
+    n_cells = int(nfd_all.sum()) * g[2]
+    step = max(1, int((1 << 21) * nf // max(1, n_cells)))
+    total = []
+    for a in range(0, nf, step):
+        b = min(nf, a + step)
+        fl, fh, dl, dh, ddl, ddh, _ = _per_tile_cell_arrays(plan_doc, (a, b), _grid=grid)
+        nfd = nfd_all[a:b]
+        jj = _np.concatenate([_np.arange(n) for n in nfd]) if len(nfd) else _np.zeros(0)
+        i_fd = _np.repeat(jj, g[2])
+        n_fd = _np.repeat(_np.repeat(nfd, nfd), g[2])
+        i_fdd = _np.tile(_np.arange(g[2]), int(nfd.sum()))
+        flo, fhi = _cell_f_span(fl, fh, lo, hi, pp, pm, r, p0)
+        sf = _np.maximum(fhi - flo, 0.0) + eps * (_np.abs(flo) + _np.abs(fhi))
+        sfd = (dh + pp[1]) - (dl - pm[1]) + eps * (_np.abs(dl) + _np.abs(dh) + pp[1] + pm[1])
+        sfdd = (ddh + pp[2]) - (ddl - pm[2]) + eps * (_np.abs(ddl) + _np.abs(ddh) + pp[2] + pm[2])
+        up_fd = i_fd < n_fd - 1
+        if up_fd.any():
+            w = (pp[1] + pm[1]) * (1 + 1e-12) + eps * (_np.abs(dh) + pp[1] + pm[1])
+            total.append(count([sf[up_fd], w[up_fd], sfdd[up_fd]], 1))
+        up_fdd = i_fdd < g[2] - 1
+        if up_fdd.any():
+            w = (pp[2] + pm[2]) * (1 + 1e-12) + eps * (_np.abs(ddh) + pp[2] + pm[2])
+            total.append(count([sf[up_fdd], sfd[up_fdd], w[up_fdd]], 2))
+    return float(math.fsum(total))
+
+
 def stage0_exact_count_tiles(plan_doc):
     """Sum over the plan's tiles (twins_bank.plan_tiles = vn_plan_tile) of the stage-0 bank twin's count
     (twins_bank.BankTile.count = vn_bank_count on the bank vn_bank_realise builds from the decoded geometry). The
     executor evaluates exactly these templates at stage 0 (exec.c: evaluated[0] = max(counted, vn_bank_count); counted
     == vn_bank_count on all 180 verification slices). O(tiles): reference for stage0_exact_count."""
+    import hashlib
+    import json as _json
     from . import twins_bank as _tb
-    return int(sum(_stage0_bank_tile(plan_doc, t).count() for t in _tb.plan_tiles(plan_doc)))
+    # memo (per-tile boxes count every tile; the planner certifies many candidates)
+    # (all stages: the per-tile f pad of tiles.c is a max over every stage's bank; thresholds do not enter)
+    key = hashlib.sha256(_json.dumps([plan_doc.get(k) for k in ("box", "data", "prep", "spectra", "rng")] +
+                                     [{k: v for k, v in st.items() if k != "select"} for st in plan_doc["stages"]],
+                                     sort_keys=True, default=str).encode()).hexdigest()
+    if key not in _S0_TILES_CACHE:
+        if len(_S0_TILES_CACHE) > 4096:
+            _S0_TILES_CACHE.clear()
+        _S0_TILES_CACHE[key] = int(sum(_stage0_tile_count(plan_doc, t) for t in _tb.plan_tiles(plan_doc)))
+    return _S0_TILES_CACHE[key]
+
+
+STAGE0_PARITY_EXACT = os.environ.get("VERNIER_STAGE0_PARITY_EXACT", "1") != "0"   # degenerate-box price-model switch
+_S0_EXACT_CACHE = {}
+
+
+def _stage0_exact_count_cached(plan_doc):
+    """stage0_exact_count memoised on the plan fields it reads (planner searches price many candidates)."""
+    import hashlib
+    import json as _json
+    key = hashlib.sha256(_json.dumps([plan_doc.get(k) for k in ("box", "data", "prep", "spectra", "rng")] +
+                                     [{k: v for k, v in st.items() if k != "select"} for st in plan_doc["stages"]],
+                                     sort_keys=True, default=str).encode()).hexdigest()
+    if key not in _S0_EXACT_CACHE:
+        if len(_S0_EXACT_CACHE) > 4096:
+            _S0_EXACT_CACHE.clear()
+        _S0_EXACT_CACHE[key] = stage0_exact_count(plan_doc)
+    return _S0_EXACT_CACHE[key]
+
+
+THIN_PAD_MIN = 2.0   # stage-0 pad factor (exact / continuum count) above which a box counts as thin
+
+
+def stage0_continuum_count(plan_doc):
+    """Continuum stage-0 template count of the price model (box volume / cell volume, no covering pad): the A3*
+    volume count for A3* banks with mu, else the per-tile / rectangle continuum product (estimate_plan_units)."""
+    box = plan_doc["box"]
+    st = plan_doc["stages"][0]
+    bank = st["bank"]
+    T, L, N = float(st["T"]), float(st["L"]), int(st["N"])
+    sp = {s["id"]: s for s in plan_doc["spectra"]}[st["spectra"]]
+    P = int(sp["P"])
+    f_bin_hz = 1.0 / (float(P) * float(sp["T_seg"]))
+    tile_df = _tile_band_components(plan_doc)["tile_df"]
+    if bank.get("lattice", bank["kind"]) == "a3star" and bank.get("mu"):
+        return _a3star_bank_count(box, T, L, N, bank.get("metric") or ("coh" if N == 1 else "semi"), float(bank["mu"]),
+                                  contraction=float(bank.get("contraction", 1.0) or 1.0),
+                                  f_stride_q0=int(bank.get("f_stride_q0", 0) or 0), f_bin_hz=f_bin_hz,
+                                  tile_df_hz=tile_df, orient=bank.get("orient", "100"))
+    if box.get("rect_at_fmax") == "per_tile":
+        w_, a_, c_ = box_tile_spans_np(box, tile_df)
+        return float((_np_max(w_ * T * P, 1.0) * _np_max(a_ * T * L, 1.0) * _np_max(c_ * T * L * L / 6.0, 1.0)).sum())
+    return (max(1.0, box_bandwidth(box) * T * P) * max(1.0, box_fd_span(box) * T * L)
+            * max(1.0, box_fdd_span(box) * T * L * L / 6.0))
+
+
+def stage0_pad_factor(plan_doc):
+    """Executed stage-0 bank (exact twin count) / continuum count: 1.00-1.66 on the 9 standard budgets and the production
+    picks, 7.5 on a kernel-benchmark box with fdd in [0, 1e-18], 3.4e10 with fdd = 0. 1.0 if a count is unavailable."""
+    try:
+        ex = float(_stage0_exact_count_cached(plan_doc))
+        co = float(stage0_continuum_count(plan_doc))
+    except Exception:  # noqa: BLE001
+        return 1.0
+    if not (math.isfinite(ex) and math.isfinite(co) and co > 0.0):
+        return 1.0
+    return max(1.0, ex / co)
+
+
+def _stage0_pad_estimate(plan_doc):
+    """Cheap closed-form pad estimate of an A3* stage-0 bank: sum over the f tiles of prod_i (span_i + e_i) over
+    prod_i span_i, with e_i = 2 sqrt(mu (G^-1)_ii) the covering-ellipsoid extent along axis i (f, fd, fdd). inf for a
+    zero-width range. Gate for stage0_pad_factor (exact counts are slow on curved braking boxes)."""
+    import numpy as _np
+    st = plan_doc["stages"][0]
+    bank = st["bank"]
+    N = int(st["N"])
+    g00, g02, g11, g22 = _stage_metric_3x3(float(st["T"]), float(st["L"]), N, bank.get("metric") or ("coh" if N == 1 else "semi"))
+    det = g00 * g22 - g02 * g02
+    if not (det > 0.0 and g11 > 0.0):
+        return math.inf
+    mu = max(1e-9, float(bank.get("mu") or 0.3))
+    e = (2.0 * math.sqrt(mu * g22 / det), 2.0 * math.sqrt(mu / g11), 2.0 * math.sqrt(mu * g00 / det))
+    w, a, c = box_tile_spans_np(plan_doc["box"], _tile_band_components(plan_doc)["tile_df"])
+    v = float(_np.sum(w * a * c))
+    if not v > 0.0:
+        return math.inf
+    return float(_np.sum((w + e[0]) * (a + e[1]) * (c + e[2]))) / v
+
+
+def _stage0_thin(plan_doc):
+    """Thin box for the A3* stage-0 price model: the cheap pad estimate exceeds THIN_PAD_MIN and the exact pad factor
+    confirms it (the exact count only runs on boxes the estimate flags)."""
+    try:
+        if not _stage0_pad_estimate(plan_doc) > THIN_PAD_MIN:
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    return stage0_pad_factor(plan_doc) > THIN_PAD_MIN
+
+
+def box_is_degenerate(box, vol=None):
+    """Degenerate box: a zero-width fd or fdd range, or a volume ratio at the 1e-12 floor of box_volume_ratio."""
+    if vol is None:
+        vol = box_volume_ratio(box)
+    return box_fd_span(box) <= 0.0 or box_fdd_span(box) <= 0.0 or vol <= 1e-12 * (1.0 + 1e-9)
+
+
+def degenerate_box_count_ratio(plan_doc, vol=None):
+    """On a degenerate box (box_is_degenerate) the stage-0 template-count ratio of the realised plan: its
+    exact stage-0 bank on its box over the same plan's bank on ATLAS_BOX (the box the atlas rows are priced on);
+    None on other boxes or when a count fails."""
+    box = plan_doc["box"]
+    if not box_is_degenerate(box, vol):
+        return None
+    try:
+        k_box = float(_stage0_exact_count_cached(plan_doc))
+        k_ref = float(_stage0_exact_count_cached(dict(plan_doc, box=dict(ATLAS_BOX))))
+    except Exception:  # noqa: BLE001
+        return None
+    if not (math.isfinite(k_box) and math.isfinite(k_ref) and k_ref > 0.0):
+        return None
+    return k_box / k_ref
 
 
 def stage0_exact_count(plan_doc):
-    """SB2-1 exact stage-0 template count of the whole box (= stage0_exact_count_tiles, in O(1) tiles). The drift
+    """Exact stage-0 template count of the whole box (= stage0_exact_count_tiles, in O(1) tiles). The drift
     lattice is not anchored to the tile: its nodes O + gen (n + shift) are the same global lattice in every tile (O the
     box centre, shift drawn from the TILE_BOX stream), the region tests are made in that global index space, and the
     tiles partition it (shared faces: lower closed, upper open, the same float bound on both sides; box faces with the
@@ -1514,6 +3084,14 @@ def stage0_exact_count(plan_doc):
     tile faces). Checked equal to the per-tile sum on 20 reference plans and to the C
     vn_bank_count sum in tests/unit/test_sb21_exact.py."""
     from . import twins_bank as _tb
+    if _tb.box_mode(plan_doc["box"]) == "per_tile":
+        # per-tile boxes: each tile (cell) has its own region: sum them (exact twin counts), or the vectorised rigorous bound
+        # for large tilings (millions of fd cells)
+        if _n_tiles_of(plan_doc) > PER_TILE_EXACT_MAX_TILES:
+            b = per_tile_cell_bound(plan_doc, 0)
+            if math.isfinite(b):
+                return int(math.ceil(b))
+        return stage0_exact_count_tiles(plan_doc)
     lo, hi = _tb.box_bounds(plan_doc["box"])
     t = {"id": 0}
     for d, key in enumerate(("f", "fd", "fdd")):
@@ -1538,8 +3116,11 @@ def _alpha_of(plan_doc, default=0.01):
     return float(plan_doc["stages"][-1]["select"].get("alpha", default))
 
 
-def _guarded_tail(sel):
+def _guarded_tail(sel, stage=None):
     from . import twins_select as _ts
+    if stage is not None and (stage.get("combine") or {}).get("stat", "2f") == "lmax2" and "x" in sel:
+        from . import lmax_law as _lm
+        return _lm.sf(_ts.guarded(float(sel["x"])), int(stage["N"]))
     if sel.get("kind") in ("chi2_tail", "fixed", "union_final") and "x" in sel and "dof" in sel:
         return _ts.chi2_sf(_ts.guarded(float(sel["x"])), int(sel["dof"]))
     return float(sel.get("q", 1.0))
@@ -1645,10 +3226,133 @@ def n1_to_plan(rec, box=None, data_layout=None, alpha=0.01, price_set="paper-V2"
     )
 
 
-def n2_to_plan(spec, box=None, data_layout=None, alpha=0.01, price_set="paper-V2", objective="b_incl", budget=None, validate=True, rank_only=False, price_rows_doc=None):
+N2_ZOOM_P_Z = 4.0   # n2_design.build_and_eval: zoom_stage_spec(..., P_z=4.0)
+
+
+def n2_cell_chain(spec):
+    """Per-stage worst-case residual boxes (df_e, dfd_e, dfdd_e) of the N2 certifier, cells only (table-free port of
+    the N2 family certifier's design evaluation (child / sub-coherent stage specs and the zoom stage spec); REF_BOX constants B = 1480 Hz, tau = 330 yr, k_hi = 5).  The last entry (kind 'zoom',
+    r_zoom > 1) carries the zoom FFT bin d_f and the refinement ratios r_f, r_fd, r_fdd the certifier prices."""
+    Bc = 1480.0
+    tau = 330.0 * 365.25 * DAY
+    fdmax, fddmax = 1500.0 / tau, 5.0 * 1500.0 / tau ** 2
+    Ns = int(spec["Ns"]); h = Ns / Bc; mode = str(spec.get("mode", "IB_RAND"))
+    L_tree = int(spec["L_tree"]); G_inc = int(spec.get("G_inc", 1)); L_fdd = int(spec.get("L_fdd", 1))
+    M_tot = int(spec["M_tot"]); M_tree = 1 << L_tree; M_0 = G_inc * M_tree
+    T_tot = M_tot * h
+    delta_0 = 1.0 / ((1.0 if mode == "P2_DET" else 2.0) * h)
+    o0 = (M_tot - M_0) // 2
+    ts0 = [(o0 + j - 0.5 * (M_tot - 1)) * h for j in range(M_0)]
+    t2_mean_0 = sum(t * t for t in ts0) / len(ts0)
+    t_bar_0 = sum(ts0) / len(ts0)
+    dfdd_p = (0.5 * fddmax / float(L_fdd)) if L_fdd > 1 else (0.5 * fddmax)
+    dfd_p = 0.5 * delta_0 / max(h, (M_tree - 1) * G_inc * h) + fddmax * abs(t_bar_0)
+    df_p = 0.5 * delta_0 + abs(t_bar_0) * dfd_p
+    out = [dict(kind="stage0", df_e=df_p, dfd_e=dfd_p, dfdd_e=dfdd_p)]
+    for st in spec.get("ss_stages", []):
+        d_f = 1.0 / (float(st["gam"]) * h)
+        r_f = max(1, int(math.floor((2.0 * df_p) / d_f)) + 2)
+        r_fd, r_fdd = max(1, int(st["r_fd"])), max(1, int(st["r_fdd"]))
+        df_p, dfd_p, dfdd_p = 0.5 * d_f, dfd_p / r_fd, dfdd_p / r_fdd
+        out.append(dict(kind="ss_child", df_e=df_p, dfd_e=dfd_p, dfdd_e=dfdd_p, r_f=r_f, r_fd=r_fd, r_fdd=r_fdd))
+    for st in spec.get("subcoh_stages", []):
+        G_blk = int(st["G"]); P_f = float(st.get("P_f", 4.0)); use_xfft = bool(st.get("use_xfft", True))
+        T_use = M_tot * h; h_blk = G_blk * h
+        d1 = 1.0 / (P_f * h_blk)
+        r_fd, Dfd1 = 1, 0.0
+        if dfd_p > 0.0:
+            t_ = min(2.0 * dfd_p, 1.0 / (P_f * h_blk * T_use), 0.45 / (h_blk ** 2))
+            r_fd = max(1, int(math.ceil((2.0 * dfd_p) / t_))); Dfd1 = (2.0 * dfd_p) / float(r_fd)
+        r_fdd, Dfdd1 = 1, 0.0
+        if dfdd_p > 0.0:
+            t_ = min(2.0 * dfdd_p, 4.0 / (P_f * h_blk * (T_use ** 2)), 0.45 / (h_blk ** 3))
+            r_fdd = max(1, int(math.ceil((2.0 * dfdd_p) / t_))); Dfdd1 = (2.0 * dfdd_p) / float(r_fdd)
+        r_f = int(math.floor((2.0 * df_p) / d1)) + 2
+        df_e = 0.5 * d1
+        if use_xfft and r_f > 4:
+            Nx = 1 << int(math.ceil(math.log2(max(8.0, P_f * G_blk))))
+            r_f = int(math.floor((2.0 * df_p) * Nx * h)) + 2
+            df_e = 0.5 / (Nx * h)
+        df_p, dfd_p, dfdd_p = df_e, 0.5 * Dfd1, 0.5 * Dfdd1
+        out.append(dict(kind="subcoh", T=T_use, df_e=df_p, dfd_e=dfd_p, dfdd_e=dfdd_p, r_f=r_f, r_fd=r_fd, r_fdd=r_fdd))
+    r_zoom = float(spec.get("r_zoom", 1.0))
+    if r_zoom > 1.0:
+        T_fin = r_zoom * T_tot
+        df_sweep = 2.0 * df_p + dfd_p * T_fin + 0.5 * dfdd_p * max(T_fin ** 2, 2.0 * t2_mean_0)
+        D_dec = max(1, int(math.floor(Bc / max(12.0 * df_sweep, 4.0 / T_fin))))
+        M_dec = max(16, int(math.ceil(int(math.ceil(Bc * T_fin)) / float(D_dec))))
+        N_fft = 1 << int(math.ceil(math.log2(max(16.0, N2_ZOOM_P_Z * M_dec))))
+        d_f = Bc / (D_dec * N_fft)
+        r_f = int(math.floor((2.0 * df_p) / d_f)) + 2
+        r_fd = max(1, int(math.ceil((2.0 * dfd_p) / min(2.0 * dfd_p, 0.35 / T_fin ** 2)))) if dfd_p > 0 else 1
+        r_fdd = max(1, int(math.ceil((2.0 * dfdd_p) / min(2.0 * dfdd_p, 0.35 / T_fin ** 3)))) if dfdd_p > 0 else 1
+        out.append(dict(kind="zoom", T=T_fin, d_f=d_f, df_e=0.5 * d_f, dfd_e=dfd_p / r_fd, dfdd_e=dfdd_p / r_fdd,
+                        r_f=r_f, r_fd=r_fd, r_fdd=r_fdd))
+    return out
+
+
+def coherent_cell_worst_retained(a_f, a_fd, a_fdd, n_grid=8):
+    """Zoom-cell law helper: worst-case retained fraction of a rectangular (f, fd, fdd) node grid for a coherent N = 1
+    stage of length T (uniform weight, centred), steps in reduced units a_f = s_f T, a_fd = s_fd T^2,
+    a_fdd = s_fdd T^3 (0 = unresolved, offset 0).  R(d) = |<exp(2 pi i (d_f t + d_fd t^2 / 2 + d_fdd t^3 / 6))>|^2,
+    t / T uniform on [-1/2, 1/2]; a source keeps the best of its 4 x 4 x 4 surrounding nodes; the minimum over source
+    offsets (grid n_grid^3 + two refinements) is the deep hole.  P = 2 plan.c default cell (0.5, 3.873, 18.330): 0.670
+    (noise-free executor runs: 0.666-0.672); numerical, not a rigorous bound."""
+    import itertools
+    import numpy as np
+    x, w = np.polynomial.legendre.leggauss(64)
+    t, w = 0.5 * x, 0.5 * w
+    a = np.array([a_f, a_fd, a_fdd], float)
+    nb = np.array(list(itertools.product(range(-1, 3), repeat=3)), float) * (a > 0)
+    nb = np.unique(nb, axis=0)
+
+    def worst_of(U):                                   # U: (n, 3) offsets in steps -> retained per offset
+        d = (U[:, None, :] - nb[None, :, :]) * a       # (n, m, 3)
+        ph = 2 * np.pi * (d[..., 0:1] * t + 0.5 * d[..., 1:2] * t ** 2 + d[..., 2:3] * t ** 3 / 6.0)
+        return (np.abs((np.exp(1j * ph) * w).sum(-1)) ** 2).max(1)
+
+    g = (np.arange(n_grid) + 0.0) / n_grid
+    U = np.array(list(itertools.product(g, g, g)))
+    r = worst_of(U)
+    best_u, best_r, h = U[np.argmin(r)], float(r.min()), 1.0 / n_grid
+    for _ in range(2):
+        loc = np.linspace(-h, h, 9)
+        U = best_u + np.array(list(itertools.product(loc, loc, loc)))
+        r = worst_of(U)
+        if float(r.min()) < best_r:
+            best_u, best_r = U[np.argmin(r)], float(r.min())
+        h /= 4.0
+    return best_r
+
+
+def _zoom_cell_P(cell, T):
+    """Smallest power of 2 P (<= 64) with zoom bin 1 / (P T) <= cell['d_f']."""
+    P = 1
+    while 1.0 / (P * float(T)) > float(cell["d_f"]) * (1.0 + 1e-12) and P < 64:
+        P *= 2
+    return P
+
+
+def n2_zoom_cell(spec):
+    """Final zoom cell at least as fine as the N2 certifier's (n2_cell_chain): {"d_f", "step_fd" = 2 dfd_e,
+    "step_fdd" = 2 dfdd_e, "cert": zoom entry}; None without a zoom stage.  The zoom evaluates f at its nearest FFT
+    bin, so build_plan_from_ladder sets the provider P with 1 / (P T) <= d_f and the bank f step 1 / (P T)."""
+    z = n2_cell_chain(spec)[-1]
+    if z["kind"] != "zoom":
+        return None
+    return {"d_f": z["d_f"], "step_fd": 2.0 * z["dfd_e"], "step_fdd": 2.0 * z["dfdd_e"], "cert": z}
+
+
+def n2_to_plan(spec, box=None, data_layout=None, alpha=0.01, price_set="paper-V2", objective="b_incl", budget=None, validate=True, rank_only=False, price_rows_doc=None, zoom_cell=None):
     """Translate an N2 (FDMT/CS-FDMT-SS-SUBCOH-xFFT-ZOOM) spec dict to vernier-plan/1.
     When spec['Js'] > 1, emit coarse = sc_a with cols.fd = Js, sc_R = 0 and stage-0 combine
-    variant cs_fdmt so stage-0/1 intra-segment chirp matches the N2 certificate's yc_design = 0.5 fd_span h^2 / Js."""
+    variant cs_fdmt so stage-0/1 intra-segment chirp matches the N2 certificate's yc_design = 0.5 fd_span h^2 / Js.
+    zoom_cell: None = legacy final zoom cell (plan.c coherent default, P = 2, per-dimension mismatch 0.206 --
+    coarser than the certifier's zoom cell); "certifier" = n2_zoom_cell(spec) (P_z = 4 bins or finer, steps 2 dfd_e,
+    2 dfdd_e, window over the parent's whole cell); or an explicit final_zoom_cell dict.  "certifier" is opt-in: the
+    executed parent (COH_SEGCOMB) cell is itself much coarser than the certifier's subcoh cell, so the window grows
+    (n2-cert-020: 225 -> 145,899 children per survivor, zoom_sample units 2.9e11 -> 1.0e13).  The atlas rows keep the
+    legacy cell and are re-certified with it instead (zoom a2 <= 0.60)."""
     bx = _normalize_box(box or REF_BOX)
     B = box_bandwidth(bx)
     h = float(spec["Ns"]) / B
@@ -1673,19 +3377,28 @@ def n2_to_plan(spec, box=None, data_layout=None, alpha=0.01, price_set="paper-V2
         xf_flag = sc.get("use_xfft") if "use_xfft" in sc else sc.get("xf")
         xf_list.append(None if xf_flag is None else bool(xf_flag))
     rz = float(spec.get("r_zoom", 1.0))
+    zcell = None
     if rz > 1.01:
         ladder.append((rz * Tr, rz * Tr))
         xf_list.append(None)
-    return build_plan_from_ladder(
+        if zoom_cell == "certifier":
+            zcell = n2_zoom_cell(spec)
+        elif isinstance(zoom_cell, dict):
+            zcell = zoom_cell
+    pdoc = build_plan_from_ladder(
         "fdmt_subcoh_zoom", ladder, Tr, box=box, data_layout=data_layout,
         alpha=alpha, price_set=price_set, objective=objective, budget=budget,
         p_stages=p_list, xf_stages=xf_list, price_rows_doc=price_rows_doc, G_inc=int(spec.get("G_inc", 1)), L_tree=int(spec["L_tree"]),
         coarse_cols_fd=(Js if Js > 1 else None),
         sc_R=(0 if Js > 1 else 2),
         meta={"family": "N2", "source": "N2_adapter", "Ns": int(spec["Ns"]), "M_tot": Mt,
-              "Js": Js, "dechirp_yc": float(yc_design)},
-        validate=validate, rank_only=rank_only,
+              "Js": Js, "dechirp_yc": float(yc_design),
+              # 2-dof antenna: spec['ab'] (N2 family law with dominant-response stages 0/1) -> coarse antenna 'ab'
+              **({"antenna_ab": dict(spec["ab"])} if spec.get("ab") else {}),
+              **({"zoom_cell": "certifier"} if zcell is not None else {})},
+        validate=validate, rank_only=rank_only, final_zoom_cell=zcell,
     )
+    return pdoc
 
 
 def _int_divisors(n):
@@ -1770,14 +3483,40 @@ def n3_to_plan(params, box=None, data_layout=None, alpha=0.01, price_set="paper-
               **({"dechirp_yc": float(params["yc"])} if params.get("yc") else {})},
         validate=False, rank_only=rank_only,
     )
+    if mtf_geom_mode() == "family":
+        # family geometry: the SC stages follow the family design stage by stage (blocks, progressive spans, steps, thresholds);
+        # _clean_ladder's non-decreasing L had stretched every SC stage after the full-span fex stage to the whole read
+        # window. Windows, final threshold and caps are re-conformed below; the depth is the executed-geometry certificate.
+        from . import mtf_fidelity as _mf
+        ch = _mf.conform_family_geometry(pdoc, params)
+        if ch and ch.get("applied"):
+            conform_plan(pdoc, alpha=alpha, size_final=True, rank_only=rank_only)
+    if mtf_s0_mode() != "native":
+        from . import mtf_fidelity as _mf
+        if _mf.conform_stage0(pdoc, params, mtf_s0_mode()):
+            conform_plan(pdoc, alpha=alpha, size_final=True, rank_only=rank_only)
     # De-chirp cell: the N3 design de-chirps every incoherent segment h0 within a drift cell of width
     # Dc = 2 yc / h0^2 (yc = Dc h0^2 / 2: residual intra-segment drift in bins, label "Dc*h0^2/2"); the translation
     # dropped it, so a source at the tile's fd edge smeared over ~fd_span h0^2 / 2 bins (g1e14: ~20) and was lost at
     # stage 0 (noise-free trace: 8 % of the centre statistic). Tile in fd with cells <= Dc, de-chirped at the centre.
     if conform_dechirp_cell(pdoc, yc=params.get("yc")):
         conform_plan(pdoc, alpha=alpha, rank_only=rank_only)
+    apply_strip_shift(pdoc, params)
+    per_tile_fallback(pdoc)              # anchored designs keep the rectangle
     if validate and not rank_only:
         _plan.validate(pdoc)
+    return pdoc
+
+
+def apply_strip_shift(pdoc, params):
+    """An N3 atlas row certified with the random strip offset (params.strip_shift, certificate averaged
+    over Brady residues, cert_n3_joint mode avg) runs its INCOH_TREE stage-0 bank with shift "strip" (bank.c: fd shift
+    uniform on [0, M_tree - 1)); without the flag the plan is unchanged (bit-identical)."""
+    if not (isinstance(params, dict) and params.get("strip_shift")):
+        return pdoc
+    st0 = pdoc["stages"][0]
+    if st0["combine"]["kind"] == "INCOH_TREE" and st0["bank"]["kind"] in ("fftgrid", "rect_fmean"):
+        st0["bank"]["shift"] = "strip"
     return pdoc
 
 
@@ -1848,6 +3587,11 @@ def estimate_ram_bytes(plan_doc):
     series_bytes = int(math.ceil(bs_bps * fs * T_read))
 
     # Peak spectra buffer across non-lazy providers (over full tile read_bw)
+    s0k_stage = {}   # provider id -> (active segments, q0) of an s0k stage reading it (code copy)
+    for st in plan_doc.get("stages", []):
+        q0_s = _impls.s0k_stage_q0(st)
+        if q0_s:
+            s0k_stage[st["spectra"]] = (int(st["N"]), q0_s)
     spec_bytes = 0
     for sp in plan_doc["spectra"]:
         if sp.get("lazy", False):
@@ -1861,6 +3605,9 @@ def estimate_ram_bytes(plan_doc):
         if sp["emit"] == "power":
             bpe = 2 if sp.get("storage") == "f16c" else 4
             buf = n_seg * n_cols * n_bins * bpe
+            if sp.get("id") in s0k_stage:
+                n_act, q0 = s0k_stage[sp["id"]]
+                buf += s0k_code_bytes(min(n_act, n_seg), n_cols, n_bins, q0)
         else:
             # complex Fa, Fb interleaved: 16 bytes per bin x n_det (or 1 merged pseudo-detector)
             buf = (1 if merge else n_det) * n_seg * n_cols * n_bins * 16
@@ -1897,10 +3644,39 @@ def _plan_shape(plan_doc):
     return sh
 
 
+def _exec_res_col_mult(plan_doc, sp):
+    """fd-column multiplier of a managed provider from the plan's exec_res (planner_execres: coarse 'cc',
+    fine 'cf'; meta.exec_res is a dict or its repr). 1 when absent."""
+    er = (plan_doc.get("meta") or {}).get("exec_res")
+    if not er:
+        return 1
+    if isinstance(er, str):
+        import ast
+        try:
+            er = ast.literal_eval(er)
+        except (ValueError, SyntaxError):
+            return 1
+    key = "cf" if (sp.get("id") == "fine" and sp.get("emit") == "complex") else "cc"
+    m = int(er.get(key, 1) or 1)
+    if m < 1:
+        raise ValueError(f"exec_res {key} must be >= 1, got {m}")
+    return m
+
+
 def _managed_col_spacing(plan_doc, sp, bcc_ids=None):
-    """Column spacing y of a provider whose fd columns follow the translation rules (None for label-specified ones)."""
+    """Column spacing y of a provider whose fd columns follow the translation rules (None for label-specified ones).
+    The exec_res column multiplier (cc / cf) divides the rule spacing, so conform_columns keeps an
+    exec_res plan's finer columns on derived tile / sub-box plans (injection geometry) instead of resetting them to
+    cc = 1 (the plans were built with cc x the rule count; a 'cc 2 -> 1' change sets exec_res cc = 1)."""
     if sp.get("kind") != "fstat_seg":
         return None
+    y = _managed_col_spacing_rule(plan_doc, sp, bcc_ids)
+    if y is not None:
+        y = y / _exec_res_col_mult(plan_doc, sp)
+    return y
+
+
+def _managed_col_spacing_rule(plan_doc, sp, bcc_ids=None):
     if bcc_ids is None:
         bcc_ids = {st.get("spectra") for st in plan_doc.get("stages", [])
                    if st.get("combine", {}).get("kind") == "INCOH_DIRECT" and st.get("combine", {}).get("variant") == "bcc"}
@@ -2104,6 +3880,33 @@ def _fit_tiling_search(plan_doc, max_ram_bytes, rank_only=False, cost_table=None
 
 
 def fit_tile_to_ram(plan_doc, max_ram_bytes, rank_only=False, cost_table=None):
+    """RAM fit (see _fit_tile_to_ram_rect). A per-tile box is fitted as its rectangle (the top tile, the largest,
+    is the rectangle's tile, so the rectangle's fit bounds every per-tile tile and cell) and then carries the fitted prep
+    (tile widths, fd / fdd cell counts), caps and thresholds (sized for the rectangle: conservative)."""
+    if (plan_doc.get("box") or {}).get("rect_at_fmax") != "per_tile":
+        return _fit_tile_to_ram_rect(plan_doc, max_ram_bytes, rank_only=rank_only, cost_table=cost_table)
+    if is_braking_per_tile(plan_doc["box"]):
+        # a braking wedge's rectangle (fdd up to n_hi fd_max^2 / f_lo) is ~75x wider than its widest cell
+        # and forced 10-100x more cells; the per-tile band model is the worst cell's (braking_cell_extents), so the
+        # per-tile plan is fitted directly (same tile steps: the executor cuts every f tile with the global cell counts)
+        return _fit_tile_to_ram_rect(plan_doc, max_ram_bytes, rank_only=rank_only, cost_table=cost_table)
+    rect = copy.deepcopy(plan_doc)
+    rect["box"]["rect_at_fmax"] = True
+    _fit_tile_to_ram_rect(rect, max_ram_bytes, rank_only=rank_only, cost_table=cost_table)
+    box = plan_doc["box"]
+    plan_doc.clear()
+    plan_doc.update(rect)
+    plan_doc["box"] = box
+    # final threshold: the rectangle's re-conform sized the final threshold for the rectangle's bank, which has no per-tile
+    # fd / fdd cell copies (per_tile_has_cells is False there). With cells added by the fit, the per-tile final bank
+    # counts those copies (stage_instance_counts), so re-size the final threshold for the per-tile plan (raise only:
+    # a plan that already fits or already covers its copies is unchanged).
+    if not rank_only and (plan_doc["stages"][-1].get("select") or {}).get("kind") == "union_final":
+        size_final_threshold(plan_doc, raise_only=True)
+    return estimate_ram_bytes(plan_doc)
+
+
+def _fit_tile_to_ram_rect(plan_doc, max_ram_bytes, rank_only=False, cost_table=None):
     """EXACT RAM-fit tile narrowing: if `plan_doc` exceeds `max_ram_bytes`, shrink `prep.tile.df_hz`
     (and `prep.tile.dfd` when the fixed Doppler halo alone exceeds the cap, with `dechirp = 'tile_centre'`)
     so per-tile arena RAM/VRAM fits under `max_ram_bytes` without changing certified depth `D_cert` or
@@ -2177,7 +3980,7 @@ def fit_tile_to_ram(plan_doc, max_ram_bytes, rank_only=False, cost_table=None):
 
     # If the fixed Doppler halo alone leaves < min_df (or spectra cols.fd dominates RAM), tile in fd
     if tc["halo_bw"] + min_df > target_bw and fd_s > 0.0 and (tc["tile_dfd"] * tc["tm"] > 1e-3 or orig_cols_fd):
-        for cand_n in (2, 4, 8, 16, 32, 64, 128, 256):   # PLANTILE: larger splits go through _fit_tiling_search
+        for cand_n in (2, 4, 8, 16, 32, 64, 128, 256):   # larger splits go through _fit_tiling_search
             _apply_n_fd(cand_n)
             tc = _tile_band_components(plan_doc)
             ram = estimate_ram_bytes(plan_doc)
@@ -2204,7 +4007,7 @@ def fit_tile_to_ram(plan_doc, max_ram_bytes, rank_only=False, cost_table=None):
 
     avail_df = target_bw - tc["halo_bw"]
     if avail_df < min_df:
-        # PLANTILE: the first-fit splits above do not fit -> cheapest (n_fd, n_fdd, df) under the limit, or fail closed
+        # the first-fit splits above do not fit -> cheapest (n_fd, n_fdd, df) under the limit, or fail closed
         _revert_tile()
         return _fit_tiling_search(plan_doc, max_ram_bytes, rank_only=rank_only, cost_table=cost_table)
 
@@ -2226,11 +4029,21 @@ def fit_tile_to_ram(plan_doc, max_ram_bytes, rank_only=False, cost_table=None):
         _apply_n_fd(n_fd_try)
         new_ram = estimate_ram_bytes(plan_doc)
     if new_ram > max_ram_bytes:
-        # cannot hold its survivors at the minimum tile size of this split: PLANTILE search, else infeasible
+        # cannot hold its survivors at the minimum tile size of this split: tiling search, else infeasible
         _revert_tile()
         return _fit_tiling_search(plan_doc, max_ram_bytes, rank_only=rank_only, cost_table=cost_table)
     plan_doc.setdefault("cost", {})["max_ram_bytes"] = int(max_ram_bytes)
     return _reconform_after_tile_fit(plan_doc, rank_only=rank_only)
+
+
+def keep_terms(sp, n_seg, n_det):
+    """Summed (segment, detector) terms of a provider: n_seg x n_det, or the kept count of its keep_mask (mask
+    indices past n_seg x n_det are kept, as the executor's vn_x_term_kept). Without a mask: n_seg * n_det exactly."""
+    km = sp.get("keep_mask")
+    if not km:
+        return n_det * n_seg
+    n = n_seg * n_det
+    return int(sum(1 for v in km[:n] if v)) + max(0, n - len(km))
 
 
 def estimate_plan_units(plan_doc, surv_model="correlated"):
@@ -2293,20 +4106,23 @@ def estimate_plan_units(plan_doc, surv_model="correlated"):
         n_seg = int(sp["segments"].get("count", len(sp["segments"].get("list", [1]))))
         P = int(sp["P"])
         cols = sp.get("cols", {})
-        n_fd_tiles = int(tc["n_fd"]) * int(tc["n_fdd"])
+        n_fd_tiles = tc["n_fd"] * tc["n_fdd"] if box.get("rect_at_fmax") == "per_tile" else int(tc["n_fd"]) * int(tc["n_fdd"])
         n_cols = int(cols.get("fd", 1)) * int(cols.get("fdd", 1)) * n_fd_tiles
         n_fft = max(16, int(round(B * T_seg * P)))
+        n_terms = keep_terms(sp, n_seg, n_det)        # keep_mask drops (segment, detector) terms (no FFT, no taps)
         if sp["kind"] == "sc_a":
-            add_fft(n_fft, n_det * n_seg * n_fd_tiles)
+            add_fft(n_fft, n_terms * n_fd_tiles)
             R = int(sp.get("sc_R", 2))
             if R <= 0:      # sc_a.c per-column rule over columns spread uniformly across the fd tile
                 ncf = max(1, int(cols.get("fd", 1)))
                 ymax = 0.5 * float(tc["tile_dfd"]) * T_seg * T_seg
                 ys = [abs(-ymax + (i + 0.5) * 2.0 * ymax / ncf) if ncf > 1 else 0.0 for i in range(ncf)]
-                R = sum((math.ceil(0.5 * y) + 1) if y >= 1e-12 else 0 for y in ys) / float(ncf)
-            add_u("sc_tap", (2 * R + 1) * n_cols * n_seg * n_det * (B * T_seg * P))
+                # y = 0 column: its neighbours' R (twins_spectra.sc_a_r_rule)
+                r0 = math.ceil(0.5 * 2.0 * ymax / ncf) + 1
+                R = sum((math.ceil(0.5 * y) + 1) if y >= 1e-12 else r0 for y in ys) / float(ncf)
+            add_u("sc_tap", (2 * R + 1) * n_cols * n_terms * (B * T_seg * P))
         elif sp["kind"] in ("fft_seg", "dib", "h4"):
-            add_fft(n_fft, n_det * n_seg * n_cols)
+            add_fft(n_fft, n_terms * n_cols)
             if sp["kind"] in ("dib", "h4"):
                 taps = 4 if sp["kind"] == "h4" else 2
                 add_u("sc_tap", taps * n_cols * n_seg * n_det * (B * T_seg * P))
@@ -2317,6 +4133,7 @@ def estimate_plan_units(plan_doc, surv_model="correlated"):
                 add_u("fstat_bin", n_seg * n_cols * (B * T_seg * P))
 
     # Stage combiners
+    per_tile_box = box.get("rect_at_fmax") == "per_tile"
     per_stage = []
     expected_surv = 1.0
     expected_surv_indep = 1.0
@@ -2343,17 +4160,38 @@ def estimate_plan_units(plan_doc, surv_model="correlated"):
         n_f = max(1.0, B * T * P)
         n_fd = max(1.0, fd_span * T * L)
         n_fdd = max(1.0, fdd_span * T * L * L / 6.0)
-        if k == 0 and stage0_drift_lattice(plan_doc):
-            # SB2-1: exact count of the executor's stage-0 drift-lattice bank (not the continuum n_f n_fd n_fdd)
+        if k == 0 and per_tile_box and box["fdd"]["rule"] == "braking" and (
+                stage0_drift_lattice(plan_doc) or lat_kind in ("a3star", "a2star")):
+            # per-tile braking wedge: the executed stage-0 bank (sum over the fd x fdd cells, each padded);
+            # the rectangle x area factor / the A3* continuum model were 0.37-5.8x off on the production wedges
+            K_full = float(max(1.0, stage0_price_count(plan_doc)))
+        elif k == 0 and stage0_drift_lattice(plan_doc) and per_tile_box:
+            # per-tile boxes: price model only (planner search): the exact whole-box rectangle count times the per-tile area
+            # factor (pads left out: ~2 % below the exact per-tile sum, which certificates use via stage0_exact_count)
+            rect_doc = dict(plan_doc, box=dict(box, rect_at_fmax=True))
+            K_full = float(max(1, stage0_exact_count(rect_doc))) * box_area_factor(box, tile_df)
+        elif k == 0 and stage0_drift_lattice(plan_doc):
+            # exact count of the executor's stage-0 drift-lattice bank (not the continuum n_f n_fd n_fdd)
             K_full = float(max(1, stage0_exact_count(plan_doc)))
+        elif k == 0 and lat_kind == "a3star" and bank.get("mu") and STAGE0_PARITY_EXACT and _stage0_thin(plan_doc):
+            # degenerate boxes: exact count of the executor's stage-0 parity-lattice bank (bank twin = vn_bank_count) where the
+            # continuum count below is off by > THIN_PAD_MIN: it leaves out the covering pad, so a box thinner than
+            # the lattice undercounts without limit (kernel-benchmark box: fdd = 0 -> K = 1 for a 3.4e10-template bank, fdd in
+            # [0, 1e-18] -> 7.5x low). Boxes many cells wide (pad 1.00-1.66: the standard budgets, production picks) keep the
+            # continuum count (price / RAM model; their certificate bank bound is q14_bank_bounds either way).
+            K_full = float(max(1, _stage0_exact_count_cached(plan_doc)))
         elif lat_kind == "a3star" and bank.get("mu"):
             metric_k = bank.get("metric") or ("coh" if N == 1 else "semi")
             K_full = _a3star_bank_count(
                 box, T, L, N, metric_k, float(bank["mu"]),
                 contraction=float(bank.get("contraction", 1.0) or 1.0),
                 f_stride_q0=int(bank.get("f_stride_q0", 0) or 0),
-                f_bin_hz=f_bin_hz,
+                f_bin_hz=f_bin_hz, tile_df_hz=tile_df, orient=bank.get("orient", "100"),
             )
+        elif per_tile_box:
+            # per-tile boxes: continuum count summed over the per-tile boxes
+            w_, a_, c_ = box_tile_spans_np(box, tile_df)
+            K_full = float((_np_max(w_ * T * P, 1.0) * _np_max(a_ * T * L, 1.0) * _np_max(c_ * T * L * L / 6.0, 1.0)).sum())
         else:
             K_full = n_f * n_fd * n_fdd
 
@@ -2366,7 +4204,12 @@ def estimate_plan_units(plan_doc, surv_model="correlated"):
             prev_lat = prev_bank.get("lattice", prev_bank["kind"])
             encl = bank.get("enclosure", "rect_window")
             m_cap = float(bank.get("m_max", 4096))
-            if encl == "minkowski_ellipsoid" and lat_kind == "a3star" and prev_lat == "a3star" and bank.get("mu") and prev_bank.get("mu"):
+            m_exact = (plan_doc.get("meta", {}).get("children_expected") or {}).get(str(k))
+            if encl == "pattern":
+                m_k = float(len(bank["pattern"]["offsets"]))      # pattern enclosure: k children per parent
+            elif encl == "exact_cell" and m_exact:
+                m_k = min(m_cap, max(1.0, float(m_exact)))   # the twin's exact-cell count
+            elif encl == "minkowski_ellipsoid" and lat_kind == "a3star" and prev_lat == "a3star" and bank.get("mu") and prev_bank.get("mu"):
                 c_metric = bank.get("metric") or ("coh" if N == 1 else "semi")
                 p_metric = prev_bank.get("metric") or ("coh" if int(prev_st["N"]) == 1 else "semi")
                 m_est = _minkowski_children_a3star(
@@ -2550,6 +4393,25 @@ def _sum_tile_products(plan_doc, per_dim_count):
     return tot
 
 
+def _rect_reach_rho(plan_doc, k):
+    """Accumulated reach rho_k (per dimension) of stage-k children of rect-window lattices around their stage-0
+    ancestor: window half-width + 1 cell per stage plus the f / fd drift between stage reference times
+    (stage_lattice_reach)."""
+    from . import twins_bank as _tb
+    lo, hi = _tb.box_bounds(plan_doc["box"])
+    fd_abs, fdd_abs = max(abs(lo[1]), abs(hi[1])), max(abs(lo[2]), abs(hi[2]))
+    rho = [0.0, 0.0, 0.0]
+    for i in range(1, k + 1):
+        s_i, t_i = _inst_steps(plan_doc, i)
+        _, t_p = _inst_steps(plan_doc, i - 1)
+        dt = abs(t_i - t_p)
+        ww = _inst_win_widths(plan_doc["stages"][i]["bank"])
+        rho[0] += fd_abs * dt + 0.5 * fdd_abs * dt * dt + (0.5 * (ww[0] - 1) + 1.0) * s_i[0]
+        rho[1] += fdd_abs * dt + ((0.5 * (ww[1] - 1) + 1.0) * s_i[1] if s_i[1] > 0 else 0.0)
+        rho[2] += (0.5 * (ww[2] - 1) + 1.0) * s_i[2] if s_i[2] > 0 else 0.0
+    return rho
+
+
 def stage_lattice_reach(plan_doc, k):
     """Upper bound on sum over tiles of the stage-k lattice points the tile's stage-k children can occupy (rect
     lattices: fftgrid / rect_fmean). Per tile and dimension: the tile interval widened by the accumulated reach
@@ -2561,17 +4423,8 @@ def stage_lattice_reach(plan_doc, k):
     if b.get("lattice", b["kind"]) not in ("fftgrid", "rect_fmean"):
         return math.inf
     lo, hi = _tb.box_bounds(plan_doc["box"])
-    fd_abs, fdd_abs = max(abs(lo[1]), abs(hi[1])), max(abs(lo[2]), abs(hi[2]))
     s_k, _ = _inst_steps(plan_doc, k)
-    rho = [0.0, 0.0, 0.0]
-    for i in range(1, k + 1):
-        s_i, t_i = _inst_steps(plan_doc, i)
-        _, t_p = _inst_steps(plan_doc, i - 1)
-        dt = abs(t_i - t_p)
-        ww = _inst_win_widths(plan_doc["stages"][i]["bank"])
-        rho[0] += fd_abs * dt + 0.5 * fdd_abs * dt * dt + (0.5 * (ww[0] - 1) + 1.0) * s_i[0]
-        rho[1] += fdd_abs * dt + ((0.5 * (ww[1] - 1) + 1.0) * s_i[1] if s_i[1] > 0 else 0.0)
-        rho[2] += (0.5 * (ww[2] - 1) + 1.0) * s_i[2] if s_i[2] > 0 else 0.0
+    rho = _rect_reach_rho(plan_doc, k)
     pad = [0.5 * s if s > 0 else 0.0 for s in s_k]
 
     def cnt(d, ta, tb_):
@@ -2620,7 +4473,27 @@ def _whole_box_tile(plan_doc):
     return t
 
 
+_SBC_CACHE = {}
+
+
 def stage_box_count(plan_doc, k):
+    """Memoised _stage_box_count: the bound depends only on the box, data, prep, spectra, rng and the stages without
+    their selectors (thresholds do not enter; per-tile boxes also use the covering pad of every stage's bank), so
+    re-conformations that change thresholds (planner re-balancing) reuse it."""
+    import json as _json
+    key = _json.dumps([plan_doc.get(x) for x in ("box", "data", "prep", "spectra", "rng")] +
+                      [[{a: v for a, v in st.items() if a != "select"} for st in plan_doc.get("stages", ())], k],
+                      sort_keys=True, default=str)
+    hit = _SBC_CACHE.get(key)
+    if hit is None:
+        if len(_SBC_CACHE) > 8192:
+            _SBC_CACHE.clear()
+        hit = _stage_box_count(plan_doc, k)
+        _SBC_CACHE[key] = hit
+    return hit[0], (copy.deepcopy(hit[1]) if hit[1] is not None else None)
+
+
+def _stage_box_count(plan_doc, k):
     """Rigorous shift-uniform upper bound on |Lambda_k cap R_box|, the number of distinct global
     lattice points of stage k inside the R2-padded global box region (bank.c vn__region_make with tile_faces=0).
 
@@ -2638,7 +4511,6 @@ def stage_box_count(plan_doc, k):
     tiles so no two tiles emit the same final cell. For distinct survivors (dedup=True) at any stage k >= 1,
     children.c:1953/2256 clips every emitted child to R_box (tile_faces=0).
     """
-    from . import cert as _cert
     from . import twins_bank as _tb
     if "box" not in plan_doc or "spectra" not in plan_doc:
         return math.inf, None
@@ -2654,7 +4526,33 @@ def stage_box_count(plan_doc, k):
         bt = _tb.BankTile(st, plan_doc["box"], t_box, seed=seed, **g)
     except ValueError:
         return math.inf, None
-    r = bt._region(tile_faces=False)
+    if k == 0 and _tb.box_mode(plan_doc["box"]) == "per_tile":
+        # per-tile boxes: stage-0 tiles partition the per-tile union (f faces closed / open); sum the per-tile bounds of the
+        # tile regions (tile_faces=True). Per-dim counts: the rectangle's (an upper bound for every tile).
+        _, dims = _region_box_bound(bt, bt._region(tile_faces=False))
+        if _n_tiles_of(plan_doc) > PER_TILE_EXACT_MAX_TILES:
+            b = per_tile_cell_bound(plan_doc, 0)
+            if math.isfinite(b):
+                return b, dims
+        tot = 0.0
+        for t in _tb.plan_tiles(plan_doc):
+            bti = _tb.BankTile(st, plan_doc["box"], t, seed=seed, **g)
+            v, _ = _region_box_bound(bti, bti.region)
+            tot += v
+        return tot, dims
+    res = _region_box_bound(bt, bt._region(tile_faces=False))
+    if k >= 1 and bt.kind in (1, 2) and is_braking_per_tile(plan_doc["box"]):
+        # children of a per-tile braking wedge stay in their cell's fd / fdd region (children.c clips to the
+        # tile region): the per-cell union bound replaces the global bounding rectangle when smaller
+        u = per_tile_union_bound(plan_doc, k)
+        if u < res[0]:
+            return float(math.ceil(u)), res[1]
+    return res
+
+
+def _region_box_bound(bt, r):
+    """stage_box_count on one bank region r of BankTile bt: (bound, per-dim counts or None)."""
+    from . import cert as _cert
     fl = _cert._flint()
     arb = fl.arb
     blo = [arb(float(r["blo"][d])) for d in range(3)]
@@ -2878,6 +4776,11 @@ def _sb_key(plan_doc, dedup, global_distinct=False):
     return (h, effective_global_surv_dedup(dedup), bool(global_distinct))
 
 
+def _tb_box_mode(plan_doc):
+    from . import twins_bank as _tb
+    return _tb.box_mode(plan_doc["box"])
+
+
 def stage_instance_counts(plan_doc, dedup=None, global_distinct=False):
     """(K_inst, L, mu) per stage: K_0 = exact stage-0 count summed over tiles; K_k = L_k mu_k (1e300 if unknown).
 
@@ -2886,6 +4789,9 @@ def stage_instance_counts(plan_doc, dedup=None, global_distinct=False):
       for global distinct survivors (`global_distinct=True`, every stage k >= 1 clipped to R_box by children.c),
       L_k = min(L_reach, L_box), where L_box covers both global rectangular banks and A3*/A2* parity lattices via
       exact Voronoi packing.
+    - Per-tile boxes with fd / fdd cells (per_tile_has_cells): every stage k >= 1 counts evaluations,
+      L_k = L_box + per_tile_cell_overlap_extra (the cells overlap by the pads and each evaluates its region;
+      the final-stage copies are merged into their union, so the false-alarm terms must count every copy).
     - For per-tile de-duplicated instance sums across multiple tiles (`global_distinct=False`, `is_dedup=True`,
       `n_tiles > 1`) at intermediate stages 1 <= k < K - 1, tiles can overlap on their boundary halo, so
       L_k = min(L_reach, n_tiles * L_box) with mu_k = 1. When n_tiles == 1, per-tile and global distinct agree.
@@ -2896,11 +4802,31 @@ def stage_instance_counts(plan_doc, dedup=None, global_distinct=False):
     K, L = [K0], [K0]
     n_st = len(plan_doc["stages"])
     n_tiles = max(1, int(_tile_band_components(plan_doc)["n_tiles"])) if (is_dedup and not global_distinct and n_st > 2) else 1
+    cells = per_tile_has_cells(plan_doc)
     for k in range(1, n_st):
         Lr = stage_lattice_reach(plan_doc, k)
         if global_distinct or k == n_st - 1 or (is_dedup and n_tiles == 1):
             Lb, _ = stage_box_count(plan_doc, k)
-            Lk = min(Lr, Lb)
+            ext_t = tile_face_overlap_extra(plan_doc, k)   # copies across stage-0 tile faces (k < K - 1)
+            if cells:
+                # per-tile cells overlap by the stage pads at every stage and each cell evaluates its own
+                # region (the final-stage copies are merged into their union by run.py), so the distinct count is
+                # not an instance count: add the extra copies in the cells' overlap strips. stage_lattice_reach is
+                # not used here: it widens the tile interval by the children reach, but a cell's stage-0 points
+                # extend a stage-0 pad beyond the cell in fd / fdd (no fd / fdd faces at stage 0).
+                # Braking wedges: stage_box_count may already be the braking-wedge per-cell sum (an instance count): keep it
+                # when smaller (per_tile_union_bound is inf for other boxes).
+                Lk = Lb + per_tile_cell_overlap_extra(plan_doc, k) + ext_t if math.isfinite(Lb) else math.inf
+                Lk = min(Lk, per_tile_union_bound(plan_doc, k))
+            elif _tb_box_mode(plan_doc) == "per_tile":
+                # per-tile boxes: stage_lattice_reach is not an instance bound (a tile's stage-0 points extend a
+                # stage-0 pad beyond its fd / fdd range); the distinct count plus the f-face copies is
+                Lk = Lb + ext_t if math.isfinite(Lb) else math.inf
+                Lk = min(Lk, per_tile_union_bound(plan_doc, k))
+            else:
+                # the distinct padded-box count plus the copies across stage-0 tile faces; stage_lattice_reach
+                # (a sum over the tiles of their reach-widened slices) is an instance bound for rectangle tiles
+                Lk = min(Lr, Lb + ext_t) if math.isfinite(Lb) else Lr
         elif is_dedup:
             Lb, _ = stage_box_count(plan_doc, k)
             Lk = min(Lr, float(n_tiles) * Lb) if math.isfinite(Lb) else Lr
@@ -2971,6 +4897,7 @@ def _make_distinct_count_helpers(plan_doc, K, m_maxs):
 def _survivor_bounds_instance_compute(plan_doc, dedup=None, global_distinct=False):
     from . import cert as _cert
     from . import twins_survivor as _tsurv
+    plan_doc = _tsurv.q14_view(plan_doc)     # weighted plans (unchanged otherwise)
     is_dedup = effective_global_surv_dedup(dedup)
     stages = plan_doc["stages"]
     K, L, mu = stage_instance_counts(plan_doc, dedup=is_dedup, global_distinct=global_distinct)
@@ -2978,7 +4905,7 @@ def _survivor_bounds_instance_compute(plan_doc, dedup=None, global_distinct=Fals
     dofs = [int(st["select"]["dof"]) if "dof" in st["select"] else 4 * int(st["N"]) for st in stages]
     x_effs = [_cert.x_eff(float(st["select"]["x"]), dofs[k]) if "x" in st["select"] else _cert._flint().arb(0)
               for k, st in enumerate(stages)]
-    q_arbs = [_cert.arb_chi2_sf(x_effs[k], dofs[k])
+    q_arbs = [_tsurv.stage_q_arb(st, x_effs[k], dofs[k])
               if ("x" in st["select"] and (st.get("combine") or {}).get("kind") != "MAXPLUS_TRACK")
               else _cert._flint().arb(float(st["select"].get("q", 1.0))) for k, st in enumerate(stages)]
     desc_fn, triple_fn = _make_distinct_count_helpers(plan_doc, K, m_maxs) if is_dedup else (None, None)
@@ -3000,6 +4927,10 @@ def _survivor_bounds_instance_compute(plan_doc, dedup=None, global_distinct=Fals
 
 _FINAL_SIZE_DETAIL_CACHE = {}
 _SIZE_FINAL_CACHE = {}
+# Search mode of size_final_threshold (planner_rebalance joint search only; None = exact production sizing):
+# {"rel_tol": float, "hint": float or None, "h": relative bracket half-width}. The sized x_fin always satisfies
+# final_size_bound <= target (hi side of the bisection); it may exceed the production x_fin by <= rel_tol.
+_SIZE_FINAL_SEARCH = None
 
 
 def _final_size_plan_key(plan_doc):
@@ -3032,6 +4963,7 @@ class _FinalSizeEvaluator:
     def __init__(self, plan_doc):
         from . import cert as _cert
         from . import twins_survivor as _tsurv
+        plan_doc = _tsurv.q14_view(plan_doc)     # weighted plans (unchanged otherwise)
         self.plan = plan_doc
         self.stages = plan_doc["stages"]
         self.k_fin = len(self.stages) - 1
@@ -3043,6 +4975,7 @@ class _FinalSizeEvaluator:
             for i, st in enumerate(self.stages[:-1])
         ]
         self.q_arbs_up = [
+            _cert._flint().arb(float(st["_q14_only"])) if st.get("_q14_only") is not None else
             _cert.arb_chi2_sf(self.x_effs_up[i], self.dofs[i])
             if ("x" in st["select"] and (st.get("combine") or {}).get("kind") != "MAXPLUS_TRACK")
             else _cert._flint().arb(float(st["select"].get("q", 1.0)))
@@ -3061,7 +4994,8 @@ class _FinalSizeEvaluator:
             self.sv_prev = None
         # Precompute pair & triple structural parameters for stage k_fin (lazy p12_a for triples)
         k = self.k_fin
-        self.is_mp = (self.stages[k].get("combine") or {}).get("kind") == "MAXPLUS_TRACK"
+        self.is_mp = (self.stages[k].get("combine") or {}).get("kind") == "MAXPLUS_TRACK" or \
+            self.stages[k].get("_q14_only") is not None   # union / offset-law terms only
         self.pairs = []
         self.triples = []
         self._p12_cache = {}
@@ -3074,7 +5008,7 @@ class _FinalSizeEvaluator:
             prod_m = 1.0
             for j in range(k - 1, -1, -1):
                 prod_m *= self.m_maxs[j + 1]
-                if (self.stages[j].get("combine") or {}).get("kind") == "MAXPLUS_TRACK":
+                if ((self.stages[j].get("combine") or {}).get("kind") == "MAXPLUS_TRACK" or self.stages[j].get("_q14_only") is not None):
                     continue
                 if not (math.isfinite(self.K[j]) and self.K[j] < 1e290):
                     continue
@@ -3087,10 +5021,10 @@ class _FinalSizeEvaluator:
                 self.pairs.append((j, self.K[j], desc, prod_m, r2, dov, kf_ok, coeff_arb, kf_coeff_arb))
             if k >= 2:
                 for j1 in range(k - 1):
-                    if (self.stages[j1].get("combine") or {}).get("kind") == "MAXPLUS_TRACK":
+                    if ((self.stages[j1].get("combine") or {}).get("kind") == "MAXPLUS_TRACK" or self.stages[j1].get("_q14_only") is not None):
                         continue
                     for j2 in range(j1 + 1, k):
-                        if (self.stages[j2].get("combine") or {}).get("kind") == "MAXPLUS_TRACK":
+                        if ((self.stages[j2].get("combine") or {}).get("kind") == "MAXPLUS_TRACK" or self.stages[j2].get("_q14_only") is not None):
                             continue
                         tc = self.triple_fn(j1, j2, k)
                         if not (math.isfinite(tc) and tc < 1e290):
@@ -3362,8 +5296,12 @@ def size_final_threshold(plan_doc, alpha=None, raise_only=False, rel_tol=1e-7, t
     old_x = float(sel.get("x", 0.0))
     dof = int(sel["dof"]) if "dof" in sel else 4 * int(fin["N"])
 
+    search = _SIZE_FINAL_SEARCH if (_SIZE_FINAL_SEARCH is not None and not raise_only) else None
+    if search is not None:
+        rel_tol = float(search.get("rel_tol", rel_tol))
     pkey = _final_size_plan_key(plan_doc)
-    ckey = (pkey, float(alpha), bool(raise_only), float(old_x) if raise_only else None, float(rel_tol), float(target_margin))
+    ckey = (pkey, float(alpha), bool(raise_only), float(old_x) if raise_only else None, float(rel_tol), float(target_margin),
+            "search" if search is not None else None)
     hit = _SIZE_FINAL_CACHE.get(ckey)
     if hit is not None:
         new_x, updated, det = hit
@@ -3381,6 +5319,22 @@ def size_final_threshold(plan_doc, alpha=None, raise_only=False, rel_tol=1e-7, t
         return old_x, float(new_x), det
 
     ev = _FinalSizeEvaluator(plan_doc)
+    if search is not None and search.get("hint"):
+        # narrow bracket around the previous search point's x_fin; falls through to the full bracket when it misses
+        xh, h = float(search["hint"]), float(search.get("h", 0.01))
+        hi, lo = xh * (1.0 + h), xh * (1.0 - h)
+        if ev.eval_le_target(hi, target) and not ev.eval_le_target(lo, target):
+            for _ in range(60):
+                if hi - lo <= rel_tol * max(1.0, hi):
+                    break
+                mid = 0.5 * (lo + hi)
+                if ev.eval_le_target(mid, target):
+                    hi = mid
+                else:
+                    lo = mid
+            search["hint"] = hi
+            sel["x"] = float(hi)
+            return old_x, float(hi), None
     if raise_only and old_x > 0.0:
         if ev.eval_le_target(old_x, target):
             d0 = ev.eval_detail(old_x)
@@ -3424,6 +5378,10 @@ def size_final_threshold(plan_doc, alpha=None, raise_only=False, rel_tol=1e-7, t
         else:
             lo = mid
     # Final outward verification at hi
+    if search is not None:
+        search["hint"] = hi
+        sel["x"] = float(hi)
+        return old_x, float(hi), None
     det = ev.eval_detail(hi)
     while det["bound"] > target:
         hi = math.nextafter(hi, math.inf) * (1.0 + 1e-9)
@@ -3478,7 +5436,7 @@ def survivor_bounds(plan_doc, est=None, mode="instance"):
             for k, st in enumerate(stages)
         ]
         q_arbs = [
-            _cert.arb_chi2_sf(x_effs[k], dofs[k]) if ("x" in st["select"] and (st.get("combine") or {}).get("kind") != "MAXPLUS_TRACK")
+            _tsurv.stage_q_arb(st, x_effs[k], dofs[k]) if ("x" in st["select"] and (st.get("combine") or {}).get("kind") != "MAXPLUS_TRACK")
             else _cert._flint().arb(float(st["select"].get("q", 1.0)))
             for k, st in enumerate(stages)
         ]

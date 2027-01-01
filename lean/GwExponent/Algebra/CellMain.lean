@@ -6,7 +6,7 @@ import GwExponent.Algebra.CellChirp
 import GwExponent.Algebra.CellHan
 
 /-!
-# Part Cell: headline theorems (CELL.md, r53_night)
+# Part Cell: headline theorems (design notes `CELL.md`)
 
 Restatements (closed by `exact`) of
 * Thm 5.1, dropping lemma (`cell_main_drop` = `cell_drop_lemma`; conditional strengthening `cell_drop_cond`;

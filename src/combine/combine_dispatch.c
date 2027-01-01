@@ -88,7 +88,10 @@ vn_status vn_combine_full_bank_x(const vn_combine_spec *spec, const vn_segspectr
     if (!variant_matches_kind(spec->kind, spec->variant)) return VN_EINVAL;
     if (spec->N < 1) return VN_EINVAL;
 
-    if (vn_gpu_should_use_combine(spec)) {
+    /* lmax2 (stat==1) is supported by cuda COH_SEGCOMB; col_shift by INCOH_DIRECT and COH_SEGCOMB. */
+    if (vn_gpu_should_use_combine(spec) &&
+        (spec->stat == 0 || (spec->stat == 1 && spec->kind == VN_COMB_COH_SEGCOMB)) &&
+        (!sp->col_fd_u || spec->kind == VN_COMB_INCOH_DIRECT || spec->kind == VN_COMB_COH_SEGCOMB)) {
         vn_status gst = VN_ENOTIMPL;
         switch (spec->kind) {
             case VN_COMB_INCOH_DIRECT:
@@ -153,7 +156,10 @@ vn_status vn_combine_list(const vn_combine_spec *spec, const vn_segspectra *sp, 
     if (!variant_matches_kind(spec->kind, spec->variant)) return VN_EINVAL;
     if (spec->N < 1) return VN_EINVAL;
 
-    if (vn_gpu_should_use_combine(spec)) {
+    /* lmax2 (stat==1) is supported by cuda COH_SEGCOMB; col_shift by INCOH_DIRECT and COH_SEGCOMB. */
+    if (vn_gpu_should_use_combine(spec) &&
+        (spec->stat == 0 || (spec->stat == 1 && spec->kind == VN_COMB_COH_SEGCOMB)) &&
+        (!sp->col_fd_u || spec->kind == VN_COMB_INCOH_DIRECT || spec->kind == VN_COMB_COH_SEGCOMB)) {
         vn_status gst = VN_ENOTIMPL;
         switch (spec->kind) {
             case VN_COMB_INCOH_DIRECT:

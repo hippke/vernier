@@ -185,8 +185,10 @@ def test_fix2_tile_width_polish_preserves_proven_survivor_bounds():
         pytest.skip("reference prices file not present")
     tab = prices.resolve_table(ref_p)
 
-    # Small 2-stage ss_chain plan with artificially wide df_hz = B so tile-width polish narrows it
+    # Small 2-stage ss_chain plan with artificially wide df_hz = B so tile-width polish narrows it (rectangle box: the
+    # templates do not depend on the tiling)
     box, dl = _small_box_and_layout(200.0, 300.0, days=20.0)
+    box["rect_at_fmax"] = True
     p_wide = shapes.build_plan_from_ladder(
         "ss_chain",
         [(3600.0, 64 * 3600.0), (14400.0, 64 * 3600.0)],
@@ -373,7 +375,7 @@ def _fp16_fixtures():
 
 def test_fix3a_fp16_variant_atomic_on_certify_failure(monkeypatch, caplog):
     """When allow_approximate=True picks *_fp16 on a plan that cannot be model-certified, plan_doc must NOT be
-    mutated before certification succeeds (b53a6fa crashed at check_against_plan); keeps old plan + cert and logs."""
+    mutated before certification succeeds (an earlier version crashed at check_against_plan); keeps old plan + cert and logs."""
     base, custom_dl, ptab = _fp16_fixtures()
     c_wp6 = cert.certify(base, custom_dl, alpha=0.005, p_det=0.85, price_set=ptab["name"], price_table=ptab, n_c=20)
     p_nomodel = copy.deepcopy(base)
@@ -402,7 +404,8 @@ def test_fix3b_fp16_variant_passes_full_certify_args(monkeypatch):
     assert r_b["variant_choice"]
     assert c_b["alpha"] == 0.005
     assert c_b["p_det"] == 0.85
-    assert c_b["cost"]["price_set"] == "local-cert-fp16"
+    # price_rows default on: the planner's table name carries the attached rows ("<name>+rows:<fingerprint>:sc_bcc")
+    assert c_b["cost"]["price_set"].split("+rows:")[0] == "local-cert-fp16"
     assert c_b["data_layout_sha256"] == cert.layout_sha256(p_b, custom_dl)
     assert "fp16_storage" in c_b["model"]
 
@@ -508,3 +511,21 @@ def test_fix6_vn_last_error_wired_to_executor_buffer():
         other_msg = pool.submit(_other_thread).result()
     assert len(other_msg) > 0 and other_msg != pub_msg
     assert ffi.string(lib.vn_last_error()).decode() == pub_msg
+
+
+def test_tile_width_polish_keeps_per_tile_plans():
+    """Per-tile boxes: the tile width changes the searched templates, so the post-certification polish leaves the
+    plan and its certificate unchanged."""
+    ref_p = ROOT / "tests/data/prices/bench_prices_ref.json"
+    if not ref_p.is_file():
+        pytest.skip("reference prices file not present")
+    tab = prices.resolve_table(ref_p)
+    box, dl = _small_box_and_layout(200.0, 300.0, days=20.0)
+    box["rect_at_fmax"] = "per_tile"
+    p = shapes.build_plan_from_ladder(
+        "ss_chain", [(3600.0, 64 * 3600.0), (14400.0, 64 * 3600.0)], 64 * 3600.0, box=box, data_layout=dl,
+        alpha=0.01, price_set=tab["name"], objective="core_s", budget=1e6,
+    )
+    c = {"plan_sha256": planmod.sha256(p)}
+    p2, c2 = planner._optimize_wall_tile_width(p, c, tab, "core_s")
+    assert p2 is p and c2 is c

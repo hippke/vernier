@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""ABI 3 (PANEL P1): kernel implementation registry: Python mirror = C table; plan `impl` fields decode in both
+"""ABI 3: kernel implementation registry: Python mirror = C table; plan `impl` fields decode in both
 decoders ("default" everywhere, unknown names rejected); the decoded ids."""
 import pytest
 

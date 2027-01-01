@@ -7,7 +7,7 @@ import GwPaper.CcDefs
 * `cc_rcov_gram`: `Σ_k (Rcov g)_{ki} (Rcov g)_{kj} = δ_ij |g|²` (i.e. `Rcov(g)ᵀ Rcov(g) = |g|² I`);
 * `cc_twoF_rcovT`: `|Rcov(g)ᵀ z|² = |g|² |z|²`.
 
-Source: U5 PROOFS Lemma I2 ("all four singular values equal |γ|").
+Source: the U5 correlated-field notes, Lemma I2 ("all four singular values equal |γ|").
 
 ## Proof plan
 1. `cc_rcov_gram`: `fin_cases i <;> fin_cases j <;> simp [Rcov, Fin.sum_univ_four, Complex.sq_norm, Complex.normSq_apply]

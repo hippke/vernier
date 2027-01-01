@@ -85,30 +85,32 @@ For a guided tour with output, open the [quickstart notebook](examples/quickstar
   bounds on the box false-alarm probability ($\le \alpha$), detection probability ($\ge p_{\mathrm{det}}$ at depth
   $D_P$), and per-stage survivor counts under stationary Gaussian noise; the executor enforces plan/data hashes and
   declared survivor caps at run time.
-- **Machine-checked proofs**: `lean/` ships 12 Lean 4 libraries (121 axiom-checked results in `lean/Axioms.lean`,
+- **Machine-checked proofs**: `lean/` ships 14 Lean 4 libraries (202 axiom-checked results in `lean/Axioms.lean`,
   standard axioms only, no `sorry` or `native_decide`) covering the paper's theoretical bounds and
   `GwReach.design_guarantee`, which proves that the size, power, and cost bounds follow from the certificate's
   hypotheses; `vernier lean-emit --check` checks the size and cost arithmetic of each certificate (`vernier certify`,
   `vernier plan`, and every certified atlas row, `--row ID`) against the proof (see [Lean proofs](docs/lean.md) for what
   is proved, what is checked, and what is assumed).
-- **Shipped certified design atlas**: 733 certified frontier designs spanning $D_{90} \in [0.30, 138.05]\,\mathrm{Hz}^{-1/2}$
+- **Shipped certified design atlas**: 781 certified designs spanning $D_{90} \in [0.35, 138.04]\,\mathrm{Hz}^{-1/2}$
   and $8.6 \times 10^7$ to $1.8 \times 10^{26}$ operations are bundled as package data and accessible via
-  `vernier.atlas()`.
+  `vernier.atlas()` (each with its certificate for the conformed plan; see [Atlas](docs/atlas.md)).
 
-Measured single-core speed-ups at equal sensitivity depth $D_{90}$ in a one-year directed search on gapped LIGO O3 data
-(single core of an AMD EPYC 4565P at 4.3 GHz; see [Performance](docs/performance.md) for full methodology and GPU
-curves):
+Measured single-core speed-ups at equal measured sensitivity depth $D_{90}$ in a one-year directed search (Gaussian noise
+with the observing gaps of LIGO O3, 20-1500 Hz; one core of an AMD EPYC 4565P at 4.3 GHz, the same core for every
+pipeline). Each published pipeline's depth is matched by an injection-measured Vernier 0.2.0 design; see
+[Performance](docs/performance.md) for the method and the GPU curves:
 
-| compared pipeline (same CPU core, equal $D_{90}$) | Vernier speed-up (measured) |
-|---|---|
-| Weave | ~140× |
-| Einstein@Home | ~180× |
-| FrequencyHough | ~460× |
-| Viterbi | ~8800× |
-| PyStoch | ~4 × 10⁴× |
+| compared pipeline | $D_{90}$ (Hz$^{-1/2}$) | published | Vernier (1 CPU core) | speed-up |
+|---|---|---|---|---|
+| PyStoch (radiometer) | 5.4 | 12.1 h | 1.0 s | 4.4 × 10⁴× |
+| Viterbi (public code) | 9.1 | 15.4 h | 2.5 s | 2.2 × 10⁴× |
+| FrequencyHough (public CPU) | 45.1 | 1.47 × 10⁴ h | 3.8 h | 3800× |
+| Weave (LVK O4a) | 94.9 | 1.00 × 10⁷ h | 1.43 × 10⁴ h | 700× |
+| Einstein@Home (GCT + 4) | 107.2 | 6.53 × 10⁷ h | 6.25 × 10⁴ h | 1000× |
 
-On a single NVIDIA A100 (40 GiB), measured execution reaches 6–70× the throughput of one AMD EPYC 4565P core from
-$D_{90} \approx 16\,\mathrm{Hz}^{-1/2}$ upward (e.g., $D_{90} = 17$ in 5 s, $37.2$ in 15 min, $49$ in 3 h).
+On one graphics card the same plans run faster than on the CPU core, plan for plan: by 4-62× between
+$D_{90} \approx 16$ and $95\,\mathrm{Hz}^{-1/2}$ on an NVIDIA A100 (40 GB; $D_{90} = 16.5$ in 6 s, $38.0$ in 7 min, $55.3$
+in 5.2 h, $84.9$ in 52 h) and by 8-13× between $D_{90} = 68$ and $95$ on a consumer RTX 5060.
 
 ## Learn more
 
@@ -122,12 +124,14 @@ $D_{90} \approx 16\,\mathrm{Hz}^{-1/2}$ upward (e.g., $D_{90} = 17$ in 5 s, $37.
 | [Method & certificates](docs/method.md) | stage ladder, budget regimes, planner, interval-arithmetic certificates |
 | [Data & SFTs](docs/data.md) | SFT v2/v3 input, line masks, timing tables, real-data O4a workflow |
 | [GPU execution](docs/gpu.md) | `make GPU=1`, VRAM budgets, device-resident executor, CPU/GPU parity |
-| [Certified design atlas](docs/atlas.md) | browsing the 733 certified designs and turning rows into runnable plans |
+| [GPU planning](docs/gpu_planning.md) | device-aware planning with measured A100 / L4 / RTX 5060 prices (`device="a100"`) |
+| [Certified design atlas](docs/atlas.md) | browsing the 781 certified designs and turning rows into runnable plans |
 | [Performance](docs/performance.md) | measured CPU (EPYC 4565P) and GPU (RTX 5060, A100) benchmarks and host calibration |
-| [Lean 4 proofs](docs/lean.md) | 12 Lean 4 libraries (121 axiom-checked results), `GwReach.design_guarantee`, setup, and licences |
+| [Lean 4 proofs](docs/lean.md) | 14 Lean 4 libraries (202 axiom-checked results in `Axioms.lean`), `GwReach.design_guarantee`, setup, and licences |
 | [Testing](docs/testing.md) | `make test`, `make test-full`, GPU/Lean/sanitizer suites |
 | [Citing](docs/citing.md) | paper citation and foundational references |
 | [Changelog](docs/changelog.md) | release history |
+| [Reproducing the paper](reproduction/README.md) | scripts, data, benchmark plans and O4a upper-limit tables behind every figure and table of the paper (not part of the PyPI package) |
 
 ## The name
 

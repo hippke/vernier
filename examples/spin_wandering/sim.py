@@ -85,9 +85,10 @@ def _build_wandering_sft_signal(
             ks = k_center[i] + offsets
             valid = (ks >= 0) & (ks < n_bins)
             kv = ks[valid]
-            # LAL SFT phase convention: exp(-i*pi*x)*sinc(x) where x = (f_k - f_det)*T_SFT
+            # LAL SFT bin kernel for a sinusoid with phase phi_mid at the SFT mid-time: sinc(x) (-1)^k with
+            # x = (f_k - f_det) * T_SFT (the earlier exp(-i pi x) sinc(x) added a Doppler-drifting phase)
             x = (freqs[kv] - f_det[i]) * T_SFT
-            kern = np.sinc(x) * np.exp(-1j * math.pi * x)
+            kern = np.sinc(x) * (1.0 - 2.0 * ((k0 + kv) % 2))
             sig[i, kv] = (amp_c[i] * kern).astype(np.complex64)
         out[det] = sig
     return out

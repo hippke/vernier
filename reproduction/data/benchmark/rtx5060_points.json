@@ -1,0 +1,4342 @@
+{
+ "device": "RTX 5060 (8 GB, desktop GPU; VERNIER_GPU_BUDGET_MB=3400 = desk-gpu-3 live maximum)",
+ "build": "Vernier branch gpu/a100-2 4b72d8ae (library = e25c2c9a; = main 6d94859d + a100-speed-2 device sort de-dup fbb41e4e + u8 stage-0 screen e25c2c9a; set 199), GPU=1 CUDA_ARCH=sm_120 WERROR=1 (0 warnings), x75168/lib_b",
+ "rev": "4b72d8ae",
+ "n_points": 29,
+ "n_newly_eligible": 15,
+ "n_excluded": 0,
+ "n_envelope": 21,
+ "points": [
+  {
+   "id": "fr_pt_ab_hm40",
+   "gpu_h": 4.5739525e-05,
+   "gpu_s": 0.16466229,
+   "D90": 3.1650805196165464,
+   "D90_ci95": [
+    3.086445465724514,
+    3.2793387403829093
+   ],
+   "D_cert": 2.51,
+   "cpu_core_s": 0.18176343573369236,
+   "cpu_core_s_ci95_pct": 6.2497322102972985,
+   "cpu_over_gpu": 1.104,
+   "rtx3_gpu_s": 0.311582371605483,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 0.583,
+   "speedup_vs_rtx3": 1.892,
+   "newly_eligible": false,
+   "n_tiles": 74,
+   "vram_est_mb": 266.4,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.55,
+   "n_tiles_timed": [
+    74
+   ],
+   "fit_mode": "raw",
+   "df_hz": 20.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    0.16458
+   ],
+   "gpu_s_ci95_pct_passes": [
+    2.74
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.5
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -4.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_01.plan.json",
+   "plan_sha": "2e5559b1874a52cc",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.999,
+    "ci95_pct": 0.67,
+    "n_pairs": 4,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 0.16458,
+   "gpuspeed_gpu_s_ci95_pct": 2.74,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 1.0005,
+    "ci95_pct": 4.83,
+    "n_pairs": 9,
+    "k_tiles": 74,
+    "ratios": [
+     0.8926,
+     1.0558,
+     1.0036,
+     0.9992,
+     0.9358,
+     1.0981,
+     0.9999,
+     1.0006,
+     1.0341
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 9,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 17.06,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.8926,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 16.25
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0558,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.58
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0036,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 17.06
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9992,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.57
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.9358,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.36
+     },
+     {
+      "round": 5,
+      "offset": 0.5902,
+      "order": "BA",
+      "ratio": 1.0981,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.55
+     },
+     {
+      "round": 6,
+      "offset": 0.2082,
+      "order": "AB",
+      "ratio": 0.9999,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.83
+     },
+     {
+      "round": 7,
+      "offset": 0.8262,
+      "order": "BA",
+      "ratio": 1.0006,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.43
+     },
+     {
+      "round": 8,
+      "offset": 0.4443,
+      "order": "AB",
+      "ratio": 1.0341,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.27
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 0.9995,
+   "gpu_s_first_fit": 0.16466229,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hm35",
+   "gpu_h": 0.00012401310766666667,
+   "gpu_s": 0.4464471876,
+   "D90": 5.392641541180776,
+   "D90_ci95": [
+    5.210354851984011,
+    5.523737478182118
+   ],
+   "D_cert": 4.39,
+   "cpu_core_s": 0.9838516844965745,
+   "cpu_core_s_ci95_pct": 7.281668004721458,
+   "cpu_over_gpu": 2.204,
+   "rtx3_gpu_s": 0.8645650082598522,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.138,
+   "speedup_vs_rtx3": 1.937,
+   "newly_eligible": false,
+   "n_tiles": 74,
+   "vram_est_mb": 289.0,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.62,
+   "n_tiles_timed": [
+    74
+   ],
+   "fit_mode": "raw",
+   "df_hz": 20.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    0.453891
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.87
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.5
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -3.5
+   ],
+   "variant": "default",
+   "plan": "plans/bench_02.plan.json",
+   "plan_sha": "f9ec1064da86131b",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9999,
+    "ci95_pct": 0.76,
+    "n_pairs": 4,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 0.453891,
+   "gpuspeed_gpu_s_ci95_pct": 1.87,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9836,
+    "ci95_pct": 4.23,
+    "n_pairs": 6,
+    "k_tiles": 74,
+    "ratios": [
+     0.9319,
+     1.0318,
+     1.0002,
+     1.0045,
+     0.9434,
+     0.9937
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 6,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 14.26,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9319,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 14.26
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0318,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 5.81
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0002,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 14.22
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 1.0045,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.52
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.9434,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.46
+     },
+     {
+      "round": 5,
+      "offset": 0.5902,
+      "order": "BA",
+      "ratio": 0.9937,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.55
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0167,
+   "gpu_s_first_fit": 0.4464471876,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "sl_m30_n2_k3_t_9",
+   "gpu_h": 0.0003537875473888889,
+   "gpu_s": 1.2736351706,
+   "D90": 8.344992807945669,
+   "D90_ci95": [
+    8.027827373258267,
+    8.711196384969142
+   ],
+   "D_cert": 5.37,
+   "cpu_core_s": 2.178473465270473,
+   "cpu_core_s_ci95_pct": 5.700782071131054,
+   "cpu_over_gpu": 1.71,
+   "rtx3_gpu_s": 2.050278111809365,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.063,
+   "speedup_vs_rtx3": 1.61,
+   "newly_eligible": false,
+   "n_tiles": 74,
+   "vram_est_mb": 366.8,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 3.44,
+   "n_tiles_timed": [
+    74
+   ],
+   "fit_mode": "raw",
+   "df_hz": 20.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    1.279007
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.42
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.7
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -3.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_03.plan.json",
+   "plan_sha": "50a7f5ed8f7290e9",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9971,
+    "ci95_pct": 0.9,
+    "n_pairs": 4,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 1.279007,
+   "gpuspeed_gpu_s_ci95_pct": 1.42,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9958,
+    "ci95_pct": 3.13,
+    "n_pairs": 4,
+    "k_tiles": 74,
+    "ratios": [
+     0.9782,
+     1.0174,
+     0.9811,
+     1.0071
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 12.99,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9782,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 12.99
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0174,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 5.55
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9811,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 10.09
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 1.0071,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.49
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0042,
+   "gpu_s_first_fit": 1.2736351706,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hm25",
+   "gpu_h": 0.0010550632222222224,
+   "gpu_s": 3.7982276,
+   "D90": 13.804757894736841,
+   "D90_ci95": [
+    13.418184571428572,
+    14.289981538461536
+   ],
+   "D_cert": 7.17,
+   "cpu_core_s": 6.4041914259033295,
+   "cpu_core_s_ci95_pct": 7.0143293807509695,
+   "cpu_over_gpu": 1.686,
+   "rtx3_gpu_s": 5.466840012668204,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.171,
+   "speedup_vs_rtx3": 1.439,
+   "newly_eligible": false,
+   "n_tiles": 148,
+   "vram_est_mb": 380.5,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 2.98,
+   "n_tiles_timed": [
+    120
+   ],
+   "fit_mode": "raw",
+   "df_hz": 10.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    3.798228
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.35
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.9
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -2.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_04.plan.json",
+   "plan_sha": "2463c1becc048d1f",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 4525200.324324369,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9977,
+    "ci95_pct": 0.41,
+    "n_pairs": 4,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 3.7982276,
+   "gpuspeed_gpu_s_ci95_pct": 1.35,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 1.0,
+    "ci95_pct": 2.66,
+    "n_pairs": 4,
+    "k_tiles": 80,
+    "ratios": [
+     1.0044,
+     1.0017,
+     0.9775,
+     1.0167
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 12.56,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0044,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 12.56
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0017,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 5.68
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9775,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.7
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 1.0167,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.45
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0,
+   "gpu_s_first_fit": 3.7982276,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hm20",
+   "gpu_h": 0.0035401862108,
+   "gpu_s": 12.74467035888,
+   "D90": 16.50285,
+   "D90_ci95": [
+    15.873191578947369,
+    17.387130428571428
+   ],
+   "D_cert": 9.28,
+   "cpu_core_s": 21.15615655352669,
+   "cpu_core_s_ci95_pct": 5.322671856402377,
+   "cpu_over_gpu": 1.66,
+   "rtx3_gpu_s": 17.564684686449617,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.204,
+   "speedup_vs_rtx3": 1.378,
+   "newly_eligible": false,
+   "n_tiles": 148,
+   "vram_est_mb": 680.8,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.17,
+   "n_tiles_timed": [
+    120
+   ],
+   "fit_mode": "raw",
+   "df_hz": 10.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    12.826762
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.91
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    3.1
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -2.0
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_05.plan.json",
+   "plan_sha": "02ae2b7f078b05fb",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 20440800.037837744,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9994,
+    "ci95_pct": 0.42,
+    "n_pairs": 4,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 12.826761633333334,
+   "gpuspeed_gpu_s_ci95_pct": 0.91,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9936,
+    "ci95_pct": 4.07,
+    "n_pairs": 4,
+    "k_tiles": 69,
+    "ratios": [
+     1.0281,
+     0.9889,
+     0.9679,
+     0.9905
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 15.97,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0281,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 15.97
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9889,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.42
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9679,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.29
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9905,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.41
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0064,
+   "gpu_s_first_fit": 12.74467035888,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hm15",
+   "gpu_h": 0.0068509816050000005,
+   "gpu_s": 24.663533778,
+   "D90": 19.599222857142856,
+   "D90_ci95": [
+    18.906059999999997,
+    20.242543759398494
+   ],
+   "D_cert": 14.05,
+   "cpu_core_s": 49.72042346040314,
+   "cpu_core_s_ci95_pct": 7.665293417191841,
+   "cpu_over_gpu": 2.016,
+   "rtx3_gpu_s": 34.595684688158045,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.437,
+   "speedup_vs_rtx3": 1.403,
+   "newly_eligible": false,
+   "n_tiles": 148,
+   "vram_est_mb": 921.6,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.66,
+   "n_tiles_timed": [
+    98
+   ],
+   "fit_mode": "raw",
+   "df_hz": 10.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    24.570167
+   ],
+   "gpu_s_ci95_pct_passes": [
+    0.93
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.8
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -1.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_06.plan.json",
+   "plan_sha": "e2b926b0e39afed7",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 25426799.729729652,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9961,
+    "ci95_pct": 0.25,
+    "n_pairs": 4,
+    "k_tiles": 48,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 24.570167142857144,
+   "gpuspeed_gpu_s_ci95_pct": 0.93,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 1.0038,
+    "ci95_pct": 4.57,
+    "n_pairs": 4,
+    "k_tiles": 36,
+    "ratios": [
+     1.0019,
+     1.0422,
+     0.9737,
+     0.9987
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 19.62,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0019,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 19.62
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0422,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.54
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9737,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.84
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9987,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.69
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 0.9962,
+   "gpu_s_first_fit": 24.663533778,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "sl_m10_n2_k5_s_41",
+   "gpu_h": 0.014336289852735043,
+   "gpu_s": 51.61064346984615,
+   "D90": 23.929743652941173,
+   "D90_ci95": [
+    23.17429154117647,
+    24.89484653333333
+   ],
+   "D_cert": 17.4,
+   "cpu_core_s": 164.9964580834398,
+   "cpu_core_s_ci95_pct": 6.81664185294756,
+   "cpu_over_gpu": 3.197,
+   "rtx3_gpu_s": 70.16533550657086,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 2.352,
+   "speedup_vs_rtx3": 1.36,
+   "newly_eligible": false,
+   "n_tiles": 176,
+   "vram_est_mb": 1641.4,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.41,
+   "n_tiles_timed": [
+    52
+   ],
+   "fit_mode": "fit_70",
+   "df_hz": 8.4433,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    51.25188
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.3
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.5
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS on __fit tiling (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    -1.0
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_07.plan.json",
+   "plan_sha": "322a23b5da8e20e0",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 25851600.2810812,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.998,
+    "ci95_pct": 0.32,
+    "n_pairs": 4,
+    "k_tiles": 27,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_70",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 51.25188030769231,
+   "gpuspeed_gpu_s_ci95_pct": 1.3,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 1.007,
+    "ci95_pct": 4.21,
+    "n_pairs": 5,
+    "k_tiles": 21,
+    "ratios": [
+     0.951,
+     1.0318,
+     1.0196,
+     1.0077,
+     1.0271
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 5,
+    "fit_mode": "fit_70",
+    "budget_mb": 3400,
+    "load_max": 14.81,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.951,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 14.81
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0318,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.36
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0196,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.18
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 1.0077,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.39
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 1.0271,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.32
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 0.993,
+   "gpu_s_first_fit": 51.61064346984615,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 248,
+     "card_ratio_alt_over_first_fit": 1.0043,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hm05",
+   "gpu_h": 0.07117766839936869,
+   "gpu_s": 256.2396062377273,
+   "D90": 33.512223999999996,
+   "D90_ci95": [
+    32.117439999999995,
+    35.055206836363624
+   ],
+   "D_cert": 20.24,
+   "cpu_core_s": 1241.3489394497128,
+   "cpu_core_s_ci95_pct": 5.606200315294592,
+   "cpu_over_gpu": 4.844,
+   "rtx3_gpu_s": 381.47865910923383,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 3.254,
+   "speedup_vs_rtx3": 1.489,
+   "newly_eligible": false,
+   "n_tiles": 740,
+   "vram_est_mb": 2002.0,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 3.29,
+   "n_tiles_timed": [
+    44
+   ],
+   "fit_mode": "raw",
+   "df_hz": 2.0,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    256.907566
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.64
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.3
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    -0.5
+   ],
+   "variant": "window_select",
+   "plan": "plans/bench_08.plan.json",
+   "plan_sha": "85fe213694e9feea",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 23743800.302702665,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9964,
+    "ci95_pct": 0.18,
+    "n_pairs": 4,
+    "k_tiles": 23,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "raw",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 256.9075659090909,
+   "gpuspeed_gpu_s_ci95_pct": 1.64,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9974,
+    "ci95_pct": 2.85,
+    "n_pairs": 4,
+    "k_tiles": 17,
+    "ratios": [
+     1.0151,
+     0.9734,
+     1.0032,
+     0.9982
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "raw",
+    "budget_mb": 3400,
+    "load_max": 18.17,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0151,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 18.17
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9734,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.47
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0032,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 10.07
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9982,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.64
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0026,
+   "gpu_s_first_fit": 256.2396062377273,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp00",
+   "gpu_h": 0.34720092030112504,
+   "gpu_s": 1249.92331308405,
+   "D90": 37.95309736514912,
+   "D90_ci95": [
+    36.942682539447155,
+    39.15110814784159
+   ],
+   "D_cert": 25.62,
+   "cpu_core_s": 4272.883124408759,
+   "cpu_core_s_ci95_pct": 6.777973578191927,
+   "cpu_over_gpu": 3.419,
+   "rtx3_gpu_s": 2450.0126038109693,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.744,
+   "speedup_vs_rtx3": 1.96,
+   "newly_eligible": false,
+   "n_tiles": 3828,
+   "vram_est_mb": 1836.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.05,
+   "n_tiles_timed": [
+    24
+   ],
+   "fit_mode": "fit_80",
+   "df_hz": 0.5828,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    1259.114851
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.46
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.4
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    0.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_09.plan.json",
+   "plan_sha": "e83a2403f117a0e5",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9986,
+    "ci95_pct": 0.5,
+    "n_pairs": 4,
+    "k_tiles": 24,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_80",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 1259.1148515,
+   "gpuspeed_gpu_s_ci95_pct": 3.46,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9927,
+    "ci95_pct": 2.11,
+    "n_pairs": 4,
+    "k_tiles": 18,
+    "ratios": [
+     0.9863,
+     1.007,
+     0.978,
+     0.9996
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": false,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_80",
+    "budget_mb": 3400,
+    "load_max": 28.82,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9863,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 28.82
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.007,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": false
+      },
+      "load": 3.71
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.978,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": false
+      },
+      "load": 8.97
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9996,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.09
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0074,
+   "gpu_s_first_fit": 1249.92331308405,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 3923,
+     "card_ratio_alt_over_first_fit": 0.9328,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 3923,
+   "gpu_s_alt": 1131.4305830036822,
+   "gpu_s_alt_ci95_pct": 4.73,
+   "tiling_note": "first-fit tiling fit_80 (3828 tiles) is not the fastest on the RTX: fit_70 (3923 tiles) takes x0.905 (CI95 +-2.4 %, 4 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "fr_pt_hp10",
+   "gpu_h": 1.4010610874403875,
+   "gpu_s": 5043.819914785395,
+   "D90": 45.7623485723994,
+   "D90_ci95": [
+    44.135190700189554,
+    47.41175344785299
+   ],
+   "D_cert": 35.94,
+   "cpu_core_s": 15454.610670760625,
+   "cpu_core_s_ci95_pct": 6.810003409072374,
+   "cpu_over_gpu": 3.064,
+   "rtx3_gpu_s": 8280.947608009092,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.866,
+   "speedup_vs_rtx3": 1.642,
+   "newly_eligible": false,
+   "n_tiles": 37255,
+   "vram_est_mb": 1787.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.64,
+   "n_tiles_timed": [
+    90
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.7901,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    5137.842431
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.38
+   ],
+   "pass_files": [
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    2.5
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    1.5
+   ],
+   "variant": "default",
+   "plan": "plans/bench_10.plan.json",
+   "plan_sha": "722b33070df66c39",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9997,
+    "ci95_pct": 0.11,
+    "n_pairs": 4,
+    "k_tiles": 58,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 5137.842431277778,
+   "gpuspeed_gpu_s_ci95_pct": 1.38,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9817,
+    "ci95_pct": 4.43,
+    "n_pairs": 4,
+    "k_tiles": 44,
+    "ratios": [
+     1.0201,
+     0.9594,
+     0.9814,
+     0.9671
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 14.79,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0201,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 14.79
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9594,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.66
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9814,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.79
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9671,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.2
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0186,
+   "gpu_s_first_fit": 5043.819914785395,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp20",
+   "gpu_h": 11.519217365262138,
+   "gpu_s": 41469.1825149437,
+   "D90": 55.334157169240605,
+   "D90_ci95": [
+    53.44049999999999,
+    56.975247546924415
+   ],
+   "D_cert": 45.47,
+   "cpu_core_s": 132610.31808393728,
+   "cpu_core_s_ci95_pct": 8.455904906391261,
+   "cpu_over_gpu": 3.198,
+   "rtx3_gpu_s": 70742.92651813841,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.875,
+   "speedup_vs_rtx3": 1.706,
+   "newly_eligible": false,
+   "n_tiles": 250183,
+   "vram_est_mb": 1820.5,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.62,
+   "n_tiles_timed": [
+    66
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.3706,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    41623.188312
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.55
+   ],
+   "pass_files": [
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    2.3
+   ],
+   "pass_spread_pct": null,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    2.0
+   ],
+   "variant": "default",
+   "plan": "plans/bench_11.plan.json",
+   "plan_sha": "8a00e68bcd07bd85",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0082,
+    "ci95_pct": 3.03,
+    "n_pairs": 4,
+    "k_tiles": 48,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 41623.18831169698,
+   "gpuspeed_gpu_s_ci95_pct": 1.55,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9963,
+    "ci95_pct": 4.35,
+    "n_pairs": 4,
+    "k_tiles": 36,
+    "ratios": [
+     0.9778,
+     0.9926,
+     1.0357,
+     0.98
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 17.15,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9778,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.07
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9926,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.52
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0357,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 17.15
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.98,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.58
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0037,
+   "gpu_s_first_fit": 41469.1825149437,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp25",
+   "gpu_h": 26.947884393380605,
+   "gpu_s": 97012.38381617017,
+   "D90": 67.69679591233286,
+   "D90_ci95": [
+    64.7697990385237,
+    70.78171142877129
+   ],
+   "D_cert": 61.5,
+   "cpu_core_s": 961492.1434138743,
+   "cpu_core_s_ci95_pct": 9.987490236850856,
+   "cpu_over_gpu": 9.911,
+   "rtx3_gpu_s": 320886.62106375926,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 2.996,
+   "speedup_vs_rtx3": 3.308,
+   "newly_eligible": true,
+   "n_tiles": 341044,
+   "vram_est_mb": 2898.6,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.3,
+   "n_tiles_timed": [
+    12
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.1429,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    97158.120998
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.46
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    29.3
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS on __fit tiling (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    2.5
+   ],
+   "variant": "stack2:sc+pc2+rc08",
+   "plan": "plans/bench_12.plan.json",
+   "plan_sha": "2444db4e54842a37",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0016,
+    "ci95_pct": 1.71,
+    "n_pairs": 4,
+    "k_tiles": 28,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 97158.12099766667,
+   "gpuspeed_gpu_s_ci95_pct": 4.46,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9985,
+    "ci95_pct": 2.87,
+    "n_pairs": 4,
+    "k_tiles": 21,
+    "ratios": [
+     1.0049,
+     1.0169,
+     0.9749,
+     0.9979
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": false,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 15.39,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0049,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.42
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0169,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 3.52
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9749,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": false
+      },
+      "load": 15.39
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9979,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.13
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0015,
+   "gpu_s_first_fit": 97012.38381617017,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 814941,
+     "card_ratio_alt_over_first_fit": 1.1461,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp30",
+   "gpu_h": 64.54882567389414,
+   "gpu_s": 232375.77242601893,
+   "D90": 74.91386288833463,
+   "D90_ci95": [
+    72.3606236369967,
+    78.02166427260597
+   ],
+   "D_cert": 67.05,
+   "cpu_core_s": 2313047.4631080646,
+   "cpu_core_s_ci95_pct": 9.353327327627747,
+   "cpu_over_gpu": 9.954,
+   "rtx3_gpu_s": 660972.4440804552,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 3.499,
+   "speedup_vs_rtx3": 2.844,
+   "newly_eligible": true,
+   "n_tiles": 395272,
+   "vram_est_mb": 2762.8,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.5,
+   "n_tiles_timed": [
+    14
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.1233,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    234651.895815
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.6
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    23.3
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS* (1 drop_25 cluster merge from +1 uncapped S1 surv 3041 vs 3042; 0 flips) (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    3.0
+   ],
+   "variant": "stack2:sc+pc2+rc05+rc08",
+   "plan": "plans/bench_13.plan.json",
+   "plan_sha": "7c9e9ca3ce8e2aaa",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0009,
+    "ci95_pct": 1.45,
+    "n_pairs": 4,
+    "k_tiles": 13,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 234651.8958154286,
+   "gpuspeed_gpu_s_ci95_pct": 4.6,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9903,
+    "ci95_pct": 3.02,
+    "n_pairs": 4,
+    "k_tiles": 10,
+    "ratios": [
+     0.9649,
+     0.9938,
+     1.0089,
+     0.9942
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 22.75,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9649,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 22.75
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9938,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.19
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0089,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 13.22
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9942,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.73
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0098,
+   "gpu_s_first_fit": 232375.77242601893,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp35",
+   "gpu_h": 222.05357659165165,
+   "gpu_s": 799392.875729946,
+   "D90": 84.85788143129516,
+   "D90_ci95": [
+    81.66217771240449,
+    88.51454395845245
+   ],
+   "D_cert": 74.61,
+   "cpu_core_s": 11640395.023034036,
+   "cpu_core_s_ci95_pct": 8.535699621285886,
+   "cpu_over_gpu": 14.562,
+   "rtx3_gpu_s": 2376461.615871105,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 4.898,
+   "speedup_vs_rtx3": 2.973,
+   "newly_eligible": true,
+   "n_tiles": 1277769,
+   "vram_est_mb": 2757.4,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.45,
+   "n_tiles_timed": [
+    12,
+    30
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0757,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    898741.719511,
+    874333.371446
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.83,
+    2.51
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    18.6,
+    2.4
+   ],
+   "pass_spread_pct": 2.78,
+   "parity": "PASS on __fit tiling (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    3.5
+   ],
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "plan": "plans/bench_14.plan.json",
+   "plan_sha": "da93224934b48cc5",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0181,
+    "ci95_pct": 4.4,
+    "n_pairs": 9,
+    "k_tiles": 12,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 877971.3077758879,
+   "gpuspeed_gpu_s_ci95_pct": 2.31,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9105,
+    "ci95_pct": 4.94,
+    "n_pairs": 5,
+    "k_tiles": 9,
+    "ratios": [
+     0.8829,
+     0.9693,
+     0.9142,
+     0.9086,
+     0.8802
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 5,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 31.18,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.8829,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 31.18
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9693,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.81
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9142,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.73
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9086,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.26
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.8802,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.92
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0983,
+   "gpu_s_first_fit": 799392.875729946,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 3181748,
+     "card_ratio_alt_over_first_fit": 1.2738,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "fr_pt_hp40",
+   "gpu_h": 1164.328435199684,
+   "gpu_s": 4191582.3667188627,
+   "D90": 94.99078061551832,
+   "D90_ci95": [
+    91.9733677292777,
+    98.99199999999996
+   ],
+   "D_cert": 81.25,
+   "cpu_core_s": 51859902.44732709,
+   "cpu_core_s_ci95_pct": 9.40482958359548,
+   "cpu_over_gpu": 12.372,
+   "rtx3_gpu_s": 16727974.551101776,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 3.1,
+   "speedup_vs_rtx3": 3.991,
+   "newly_eligible": true,
+   "n_tiles": 4677523,
+   "vram_est_mb": 1860.7,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.48,
+   "n_tiles_timed": [
+    12,
+    30
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0412,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    4387797.615174,
+    4161607.025256
+   ],
+   "gpu_s_ci95_pct_passes": [
+    7.03,
+    2.97
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    10.4,
+    2.5
+   ],
+   "pass_spread_pct": 5.39,
+   "parity": "PASS on __fit tiling (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    4.0
+   ],
+   "variant": "stack2:sc+rc01+rc05+rc08",
+   "plan": "plans/bench_16.plan.json",
+   "plan_sha": "a5b774a2367da44e",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0062,
+    "ci95_pct": 3.92,
+    "n_pairs": 4,
+    "k_tiles": 9,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 4192840.218784498,
+   "gpuspeed_gpu_s_ci95_pct": 2.73,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9997,
+    "ci95_pct": 3.55,
+    "n_pairs": 5,
+    "k_tiles": 7,
+    "ratios": [
+     0.9862,
+     1.0284,
+     0.9584,
+     1.0126,
+     1.0147
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 5,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 17.84,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9862,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 13.28
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0284,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.22
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9584,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 17.84
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 1.0126,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.71
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 1.0147,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.77
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0003,
+   "gpu_s_first_fit": 4191582.3667188627,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 12762157,
+     "card_ratio_alt_over_first_fit": 1.1115,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "pf_hp40",
+   "gpu_h": 2581.1171877320708,
+   "gpu_s": 9292021.875835454,
+   "D90": 81.60606999999999,
+   "D90_ci95": [
+    79.08998721842299,
+    85.68275299999998
+   ],
+   "D_cert": 67.91,
+   "cpu_core_s": 27357181.118979476,
+   "cpu_core_s_ci95_pct": 6.871624428617304,
+   "cpu_over_gpu": 2.944,
+   "rtx3_gpu_s": 35460087.281290375,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 0.771,
+   "speedup_vs_rtx3": 3.816,
+   "newly_eligible": false,
+   "n_tiles": 83010811,
+   "vram_est_mb": 1633.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 6.99,
+   "n_tiles_timed": [
+    12,
+    24,
+    48
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0149,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    9766595.462799,
+    8758546.761853,
+    9805337.30005
+   ],
+   "gpu_s_ci95_pct_passes": [
+    7.91,
+    4.98,
+    4.73
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_quiet.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    13.8,
+    2.8,
+    2.5
+   ],
+   "pass_spread_pct": 11.23,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    4.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_15.plan.json",
+   "plan_sha": "2f1b2dfaf2759bd7",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0144,
+    "ci95_pct": 4.19,
+    "n_pairs": 5,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 9324658.179463577,
+   "gpuspeed_gpu_s_ci95_pct": 5.61,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9965,
+    "ci95_pct": 4.17,
+    "n_pairs": 4,
+    "k_tiles": 53,
+    "ratios": [
+     0.9667,
+     1.0292,
+     0.9935,
+     0.9975
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 21.14,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9667,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.68
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 1.0292,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 2.96
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9935,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 21.14
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9975,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.32
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0035,
+   "gpu_s_first_fit": 9292021.875835454,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 11647234,
+     "card_ratio_alt_over_first_fit": 0.4717,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 11647234,
+   "gpu_s_alt": 4509418.216342946,
+   "gpu_s_alt_ci95_pct": 8.49,
+   "tiling_note": "first-fit tiling fit_90 (83010811 tiles) is not the fastest on the RTX: fit_70 (11647234 tiles) takes x0.485 (CI95 +-4.8 %, 12 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "pf_hp45",
+   "gpu_h": 5536.000595714651,
+   "gpu_s": 19929602.144572746,
+   "D90": 83.04749894948016,
+   "D90_ci95": [
+    80.36523961309878,
+    85.91269846738463
+   ],
+   "D_cert": 69.05,
+   "cpu_core_s": 79829199.03473513,
+   "cpu_core_s_ci95_pct": 8.202248648299502,
+   "cpu_over_gpu": 4.006,
+   "rtx3_gpu_s": 72217954.61615618,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.105,
+   "speedup_vs_rtx3": 3.624,
+   "newly_eligible": false,
+   "n_tiles": 162245993,
+   "vram_est_mb": 1614.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.55,
+   "n_tiles_timed": [
+    12,
+    24,
+    48
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0152,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    19228570.339896,
+    18970301.760038,
+    20945967.836675
+   ],
+   "gpu_s_ci95_pct_passes": [
+    12.65,
+    5.91,
+    5.0
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_quiet.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    4.6,
+    2.6,
+    2.0
+   ],
+   "pass_spread_pct": 9.9,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    4.5
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_18.plan.json",
+   "plan_sha": "8cccd4ab164da98a",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9801,
+    "ci95_pct": 5.0,
+    "n_pairs": 5,
+    "k_tiles": 60,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 19953546.40025305,
+   "gpuspeed_gpu_s_ci95_pct": 4.95,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9988,
+    "ci95_pct": 2.5,
+    "n_pairs": 4,
+    "k_tiles": 49,
+    "ratios": [
+     0.9889,
+     0.9993,
+     1.0207,
+     0.9866
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 13.65,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9889,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.78
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9993,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 3.02
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0207,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 13.65
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9866,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.33
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0012,
+   "gpu_s_first_fit": 19929602.144572746,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 25269147,
+     "card_ratio_alt_over_first_fit": 0.5443,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 25269147,
+   "gpu_s_alt": 12095275.5415412,
+   "gpu_s_alt_ci95_pct": 7.46,
+   "tiling_note": "first-fit tiling fit_90 (162245993 tiles) is not the fastest on the RTX: fit_70 (25269147 tiles) takes x0.607 (CI95 +-5.0 %, 9 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "pf_hp50",
+   "gpu_h": 5959.648984473501,
+   "gpu_s": 21454736.344104603,
+   "D90": 83.99704708983249,
+   "D90_ci95": [
+    82.29987087770274,
+    86.1794460656602
+   ],
+   "D_cert": 69.56,
+   "cpu_core_s": 74702873.33647294,
+   "cpu_core_s_ci95_pct": 9.792470245026418,
+   "cpu_over_gpu": 3.482,
+   "rtx3_gpu_s": 61475099.49641245,
+   "rtx3_kind": "valid",
+   "rtx3_cpu_over_gpu": 1.215,
+   "speedup_vs_rtx3": 2.865,
+   "newly_eligible": false,
+   "n_tiles": 113313077,
+   "vram_est_mb": 1576.8,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.29,
+   "n_tiles_timed": [
+    61,
+    57
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0142,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    21224299.076993,
+    22809463.183946
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.26,
+    6.26
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_quiet.jsonl"
+   ],
+   "load_mean_passes": [
+    6.4,
+    2.6
+   ],
+   "pass_spread_pct": 7.26,
+   "parity": "not re-checked (already PASS in desk-gpu-3/desk-gpu-2; same spectra/combine kinds)",
+   "parity_n_inj": null,
+   "half_decades_h": [
+    5.0
+   ],
+   "variant": "stack2:rc34",
+   "plan": "plans/bench_17.plan.json",
+   "plan_sha": "581ca2e8fa4f89a5",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9959,
+    "ci95_pct": 4.49,
+    "n_pairs": 6,
+    "k_tiles": 16,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 21825774.510787997,
+   "gpuspeed_gpu_s_ci95_pct": 4.03,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.983,
+    "ci95_pct": 3.43,
+    "n_pairs": 4,
+    "k_tiles": 31,
+    "ratios": [
+     0.9881,
+     0.9643,
+     1.0106,
+     0.9697
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 10.17,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9881,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 3.88
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9643,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 10.17
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0106,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.67
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9697,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.41
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0173,
+   "gpu_s_first_fit": 21454736.344104603,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 31800957,
+     "card_ratio_alt_over_first_fit": 0.6539,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 31800957,
+   "gpu_s_alt": 15054788.4926582,
+   "gpu_s_alt_ci95_pct": 6.67,
+   "tiling_note": "first-fit tiling fit_90 (113313077 tiles) is not the fastest on the RTX: fit_70 (31800957 tiles) takes x0.702 (CI95 +-4.1 %, 4 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "cl_hp45",
+   "gpu_h": 14722.984506182467,
+   "gpu_s": 53002744.222256884,
+   "D90": 113.2428237189319,
+   "D90_ci95": [
+    109.81287225755962,
+    116.29706375880257
+   ],
+   "D_cert": 97.71,
+   "cpu_core_s": 465992666.9514797,
+   "cpu_core_s_ci95_pct": 5.530898728784906,
+   "cpu_over_gpu": 8.792,
+   "rtx3_gpu_s": 256954320.9652489,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 1.814,
+   "speedup_vs_rtx3": 4.848,
+   "newly_eligible": true,
+   "n_tiles": 82442376,
+   "vram_est_mb": 2219.3,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.77,
+   "n_tiles_timed": [
+    12,
+    30
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0187,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    51529555.978506,
+    54635642.570326
+   ],
+   "gpu_s_ci95_pct_passes": [
+    6.37,
+    2.74
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    3.9,
+    1.6
+   ],
+   "pass_spread_pct": 5.74,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    4.5
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_19.plan.json",
+   "plan_sha": "0669aa33756b8842",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.991,
+    "ci95_pct": 2.47,
+    "n_pairs": 4,
+    "k_tiles": 12,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 54100994.4087546,
+   "gpuspeed_gpu_s_ci95_pct": 2.87,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9797,
+    "ci95_pct": 3.81,
+    "n_pairs": 5,
+    "k_tiles": 9,
+    "ratios": [
+     0.9363,
+     0.972,
+     1.0161,
+     0.9927,
+     0.9833
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 5,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 10.17,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.9363,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 10.17
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.972,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.69
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0161,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.12
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9927,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.37
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.9833,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.39
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0207,
+   "gpu_s_first_fit": 53002744.222256884,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 299351232,
+     "card_ratio_alt_over_first_fit": 1.1673,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp55",
+   "gpu_h": 16253.180731114137,
+   "gpu_s": 58511450.63201089,
+   "D90": 111.02074813722612,
+   "D90_ci95": [
+    107.68635760757812,
+    118.25606118186523
+   ],
+   "D_cert": 104.75,
+   "cpu_core_s": 690293401.2509618,
+   "cpu_core_s_ci95_pct": 5.948717739261471,
+   "cpu_over_gpu": 11.798,
+   "rtx3_gpu_s": 140210535.60700977,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 4.923,
+   "speedup_vs_rtx3": 2.396,
+   "newly_eligible": true,
+   "n_tiles": 104875168,
+   "vram_est_mb": 2726.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 3.05,
+   "n_tiles_timed": [
+    12,
+    24
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0147,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    60854288.170256,
+    57861819.454732
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.03,
+    2.36
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    2.9,
+    1.4
+   ],
+   "pass_spread_pct": 5.13,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    5.5
+   ],
+   "variant": "stack2:rc08+cc1",
+   "plan": "plans/bench_21.plan.json",
+   "plan_sha": "f008e872d71e4592",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.005,
+    "ci95_pct": 4.38,
+    "n_pairs": 4,
+    "k_tiles": 14,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 58359715.37204358,
+   "gpuspeed_gpu_s_ci95_pct": 2.56,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 1.0026,
+    "ci95_pct": 1.65,
+    "n_pairs": 4,
+    "k_tiles": 11,
+    "ratios": [
+     1.0124,
+     0.9982,
+     1.0098,
+     0.9903
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": false,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 22.0,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0124,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 22.0
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9982,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": false
+      },
+      "load": 8.41
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0098,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.99
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9903,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.41
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 0.9974,
+   "gpu_s_first_fit": 58511450.63201089,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp50",
+   "gpu_h": 20556.70754155613,
+   "gpu_s": 74004147.14960207,
+   "D90": 113.56450892573635,
+   "D90_ci95": [
+    110.08205108587131,
+    116.7215268494031
+   ],
+   "D_cert": 99.34,
+   "cpu_core_s": 473223150.5082566,
+   "cpu_core_s_ci95_pct": 6.436514345431045,
+   "cpu_over_gpu": 6.395,
+   "rtx3_gpu_s": 303790111.1633251,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 1.558,
+   "speedup_vs_rtx3": 4.105,
+   "newly_eligible": true,
+   "n_tiles": 296472160,
+   "vram_est_mb": 2721.7,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.13,
+   "n_tiles_timed": [
+    63
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0104,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    74241720.6557
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.67
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    3.2
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS on __fit tiling (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    5.0
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_20.plan.json",
+   "plan_sha": "98e97180129d7255",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0122,
+    "ci95_pct": 3.04,
+    "n_pairs": 4,
+    "k_tiles": 16,
+    "ab_budget_mb": 3400,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 74241720.65570031,
+   "gpuspeed_gpu_s_ci95_pct": 1.67,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9968,
+    "ci95_pct": 4.85,
+    "n_pairs": 7,
+    "k_tiles": 24,
+    "ratios": [
+     1.0083,
+     0.9433,
+     1.0273,
+     0.9974,
+     1.0505,
+     0.9171,
+     1.0416
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 7,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 9.2,
+    "significant": false,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 1.0083,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.5
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9433,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.2
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 1.0273,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.67
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.9974,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.41
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 1.0505,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.69
+     },
+     {
+      "round": 5,
+      "offset": 0.5902,
+      "order": "BA",
+      "ratio": 0.9171,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.68
+     },
+     {
+      "round": 6,
+      "offset": 0.2082,
+      "order": "AB",
+      "ratio": 1.0416,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.34
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.0032,
+   "gpu_s_first_fit": 74004147.14960207,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 127166108,
+     "card_ratio_alt_over_first_fit": 0.8048,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 127166108,
+   "gpu_s_alt": 54925878.01443466,
+   "gpu_s_alt_ci95_pct": 7.04,
+   "tiling_note": "first-fit tiling fit_90 (296472160 tiles) is not the fastest on the RTX: fit_70 (127166108 tiles) takes x0.742 (CI95 +-4.8 %, 15 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "cl_hp60",
+   "gpu_h": 40329.32636751343,
+   "gpu_s": 145185574.92304835,
+   "D90": 127.87252258273172,
+   "D90_ci95": [
+    123.4543787822228,
+    131.87057435759294
+   ],
+   "D_cert": 112.41,
+   "cpu_core_s": 2190872003.039171,
+   "cpu_core_s_ci95_pct": 6.645112366441069,
+   "cpu_over_gpu": 15.09,
+   "rtx3_gpu_s": 412849435.25992227,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 5.307,
+   "speedup_vs_rtx3": 2.844,
+   "newly_eligible": true,
+   "n_tiles": 218675488,
+   "vram_est_mb": 2541.2,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 3.37,
+   "n_tiles_timed": [
+    33
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0141,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    171756269.872292
+   ],
+   "gpu_s_ci95_pct_passes": [
+    1.95
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    2.7
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    6.0
+   ],
+   "variant": "stack2:rc05+rc08+cc1",
+   "plan": "plans/bench_22.plan.json",
+   "plan_sha": "1287aec5bdbd84cf",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 0.9741,
+    "ci95_pct": 4.93,
+    "n_pairs": 7,
+    "k_tiles": 10,
+    "ab_budget_mb": 2800,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 171756269.8722919,
+   "gpuspeed_gpu_s_ci95_pct": 1.95,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.8453,
+    "ci95_pct": 2.75,
+    "n_pairs": 4,
+    "k_tiles": 8,
+    "ratios": [
+     0.8658,
+     0.8451,
+     0.8373,
+     0.8332
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 8.87,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.8658,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 5.6
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.8451,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.87
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.8373,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.69
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.8332,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.54
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.183,
+   "gpu_s_first_fit": 145185574.92304835,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_60",
+     "nt": 147951920,
+     "card_ratio_alt_over_first_fit": 1.0061,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "pf_hp65",
+   "gpu_h": 69167.40131717025,
+   "gpu_s": 249002644.7418129,
+   "D90": 133.54658096522311,
+   "D90_ci95": [
+    129.83369401409877,
+    136.94310607222974
+   ],
+   "D_cert": 117.21,
+   "cpu_core_s": 4143917742.982434,
+   "cpu_core_s_ci95_pct": 6.226069618783844,
+   "cpu_over_gpu": 16.642,
+   "rtx3_gpu_s": 2435472256.009403,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 1.701,
+   "speedup_vs_rtx3": 9.781,
+   "newly_eligible": true,
+   "n_tiles": 167572192,
+   "vram_est_mb": 1520.2,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 6.2,
+   "n_tiles_timed": [
+    15
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0184,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    306427079.426302
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.86
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    2.7
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    6.5
+   ],
+   "variant": "stack2:rc02+rc08",
+   "plan": "plans/bench_23.plan.json",
+   "plan_sha": "dfd6a65dcbb6cc53",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": {
+    "ratio_B_over_A": 1.0059,
+    "ci95_pct": 4.1,
+    "n_pairs": 6,
+    "k_tiles": 4,
+    "ab_budget_mb": 2800,
+    "ab_fit_mode": "fit_90",
+    "significant": false
+   },
+   "gpuspeed_gpu_s": 306427079.4263019,
+   "gpuspeed_gpu_s_ci95_pct": 3.86,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.8126,
+    "ci95_pct": 4.85,
+    "n_pairs": 4,
+    "k_tiles": 4,
+    "ratios": [
+     0.822,
+     0.8424,
+     0.7995,
+     0.7877
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 8.94,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.822,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.35
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.8424,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.94
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.7995,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.47
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.7877,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.6
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.2306,
+   "gpu_s_first_fit": 249002644.7418129,
+   "tiling_scan": null,
+   "tiling_note": null
+  },
+  {
+   "id": "pf_hp70c",
+   "gpu_h": 181509.2485528372,
+   "gpu_s": 653433294.790214,
+   "D90": 135.764631,
+   "D90_ci95": [
+    130.298023497992,
+    140.82328526548898
+   ],
+   "D_cert": 126.72,
+   "cpu_core_s": 11361057461.795242,
+   "cpu_core_s_ci95_pct": 6.173168893420978,
+   "cpu_over_gpu": 17.387,
+   "rtx3_gpu_s": 5193220050.204739,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 2.188,
+   "speedup_vs_rtx3": 7.948,
+   "newly_eligible": true,
+   "n_tiles": 602834152,
+   "vram_est_mb": 1100.7,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 5.03,
+   "n_tiles_timed": [
+    20
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0102,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    816995867.454631
+   ],
+   "gpu_s_ci95_pct_passes": [
+    3.85
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    2.5
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    7.0
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_25.plan.json",
+   "plan_sha": "7d3a71fbcbab1175",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 816995867.4546311,
+   "gpuspeed_gpu_s_ci95_pct": 3.85,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.7998,
+    "ci95_pct": 3.23,
+    "n_pairs": 4,
+    "k_tiles": 4,
+    "ratios": [
+     0.7987,
+     0.7894,
+     0.7885,
+     0.8231
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 9.27,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.7987,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.27
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.7894,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 8.27
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.7885,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.2
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.8231,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.67
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.2503,
+   "gpu_s_first_fit": 653433294.790214,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 1696244704,
+     "card_ratio_alt_over_first_fit": 1.0867,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp70",
+   "gpu_h": 193498.4946079292,
+   "gpu_s": 696594580.5885451,
+   "D90": 135.55543272762372,
+   "D90_ci95": [
+    131.37074210735634,
+    139.7765991942942
+   ],
+   "D_cert": 128.93,
+   "cpu_core_s": 9110019339.82599,
+   "cpu_core_s_ci95_pct": 6.263708874700565,
+   "cpu_over_gpu": 13.078,
+   "rtx3_gpu_s": 4725836719.694073,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 1.928,
+   "speedup_vs_rtx3": 6.784,
+   "newly_eligible": true,
+   "n_tiles": 496355072,
+   "vram_est_mb": 2344.6,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 6.17,
+   "n_tiles_timed": [
+    12
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0124,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    1017371959.381547
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.78
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    2.6
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    7.0
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_24.plan.json",
+   "plan_sha": "de81fb1f7729830e",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 1017371959.3815469,
+   "gpuspeed_gpu_s_ci95_pct": 4.78,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.6847,
+    "ci95_pct": 3.9,
+    "n_pairs": 4,
+    "k_tiles": 4,
+    "ratios": [
+     0.6737,
+     0.6754,
+     0.7094,
+     0.6809
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 17.41,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.6737,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 17.41
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.6754,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.83
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.7094,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.34
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.6809,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.17
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.4605,
+   "gpu_s_first_fit": 696594580.5885451,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 508175424,
+     "card_ratio_alt_over_first_fit": 0.912,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "fit_mode_alt": "fit_70",
+   "n_tiles_alt": 508175424,
+   "gpu_s_alt": 610216852.5955654,
+   "gpu_s_alt_ci95_pct": 6.93,
+   "tiling_note": "first-fit tiling fit_90 (496355072 tiles) is not the fastest on the RTX: fit_70 (508175424 tiles) takes x0.876 (CI95 +-3.2 %, 4 interleaved pairs on 4b72d8ae); gpu_s_alt = gpu_s x that ratio"
+  },
+  {
+   "id": "cl_hp65",
+   "gpu_h": 351748.09931039286,
+   "gpu_s": 1266293157.5174143,
+   "D90": 134.7652808139991,
+   "D90_ci95": [
+    131.39211325320971,
+    139.12263666434777
+   ],
+   "D_cert": 120.15,
+   "cpu_core_s": 12727630217.310114,
+   "cpu_core_s_ci95_pct": 4.507228235922531,
+   "cpu_over_gpu": 10.051,
+   "rtx3_gpu_s": 5984080505.506125,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 2.127,
+   "speedup_vs_rtx3": 4.726,
+   "newly_eligible": true,
+   "n_tiles": 968331872,
+   "vram_est_mb": 774.5,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 9.16,
+   "n_tiles_timed": [
+    12,
+    30
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0127,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    1229023919.138805,
+    1449180496.672903
+   ],
+   "gpu_s_ci95_pct_passes": [
+    6.47,
+    3.2
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    2.4,
+    1.3
+   ],
+   "pass_spread_pct": 15.8,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    6.5
+   ],
+   "variant": "stack2:rc05+rc16+rc08+cc1",
+   "plan": "plans/bench_26.plan.json",
+   "plan_sha": "be972c4b86009db3",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 1393215048.4293258,
+   "gpuspeed_gpu_s_ci95_pct": 7.9,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.9089,
+    "ci95_pct": 4.64,
+    "n_pairs": 7,
+    "k_tiles": 4,
+    "ratios": [
+     0.8479,
+     0.9306,
+     0.9747,
+     0.8707,
+     0.9166,
+     0.8837,
+     0.9444
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 7,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 17.01,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.8479,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 17.01
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.9306,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.67
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.9747,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.36
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.8707,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.5
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.9166,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.64
+     },
+     {
+      "round": 5,
+      "offset": 0.5902,
+      "order": "BA",
+      "ratio": 0.8837,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.54
+     },
+     {
+      "round": 6,
+      "offset": 0.2082,
+      "order": "AB",
+      "ratio": 0.9444,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.27
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.1002,
+   "gpu_s_first_fit": 1266293157.5174143,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 1876631856,
+     "card_ratio_alt_over_first_fit": 0.9764,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp75",
+   "gpu_h": 580662.0473068077,
+   "gpu_s": 2090383370.304508,
+   "D90": 135.4006373433216,
+   "D90_ci95": [
+    131.63943299055467,
+    141.59616299999996
+   ],
+   "D_cert": 130.59,
+   "cpu_core_s": 22914683391.231796,
+   "cpu_core_s_ci95_pct": 5.362577813640188,
+   "cpu_over_gpu": 10.962,
+   "rtx3_gpu_s": 15476056314.428455,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 1.481,
+   "speedup_vs_rtx3": 7.403,
+   "newly_eligible": true,
+   "n_tiles": 1042184320,
+   "vram_est_mb": 1259.6,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 3.47,
+   "n_tiles_timed": [
+    12,
+    24
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0118,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    2632679962.128907,
+    2685693055.904773
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.09,
+    2.38
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    2.7,
+    1.4
+   ],
+   "pass_spread_pct": 1.98,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    7.5
+   ],
+   "variant": "stack2:rc02+rc05+rc08",
+   "plan": "plans/bench_27.plan.json",
+   "plan_sha": "5f63fc97550d987c",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 2675861969.155796,
+   "gpuspeed_gpu_s_ci95_pct": 2.16,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.7812,
+    "ci95_pct": 2.72,
+    "n_pairs": 4,
+    "k_tiles": 4,
+    "ratios": [
+     0.7719,
+     0.7899,
+     0.7682,
+     0.795
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 4,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 9.07,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.7719,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 9.07
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.7899,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.81
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.7682,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.36
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.795,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.07
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.2801,
+   "gpu_s_first_fit": 2090383370.304508,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_50",
+     "nt": 2411336608,
+     "card_ratio_alt_over_first_fit": 1.0154,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp80",
+   "gpu_h": 2108320.0102725304,
+   "gpu_s": 7589952036.981109,
+   "D90": 137.5551003333976,
+   "D90_ci95": [
+    133.53002629555567,
+    140.73302442879645
+   ],
+   "D_cert": 132.7,
+   "cpu_core_s": 84294247610.8068,
+   "cpu_core_s_ci95_pct": 7.087243322193704,
+   "cpu_over_gpu": 11.106,
+   "rtx3_gpu_s": 41211644027.20674,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 2.045,
+   "speedup_vs_rtx3": 5.43,
+   "newly_eligible": true,
+   "n_tiles": 7336662688,
+   "vram_est_mb": 941.9,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 4.55,
+   "n_tiles_timed": [
+    12,
+    24
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0134,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    9345878686.18145,
+    9600051251.121637
+   ],
+   "gpu_s_ci95_pct_passes": [
+    5.0,
+    2.68
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl",
+    "gpuspeed_p2.jsonl"
+   ],
+   "load_mean_passes": [
+    2.8,
+    1.5
+   ],
+   "pass_spread_pct": 2.66,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    8.0
+   ],
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "plan": "plans/bench_28.plan.json",
+   "plan_sha": "9309e8af8fbbfe14",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": true,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 9541108783.1315,
+   "gpuspeed_gpu_s_ci95_pct": 2.36,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.7955,
+    "ci95_pct": 3.89,
+    "n_pairs": 5,
+    "k_tiles": 5,
+    "ratios": [
+     0.7649,
+     0.7976,
+     0.8321,
+     0.7849,
+     0.7997
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 5,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 7.87,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.7649,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.87
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.7976,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.85
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.8321,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.33
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.7849,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.84
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.7997,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.24
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.2571,
+   "gpu_s_first_fit": 7589952036.981109,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 7680549280,
+     "card_ratio_alt_over_first_fit": 1.0171,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  },
+  {
+   "id": "cl_hp85",
+   "gpu_h": 2011546.7885549776,
+   "gpu_s": 7241568438.797919,
+   "D90": 136.917486,
+   "D90_ci95": [
+    132.3205300293419,
+    140.90664774148001
+   ],
+   "D_cert": 132.95,
+   "cpu_core_s": 133991815712.76297,
+   "cpu_core_s_ci95_pct": 4.3177608366872455,
+   "cpu_over_gpu": 18.503,
+   "rtx3_gpu_s": 38177446522.62913,
+   "rtx3_kind": "mixed_proxy",
+   "rtx3_cpu_over_gpu": 3.51,
+   "speedup_vs_rtx3": 5.272,
+   "newly_eligible": true,
+   "n_tiles": 7864881856,
+   "vram_est_mb": 1178.1,
+   "rev": "4b72d8ae",
+   "gpu_s_ci95_pct": 6.15,
+   "n_tiles_timed": [
+    12
+   ],
+   "fit_mode": "fit_90",
+   "df_hz": 0.0125,
+   "budget_mb": 3400,
+   "gpu_s_passes": [
+    11140874521.227568
+   ],
+   "gpu_s_ci95_pct_passes": [
+    4.5
+   ],
+   "pass_files": [
+    "gpuspeed_raw.jsonl"
+   ],
+   "load_mean_passes": [
+    2.7
+   ],
+   "pass_spread_pct": null,
+   "parity": "PASS (RTX, gpu/speed 8ea7d180)",
+   "parity_n_inj": 20,
+   "half_decades_h": [
+    8.5
+   ],
+   "variant": "stack2:rc01+rc02+rc05+rc08+cc1",
+   "plan": "plans/bench_29.plan.json",
+   "plan_sha": "e074a501fc5fa205",
+   "host": "P-core 4 (desktop CPU, 4.0 GHz cap), taskset -c 4 (A/B); anchor: gpu-speed P-core 6",
+   "windef_shift_s": 0.0,
+   "on_rtx_envelope": false,
+   "gpu700_ab": null,
+   "gpuspeed_gpu_s": 11140874521.227568,
+   "gpuspeed_gpu_s_ci95_pct": 4.5,
+   "gpuspeed_rev": "8ea7d180",
+   "rtxretime_ab": {
+    "ratio_B_over_A": 0.65,
+    "ci95_pct": 4.19,
+    "n_pairs": 6,
+    "k_tiles": 4,
+    "ratios": [
+     0.6934,
+     0.6354,
+     0.6518,
+     0.6484,
+     0.6164,
+     0.6569
+    ],
+    "stop": "ci",
+    "outputs_identical": true,
+    "evaluated_identical": true,
+    "n_pairs_checked": 6,
+    "fit_mode": "fit_90",
+    "budget_mb": 3400,
+    "load_max": 11.64,
+    "significant": true,
+    "pairs": [
+     {
+      "round": 0,
+      "offset": 0.5,
+      "order": "AB",
+      "ratio": 0.6934,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 11.64
+     },
+     {
+      "round": 1,
+      "offset": 0.118,
+      "order": "BA",
+      "ratio": 0.6354,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.67
+     },
+     {
+      "round": 2,
+      "offset": 0.7361,
+      "order": "AB",
+      "ratio": 0.6518,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 7.36
+     },
+     {
+      "round": 3,
+      "offset": 0.3541,
+      "order": "BA",
+      "ratio": 0.6484,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.56
+     },
+     {
+      "round": 4,
+      "offset": 0.9721,
+      "order": "AB",
+      "ratio": 0.6164,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.9
+     },
+     {
+      "round": 5,
+      "offset": 0.5902,
+      "order": "BA",
+      "ratio": 0.6569,
+      "check": {
+       "surv_cand_identical": true,
+       "evaluated_identical": true
+      },
+      "load": 6.47
+     }
+    ]
+   },
+   "speedup_vs_gpuspeed": 1.5385,
+   "gpu_s_first_fit": 7241568438.797919,
+   "tiling_scan": [
+    {
+     "fit_mode": "fit_70",
+     "nt": 9455265728,
+     "card_ratio_alt_over_first_fit": 1.0227,
+     "n_pairs": 1,
+     "stop": "max"
+    }
+   ],
+   "tiling_note": null
+  }
+ ],
+ "excluded": [],
+ "rtxretime_method": "anchor x ratio: gpu_s = gpu-speed gpu_s (fig2_rtx_points_gpu700.json, d1df7dda code) x interleaved A/B ratio B/A, A = d1df7dda (x8c475/lib_final), B = 4b72d8ae (x75168/lib_b), both sm_120 WERROR; same gpu-speed tiling per plan (fit_mode forced), window-default re-anchoring, gapped noise seed 7, VERNIER_GPU_BUDGET_MB=3400, GLIBC_TUNABLES=glibc.malloc.hugetlb=1, OPENBLAS/OMP/MKL_NUM_THREADS=1, host thread taskset -c 4 (P-core), GPU lock per process; one process per side, A B / B A alternating; k stratified tiles per sample (~6 s of tiles), stratum offset varied per pair (frac(0.5 + 0.618 r)) so the CI includes tile sampling; per-tile min wall of 2 reps after a warm-up; ratio = geometric mean of per-pair card-time ratios, CI95 from the t distribution in log space; >= 4 pairs until CI95 <= +-5 % (max 20) or the timebox. Outputs identical per pair (per-stage survivors + sha256 of the candidate arrays per tile; evaluated counts checked too). Ratio applied to every plan (also where CI95 includes 1). gpu_s_ci95_pct = quadrature of gpu-speed's CI95 and the ratio CI95.",
+ "rtxretime_n_rescaled": 29,
+ "rtxretime_n_tiling_flagged": 6
+}

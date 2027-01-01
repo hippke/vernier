@@ -10,6 +10,18 @@ from vernier import cert as C
 from vernier import plan as PL
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _offbin_audit_mode():
+    """Off-bin shift law: per-detector fixture plans certify through the twins path only in the audit mode (product law); the
+    default fails closed there (tests/unit/test_offbin.py). This module tests other certificate machinery.
+    Module scope: the module-scoped certificate fixtures run in audit mode too."""
+    mp = pytest.MonkeyPatch()
+    mp.setenv("VERNIER_OFFBIN", "off")
+    yield
+    mp.undo()
+
+
+
 def _runmax_1d(arr, a, b):
     """Exact 1D running max along last axis matching src/combine/maxplus.c: dst[..., k] = max_{j in [k-a, k+b]} src[..., j]."""
     if a == 0 and b == 0:
@@ -147,7 +159,7 @@ def test_maxplus_cert_size_vs_mc_and_polymer_factor(N, delta, J, Jc):
 
 
 def test_maxplus_large_N_no_float64_underflow():
-    # UNIFY-2 §7.4: N = 640, delta = (2, 2) => 5^639 ~ 1e446 tracks (overflows float64; arb handles cleanly)
+    # unified-design reference case: N = 640, delta = (2, 2) => 5^639 ~ 1e446 tracks (overflows float64; arb handles cleanly)
     from decimal import Decimal
     from vernier import twins as T
 

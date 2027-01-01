@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: lower envelopes from grid values (cell minima minus Lipschitz margins, running minima)
 
 Sub-part Tg (group Ct), package `TgGridEnv`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S4 (table `abar`: cell minima minus `L_x h_x/2 + L_y h_y/2`, running minima outward, clipping at 0; `W_s := max(0, abar - zeta)^2 <= |amplitude_s|^2`); N2 SC-A item 3.
+Source: the R8 segment-law notes, Lemma S4 (table `abar`: cell minima minus `L_x h_x/2 + L_y h_y/2`, running minima outward, clipping at 0; `W_s := max(0, abar - zeta)^2 <= |amplitude_s|^2`); N2 SC-A item 3.
 
 ## Statement
 * `tg_grid_env`: if `|F x y - F x' y'| ≤ Lx|x-x'| + Ly|y-y'|`, every point of the cell `[x0,x0+hx]×[y0,y0+hy]` has

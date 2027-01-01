@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel variants (PANEL): add a faster kernel as a VARIANT next to the old one; the planner picks per shape.
+"""Kernel variants: add a faster kernel as a VARIANT next to the old one; the planner picks per shape.
 
 Two levels:
   * variant (exists today): the plan's `combine.variant` enum (row / blk64 / bcc / child_batch, fdmt / mc_fdmt /

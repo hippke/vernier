@@ -2,7 +2,7 @@
 import Mathlib
 
 /-!
-# The cos² retained-power law (COS2)
+# The cos² retained-power law
 
 `PruneTree.phase_loss` bounds the TRUE retained power of a template by its metric mismatch,
 `|Σ w e^{iX}|² ≥ 1 - V` with `V` the weighted variance of the phase error. This file proves the tighter law used by

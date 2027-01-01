@@ -7,6 +7,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__AVX2__) && !defined(VN_SCALAR)
+#include <immintrin.h>
+#endif
 
 #include "prep_internal.h"
 #include "../core/vn_fftw_lock.h"
@@ -77,7 +80,34 @@ vn_status vn_data_open(const vn_data_desc *desc, vn_data **out) {
             }
             for (int64_t s = 0; s < b->n_sft && st == VN_OK; s++) {
                 const vn_cf32 *row = b->bins + (size_t)s * (size_t)b->n_bins;
-                for (int32_t j = 0; j < b->n_bins; j++) {
+                int32_t j = 0;
+#if defined(__AVX2__) && !defined(VN_SCALAR)
+                {
+                    const float *fp = (const float *)row;
+                    const int64_t nf = (int64_t)b->n_bins * 2;
+                    const __m256i exp_mask = _mm256_set1_epi32(0x7F800000);
+                    int64_t k = 0;
+                    for (; k + 32 <= nf; k += 32) {
+                        __m256i v0 = _mm256_loadu_si256((const __m256i *)(fp + k));
+                        __m256i v1 = _mm256_loadu_si256((const __m256i *)(fp + k + 8));
+                        __m256i v2 = _mm256_loadu_si256((const __m256i *)(fp + k + 16));
+                        __m256i v3 = _mm256_loadu_si256((const __m256i *)(fp + k + 24));
+                        __m256i b0 = _mm256_cmpeq_epi32(_mm256_and_si256(v0, exp_mask), exp_mask);
+                        __m256i b1 = _mm256_cmpeq_epi32(_mm256_and_si256(v1, exp_mask), exp_mask);
+                        __m256i b2 = _mm256_cmpeq_epi32(_mm256_and_si256(v2, exp_mask), exp_mask);
+                        __m256i b3 = _mm256_cmpeq_epi32(_mm256_and_si256(v3, exp_mask), exp_mask);
+                        __m256i any = _mm256_or_si256(_mm256_or_si256(b0, b1), _mm256_or_si256(b2, b3));
+                        if (_mm256_movemask_epi8(any) != 0) break;
+                    }
+                    for (; k + 8 <= nf; k += 8) {
+                        __m256i v = _mm256_loadu_si256((const __m256i *)(fp + k));
+                        __m256i bad = _mm256_cmpeq_epi32(_mm256_and_si256(v, exp_mask), exp_mask);
+                        if (_mm256_movemask_epi8(bad) != 0) break;
+                    }
+                    j = (int32_t)(k >> 1);
+                }
+#endif
+                for (; j < b->n_bins; j++) {
                     if (!isfinite(row[j].re) || !isfinite(row[j].im)) {
                         vn_x_set_error("vn_data_open: non-finite SFT bin at detector %.2s sft=%lld bin=%d (k=%lld)",
                                        b->detector, (long long)s, (int)j, (long long)(b->k0 + j));

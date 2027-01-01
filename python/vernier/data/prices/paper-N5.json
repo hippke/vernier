@@ -43,7 +43,7 @@
   },
   "maxplus_cell": {
    "b": 4.4,
-   "note": "UNIFY2 wander_model.py van Herk 3 compares + 1 add at N5 AVX2 1.10 b/op"
+   "note": "wander model: van Herk 3 compares + 1 add at N5 AVX2 1.10 b/op"
   },
   "child": {
    "b": 14.5938,

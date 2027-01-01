@@ -20,6 +20,9 @@
 #include "../exec/gapseg.h"
 #include "gen/sc_a_kernels.h"
 
+#define VN_SCA_F_KMAX 64   /* F-mode: max column half-width R (harmonics 0..2R+1 on the stack) */
+#define SCF_BLK 256        /* F-mode: harmonic block length */
+
 static void sc_a_extract_split_circular(const float *xf, int64_t Nf, int64_t k_start, int64_t total_len,
                                         float *xr, float *xi) {
     int64_t i = 0;
@@ -221,13 +224,7 @@ static vn_status sc_a_ref(const vn_spectra_spec *spec, const vn_bandseries *bs, 
         if (spec->sc_R > 0) {
             R = spec->sc_R;
         } else {
-            double yc = out->col_fd[c] * T_eff * T_eff;
-            if (fabs(yc) < 1e-12) {
-                R = 0;
-            } else {
-                R = (int)ceil(0.5 * fabs(yc)) + 1;
-                if (R < 1) R = 1;
-            }
+            R = vn__sc_a_auto_R(out->col_fd[c] * T_eff * T_eff, g->col_dfd * T_eff * T_eff);
         }
         Rc[c] = R;
         if (R > Rmax) Rmax = R;
@@ -300,6 +297,7 @@ static vn_status sc_a_ref(const vn_spectra_spec *spec, const vn_bandseries *bs, 
                     n_valid = len;
                 }
                 if (n_valid < vn_x_min_valid_samples(spec, g->n_seg_samp)) continue;   /* min_valid_frac mask */
+                if (!vn_x_term_kept(spec, s, d, n_det)) continue;                     /* term keep mask */
 
                 det_ok[d] = 1;
                 active_idx[n_active_d++] = d;
@@ -338,6 +336,15 @@ static vn_status sc_a_ref(const vn_spectra_spec *spec, const vn_bandseries *bs, 
                 }
             }
 
+            for (int idx = 0; idx < n_active_d; idx++) {   /* per-term weight (1 = off: unchanged) */
+                const int d = active_idx[idx];
+                const float wt = vn_x_term_weight(spec, s, d, n_det);
+                if (wt != 1.0f)
+                    for (int32_t c = 0; c < n_col; c++) {
+                        wb_det[(size_t)d * (size_t)n_col + (size_t)c] *= wt;
+                        wh_det[(size_t)d * (size_t)n_col + (size_t)c] *= wt;
+                    }
+            }
             out->seg_active[s] = (uint8_t)(n_active_d > 0 ? 1 : 0);
             if (n_active_d == 0) {
                 for (int32_t c = 0; c < n_col; c++) {
@@ -1235,13 +1242,7 @@ static vn_status sc_a_fast(const vn_spectra_spec *spec, const vn_bandseries *bs,
         if (spec->sc_R > 0) {
             R = spec->sc_R;
         } else {
-            double yc = out->col_fd[c] * T_eff * T_eff;
-            if (fabs(yc) < 1e-12) {
-                R = 0;
-            } else {
-                R = (int)ceil(0.5 * fabs(yc)) + 1;
-                if (R < 1) R = 1;
-            }
+            R = vn__sc_a_auto_R(out->col_fd[c] * T_eff * T_eff, g->col_dfd * T_eff * T_eff);
         }
         Rc[c] = R;
         if (R > Rmax) Rmax = R;
@@ -1499,6 +1500,7 @@ static vn_status sc_a_fast(const vn_spectra_spec *spec, const vn_bandseries *bs,
             for (int32_t d = 0; d < n_det; d++) {
                 int vstate = vn_bs_range_valid_state(bs, d, a, len);
                 if (vstate == 0) continue;
+                if (!vn_x_term_kept(spec, s, d, n_det)) continue;   /* term keep mask; default (off) unchanged */
                 if (spec->min_valid_frac > 0.0 &&   /* min_valid_frac mask; default (0) unchanged */
                     vn_bs_count_valid(bs, d, a, len) < vn_x_min_valid_samples(spec, g->n_seg_samp)) continue;
 
@@ -1597,6 +1599,15 @@ static vn_status sc_a_fast(const vn_spectra_spec *spec, const vn_bandseries *bs,
                 }
             }
 
+            for (int idx = 0; idx < n_active_d; idx++) {   /* per-term weight (1 = off: unchanged) */
+                const int d = active_idx[idx];
+                const float wt = vn_x_term_weight(spec, s, d, n_det);
+                if (wt != 1.0f)
+                    for (int32_t c = 0; c < n_col; c++) {
+                        wb_det[(size_t)d * (size_t)n_col + (size_t)c] *= wt;
+                        wh_det[(size_t)d * (size_t)n_col + (size_t)c] *= wt;
+                    }
+            }
             out->seg_active[s] = (uint8_t)(n_active_d > 0 ? 1 : 0);
             if (n_active_d == 0) {
                 for (int32_t c = 0; c < n_col; c++) {
@@ -1727,6 +1738,534 @@ static vn_status sc_a_fast(const vn_spectra_spec *spec, const vn_bandseries *bs,
     return VN_OK;
 }
 
+
+/* ========================== 4-dof F-statistic mode (spec->antenna == VN_ANT_F) ==========================
+ *
+ * Per segment s the detectors are combined into the two antenna-demodulated channels of the F-statistic:
+ *   x_a[j] = sum_X a~_X[j] z_X[j],  x_b[j] = sum_X b~_X[j] z_X[j]   (valid samples only; a~ = a sqrt(w), z whitened)
+ * rotated to the principal axes (u1, u2) of the segment's flat antenna matrix M_s = sum_j M_j,
+ * M_j = sum_{X valid} (a~_X, b~_X)(a~_X, b~_X)^T, and scaled to unit mean variance:
+ *   y_i[j] = s_i u_i . (x_a[j], x_b[j]),  s_i = (lambda_i / len)^(-1/2).
+ * Both channels go through the SC-A pipeline (sub-bin ramp, one Nf-point FFT, per-column bin / half-bin chirp
+ * filters with the effective time windows Wb_c(j), Wh_c(j)). For a filter output pair F = (F1, F2) of one column the
+ * exact noise covariance is E = sum_j |W_c(j)|^2 M'_j (M'_j = the rotated and scaled M_j): with
+ * |Wb_c(j)|^2 = Ab[0] + 2 sum_{k>=1} Ab[k] cos(2 pi k j / Nf) (sc_a_window_autocorr) it is the O(R) sum
+ *   E_pq = sum_k Ab[k] c_pq[k],  c_pq[0] = sum_j M'_j,pq,  c_pq[k] = 2 sum_j M'_j,pq cos(2 pi k j / Nf),
+ * gap-aware by construction (M_j = 0 where no detector has data). The output is
+ *   2F = 2 F^H E^-1 F = 2 (E22 |F1|^2 + E11 |F2|^2 - 2 E12 Re(F1 conj F2)) / det E,
+ * exactly chi2_4 under stationary Gaussian noise for every column, bin and half-bin (the per-detector mode's
+ * chi2_2 per detector is the special case M_j = diag). Signal: the full F-statistic non-centrality of the window
+ * (no antenna-modulation loss at any T_seg); python/vernier/antenna_f.py certifies the window factor.
+ * A channel with lambda_2 <= 1e-10 lambda_1 (degenerate antenna matrix) is dropped: 2 |F1|^2 / E11, chi2_2, which
+ * is stochastically below the chi2_4 the certificate assumes (sound). Taps are built by the reference builder and
+ * never stored in the shared tap cache (the per-detector mode stays bit-identical). CPU only. */
+
+/* Valid bits of detector d for samples [pos, pos + take), take <= 64 - (pos & 63), as the low bits of the result. */
+static inline uint64_t scf_valid_bits(const vn_bandseries *bs, int32_t d, int64_t pos, int64_t take) {
+    const int64_t n_words = (bs->n_samp + 63) / 64;
+    const uint64_t w = bs->valid[(size_t)d * (size_t)n_words + (size_t)(pos >> 6)] >> (pos & 63);
+    return (take >= 64) ? w : (w & ((1ULL << take) - 1ULL));
+}
+
+/* F-mode per-sample kernels (AVX2 + scalar tail). */
+static void scf_acc_abc(const float *wa, const float *wb, float *qA, float *qB, float *qC, int64_t n) {
+    int64_t t = 0;
+#if VN_USE_AVX2
+    for (; t + 8 <= n; t += 8) {
+        __m256 x = _mm256_loadu_ps(wa + t), y = _mm256_loadu_ps(wb + t);
+        _mm256_storeu_ps(qA + t, _mm256_fmadd_ps(x, x, _mm256_loadu_ps(qA + t)));
+        _mm256_storeu_ps(qB + t, _mm256_fmadd_ps(y, y, _mm256_loadu_ps(qB + t)));
+        _mm256_storeu_ps(qC + t, _mm256_fmadd_ps(x, y, _mm256_loadu_ps(qC + t)));
+    }
+#endif
+    for (; t < n; t++) {
+        const float x = wa[t], y = wb[t];
+        qA[t] += x * x; qB[t] += y * y; qC[t] += x * y;
+    }
+}
+
+static void scf_acc_ch(const float *wa, const float *wb, const float *zr, const float *zi,
+                       float c10, float c11, float c20, float c21,
+                       float *o1r, float *o1i, float *o2r, float *o2i, int64_t n) {
+    int64_t t = 0;
+#if VN_USE_AVX2
+    const __m256 v10 = _mm256_set1_ps(c10), v11 = _mm256_set1_ps(c11), v20 = _mm256_set1_ps(c20), v21 = _mm256_set1_ps(c21);
+    for (; t + 8 <= n; t += 8) {
+        __m256 a = _mm256_loadu_ps(wa + t), b = _mm256_loadu_ps(wb + t);
+        __m256 zr8 = _mm256_loadu_ps(zr + t), zi8 = _mm256_loadu_ps(zi + t);
+        __m256 g1 = _mm256_fmadd_ps(v11, b, _mm256_mul_ps(v10, a));
+        __m256 g2 = _mm256_fmadd_ps(v21, b, _mm256_mul_ps(v20, a));
+        _mm256_storeu_ps(o1r + t, _mm256_fmadd_ps(g1, zr8, _mm256_loadu_ps(o1r + t)));
+        _mm256_storeu_ps(o1i + t, _mm256_fmadd_ps(g1, zi8, _mm256_loadu_ps(o1i + t)));
+        _mm256_storeu_ps(o2r + t, _mm256_fmadd_ps(g2, zr8, _mm256_loadu_ps(o2r + t)));
+        _mm256_storeu_ps(o2i + t, _mm256_fmadd_ps(g2, zi8, _mm256_loadu_ps(o2i + t)));
+    }
+#endif
+    for (; t < n; t++) {
+        const float g1 = c10 * wa[t] + c11 * wb[t], g2 = c20 * wa[t] + c21 * wb[t];
+        o1r[t] += g1 * zr[t]; o1i[t] += g1 * zi[t];
+        o2r[t] += g2 * zr[t]; o2i[t] += g2 * zi[t];
+    }
+}
+
+/* Six block dot products sum_t q{A,B,C}[t] (tr[t], ti[t]) (fp32 lanes, reduced in fp64). */
+static void scf_dot6(const float *qA, const float *qB, const float *qC, const float *tr, const float *ti, int64_t n,
+                     double *out6) {
+    int64_t t = 0;
+    float acc[6] = {0, 0, 0, 0, 0, 0};
+#if VN_USE_AVX2
+    __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0, s4 = s0, s5 = s0;
+    for (; t + 8 <= n; t += 8) {
+        __m256 r = _mm256_loadu_ps(tr + t), i = _mm256_loadu_ps(ti + t);
+        __m256 a = _mm256_loadu_ps(qA + t), b = _mm256_loadu_ps(qB + t), c = _mm256_loadu_ps(qC + t);
+        s0 = _mm256_fmadd_ps(a, r, s0); s1 = _mm256_fmadd_ps(a, i, s1);
+        s2 = _mm256_fmadd_ps(b, r, s2); s3 = _mm256_fmadd_ps(b, i, s3);
+        s4 = _mm256_fmadd_ps(c, r, s4); s5 = _mm256_fmadd_ps(c, i, s5);
+    }
+    __m256 sv[6] = {s0, s1, s2, s3, s4, s5};
+    for (int q = 0; q < 6; q++) {
+        float tmp[8];
+        _mm256_storeu_ps(tmp, sv[q]);
+        for (int l = 0; l < 8; l++) acc[q] += tmp[l];
+    }
+#endif
+    for (; t < n; t++) {
+        acc[0] += qA[t] * tr[t]; acc[1] += qA[t] * ti[t];
+        acc[2] += qB[t] * tr[t]; acc[3] += qB[t] * ti[t];
+        acc[4] += qC[t] * tr[t]; acc[5] += qC[t] * ti[t];
+    }
+    for (int q = 0; q < 6; q++) out6[q] = (double)acc[q];
+}
+
+static inline void scf_filt_c(const float *xr, const float *xi, const float *g, const float *h, int R,
+                              float *zr_o, float *zi_o, float *yr_o, float *yi_o) {
+    float ar = xr[0], ai = xi[0];
+    float cr = xr[1], ci = xi[1];
+    float zr = g[0] * ar, zi = g[0] * ai;
+    float yr = h[0] * (ar - cr), yi = h[0] * (ai - ci);
+    for (int m = 1; m <= R; m++) {
+        ar = xr[-m]; ai = xi[-m];
+        float sr = ar + cr, si = ai + ci;
+        zr += g[2 * m] * sr - g[2 * m + 1] * si;
+        zi += g[2 * m] * si + g[2 * m + 1] * sr;
+        cr = xr[1 + m]; ci = xi[1 + m];
+        float dr = ar - cr, di = ai - ci;
+        yr += h[2 * m] * dr - h[2 * m + 1] * di;
+        yi += h[2 * m] * di + h[2 * m + 1] * dr;
+    }
+    *zr_o = zr; *zi_o = zi; *yr_o = yr; *yi_o = yi;
+}
+
+/* One column, two channels: dst[2i] = pb|z1|^2 + qb|z2|^2 + rb Re(z1 conj z2) (bin), dst[2i+1] the same with the
+ * half-bin outputs and (ph, qh, rh). two == 0: channel 1 only (qb = rb = qh = rh = 0). */
+static void scf_col(const float *r1, const float *i1, const float *r2, const float *i2, int two,
+                    int64_t off, int64_t nk, int R, const float *g, const float *h,
+                    float pb, float qb, float rb, float ph, float qh, float rh, float *dst) {
+    const float *p1r = r1 + off, *p1i = i1 + off;
+    const float *p2r = r2 + off, *p2i = i2 + off;
+    int64_t i = 0;
+#if VN_USE_AVX2
+    const __m256 vpb = _mm256_set1_ps(pb), vqb = _mm256_set1_ps(qb), vrb = _mm256_set1_ps(rb);
+    const __m256 vph = _mm256_set1_ps(ph), vqh = _mm256_set1_ps(qh), vrh = _mm256_set1_ps(rh);
+    const __m256 vg0 = _mm256_set1_ps(g[0]), vh0 = _mm256_set1_ps(h[0]);
+    for (; i + 8 <= nk; i += 8) {
+        __m256 zr1, zi1, yr1, yi1, zr2 = _mm256_setzero_ps(), zi2 = zr2, yr2 = zr2, yi2 = zr2;
+        {
+            __m256 ar = _mm256_loadu_ps(p1r + i), ai = _mm256_loadu_ps(p1i + i);
+            __m256 cr = _mm256_loadu_ps(p1r + i + 1), ci = _mm256_loadu_ps(p1i + i + 1);
+            zr1 = _mm256_mul_ps(vg0, ar); zi1 = _mm256_mul_ps(vg0, ai);
+            yr1 = _mm256_mul_ps(vh0, _mm256_sub_ps(ar, cr)); yi1 = _mm256_mul_ps(vh0, _mm256_sub_ps(ai, ci));
+            for (int m = 1; m <= R; m++) {
+                ar = _mm256_loadu_ps(p1r + i - m); ai = _mm256_loadu_ps(p1i + i - m);
+                __m256 sr = _mm256_add_ps(ar, cr), si = _mm256_add_ps(ai, ci);
+                __m256 gr = _mm256_set1_ps(g[2 * m]), gi = _mm256_set1_ps(g[2 * m + 1]);
+                zr1 = _mm256_fnmadd_ps(gi, si, _mm256_fmadd_ps(gr, sr, zr1));
+                zi1 = _mm256_fmadd_ps(gi, sr, _mm256_fmadd_ps(gr, si, zi1));
+                cr = _mm256_loadu_ps(p1r + i + 1 + m); ci = _mm256_loadu_ps(p1i + i + 1 + m);
+                __m256 dr = _mm256_sub_ps(ar, cr), di = _mm256_sub_ps(ai, ci);
+                __m256 hr = _mm256_set1_ps(h[2 * m]), hi = _mm256_set1_ps(h[2 * m + 1]);
+                yr1 = _mm256_fnmadd_ps(hi, di, _mm256_fmadd_ps(hr, dr, yr1));
+                yi1 = _mm256_fmadd_ps(hi, dr, _mm256_fmadd_ps(hr, di, yi1));
+            }
+        }
+        if (two) {
+            __m256 ar = _mm256_loadu_ps(p2r + i), ai = _mm256_loadu_ps(p2i + i);
+            __m256 cr = _mm256_loadu_ps(p2r + i + 1), ci = _mm256_loadu_ps(p2i + i + 1);
+            zr2 = _mm256_mul_ps(vg0, ar); zi2 = _mm256_mul_ps(vg0, ai);
+            yr2 = _mm256_mul_ps(vh0, _mm256_sub_ps(ar, cr)); yi2 = _mm256_mul_ps(vh0, _mm256_sub_ps(ai, ci));
+            for (int m = 1; m <= R; m++) {
+                ar = _mm256_loadu_ps(p2r + i - m); ai = _mm256_loadu_ps(p2i + i - m);
+                __m256 sr = _mm256_add_ps(ar, cr), si = _mm256_add_ps(ai, ci);
+                __m256 gr = _mm256_set1_ps(g[2 * m]), gi = _mm256_set1_ps(g[2 * m + 1]);
+                zr2 = _mm256_fnmadd_ps(gi, si, _mm256_fmadd_ps(gr, sr, zr2));
+                zi2 = _mm256_fmadd_ps(gi, sr, _mm256_fmadd_ps(gr, si, zi2));
+                cr = _mm256_loadu_ps(p2r + i + 1 + m); ci = _mm256_loadu_ps(p2i + i + 1 + m);
+                __m256 dr = _mm256_sub_ps(ar, cr), di = _mm256_sub_ps(ai, ci);
+                __m256 hr = _mm256_set1_ps(h[2 * m]), hi = _mm256_set1_ps(h[2 * m + 1]);
+                yr2 = _mm256_fnmadd_ps(hi, di, _mm256_fmadd_ps(hr, dr, yr2));
+                yi2 = _mm256_fmadd_ps(hi, dr, _mm256_fmadd_ps(hr, di, yi2));
+            }
+        }
+        __m256 pbv = _mm256_mul_ps(vpb, _mm256_fmadd_ps(zr1, zr1, _mm256_mul_ps(zi1, zi1)));
+        pbv = _mm256_fmadd_ps(vqb, _mm256_fmadd_ps(zr2, zr2, _mm256_mul_ps(zi2, zi2)), pbv);
+        pbv = _mm256_fmadd_ps(vrb, _mm256_fmadd_ps(zr1, zr2, _mm256_mul_ps(zi1, zi2)), pbv);
+        __m256 phv = _mm256_mul_ps(vph, _mm256_fmadd_ps(yr1, yr1, _mm256_mul_ps(yi1, yi1)));
+        phv = _mm256_fmadd_ps(vqh, _mm256_fmadd_ps(yr2, yr2, _mm256_mul_ps(yi2, yi2)), phv);
+        phv = _mm256_fmadd_ps(vrh, _mm256_fmadd_ps(yr1, yr2, _mm256_mul_ps(yi1, yi2)), phv);
+        __m256 u0 = _mm256_unpacklo_ps(pbv, phv), u1 = _mm256_unpackhi_ps(pbv, phv);
+        _mm256_storeu_ps(dst + 2 * i, _mm256_permute2f128_ps(u0, u1, 0x20));
+        _mm256_storeu_ps(dst + 2 * i + 8, _mm256_permute2f128_ps(u0, u1, 0x31));
+    }
+#endif
+    for (; i < nk; i++) {
+        float zr1, zi1, yr1, yi1, zr2 = 0.0f, zi2 = 0.0f, yr2 = 0.0f, yi2 = 0.0f;
+        scf_filt_c(p1r + i, p1i + i, g, h, R, &zr1, &zi1, &yr1, &yi1);
+        if (two) scf_filt_c(p2r + i, p2i + i, g, h, R, &zr2, &zi2, &yr2, &yi2);
+        dst[2 * i] = pb * (zr1 * zr1 + zi1 * zi1) + qb * (zr2 * zr2 + zi2 * zi2) + rb * (zr1 * zr2 + zi1 * zi2);
+        dst[2 * i + 1] = ph * (yr1 * yr1 + yi1 * yi1) + qh * (yr2 * yr2 + yi2 * yi2) + rh * (yr1 * yr2 + yi1 * yi2);
+    }
+}
+
+/* 2x2 inverse-covariance weights (out = 2 F^H E^-1 F): p |F1|^2 + q |F2|^2 + r Re(F1 conj F2). */
+static void scf_weights(double e11, double e22, double e12, int two, float *p, float *q, float *r) {
+    if (!two) {
+        *p = (e11 > 1e-300) ? (float)(2.0 / e11) : 0.0f;
+        *q = 0.0f; *r = 0.0f;
+        return;
+    }
+    double det = e11 * e22 - e12 * e12;
+    if (!(det > 1e-300 * (e11 * e22 + 1e-300))) {   /* numerically singular: keep channel 1 (chi2_2, sound) */
+        *p = (e11 > 1e-300) ? (float)(2.0 / e11) : 0.0f;
+        *q = 0.0f; *r = 0.0f;
+        return;
+    }
+    *p = (float)(2.0 * e22 / det);
+    *q = (float)(2.0 * e11 / det);
+    *r = (float)(-4.0 * e12 / det);
+}
+
+static vn_status sc_a_fast_f(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_spec_geom *g,
+                             vn_segspectra *out, vn_counters *cnt) {
+    if (!bs->weight || bs->merged || bs->n_chan != 1) return VN_EINVAL;
+    const int32_t n_seg = g->n_seg;
+    const int32_t n_col = g->n_col;
+    const int32_t n_det = bs->n_det;
+    const int64_t Nf = g->Nf;
+
+    vn_fft_4step f4 = {0};
+    vn_status st = vn_fft_4step_init(Nf, FFTW_FORWARD, &f4);
+    if (st != VN_OK) return st;
+    const int use_inplace = (!f4.enabled && Nf >= 131072);
+    fftwf_plan plan = NULL;
+    if (!f4.enabled) {
+        st = use_inplace ? vn_fft_plan_get_inplace(Nf, FFTW_FORWARD, &plan) : vn_fft_plan_get(Nf, FFTW_FORWARD, &plan);
+        if (st != VN_OK) return st;
+    }
+
+    const double T_eff = (double)Nf * bs->dt;
+    const int64_t row_len = (int64_t)g->n_bins + 2 * (int64_t)g->pad_bins;
+    const int64_t pad_odd = (int64_t)g->pad_bins & 1;
+    const int64_t n_pairs = (row_len + pad_odd + 1) / 2;
+
+    int *Rc = (int *)malloc(sizeof(int) * (size_t)(n_col > 0 ? n_col : 1));
+    if (!Rc) return VN_ENOMEM;
+    int Rmax = 0;
+    uint64_t taps_per_pair_sum = 0;
+    for (int32_t c = 0; c < n_col; c++) {
+        int R;
+        if (spec->sc_R > 0) {
+            R = spec->sc_R;
+        } else {
+            /* De-chirp-centre rule (the de-chirp-centre column takes its neighbours' R), as the per-detector paths */
+            R = vn__sc_a_auto_R(out->col_fd[c] * T_eff * T_eff, g->col_dfd * T_eff * T_eff);
+        }
+        Rc[c] = R;
+        if (R > Rmax) Rmax = R;
+        taps_per_pair_sum += (uint64_t)(4 * R + 3);
+    }
+    if (Rmax > VN_SCA_F_KMAX) {
+        free(Rc);
+        return VN_EINVAL;
+    }
+    const size_t tap_stride = (size_t)(Rmax + 1) * 2;
+    const size_t ac_stride = (size_t)(2 * Rmax + 2);
+    const int KH = 2 * Rmax + 1;   /* harmonics 0..KH */
+    float *gt = (float *)calloc((size_t)n_col * tap_stride + 1, sizeof(float));
+    float *ht = (float *)calloc((size_t)n_col * tap_stride + 1, sizeof(float));
+    double *Ab_all = (double *)calloc((size_t)n_col * ac_stride + 1, sizeof(double));
+    double *Ah_all = (double *)calloc((size_t)n_col * ac_stride + 1, sizeof(double));
+    if (!gt || !ht || !Ab_all || !Ah_all) {
+        free(Rc); free(gt); free(ht); free(Ab_all); free(Ah_all);
+        return VN_ENOMEM;
+    }
+    for (int32_t c = 0; c < n_col; c++) {
+        float *gc = gt + (size_t)c * tap_stride, *hc = ht + (size_t)c * tap_stride;
+        double *Ab = Ab_all + (size_t)c * ac_stride, *Ah = Ah_all + (size_t)c * ac_stride;
+        if (!sca_tap_cache_lookup(Nf, bs->dt, out->col_fd[c], Rc[c], gc, hc, Ab, Ah)) {
+            st = sc_a_build_col_taps_ref(Nf, bs->dt, out->col_fd[c], Rc[c], gc, hc, NULL, NULL);
+            if (st != VN_OK) {
+                free(Rc); free(gt); free(ht); free(Ab_all); free(Ah_all);
+                return st;
+            }
+            sc_a_window_autocorr(Rc[c], gc, hc, Ab, Ah);
+        }
+    }
+
+    /* harmonic phasor table e^{i 2 pi k t / Nf}, k = 0..KH, t < SCF_BLK: [k][re | im][t] */
+    float *scf_tab = (float *)malloc(sizeof(float) * (size_t)(2 * (KH + 1)) * SCF_BLK);
+    if (!scf_tab) {
+        free(Rc); free(gt); free(ht); free(Ab_all); free(Ah_all);
+        return VN_ENOMEM;
+    }
+    for (int k = 0; k <= KH; k++)
+        for (int t = 0; t < SCF_BLK; t++) {
+            const double ph = VN_TWO_PI * (double)(((int64_t)k * t) % Nf) / (double)Nf;
+            scf_tab[(size_t)(2 * k) * SCF_BLK + t] = (float)cos(ph);
+            scf_tab[(size_t)(2 * k + 1) * SCF_BLK + t] = (float)sin(ph);
+        }
+    const int64_t off = (int64_t)Rmax + 1;
+    const int64_t split_len = n_pairs + 2 * (int64_t)Rmax + 3;
+    const int64_t split_alloc = split_len + 16;
+    int64_t max_len = 0;
+    for (int32_t s = 0; s < n_seg; s++) {
+        int64_t l = g->j1[s] - g->j0[s];
+        if (l > max_len) max_len = l;
+    }
+    if (max_len < 1) max_len = 1;
+
+    uint64_t total_ffts = 0, total_taps = 0;
+    int oom = 0;
+    int max_thr = 1;
+#ifdef _OPENMP
+    max_thr = omp_get_max_threads();
+    if (max_thr < 1) max_thr = 1;
+#endif
+    const int n_thr = (n_seg < max_thr) ? ((n_seg > 0) ? n_seg : 1) : max_thr;
+
+    #pragma omp parallel if(n_thr > 1) num_threads(n_thr) reduction(+:total_ffts, total_taps) reduction(|:oom)
+    {
+        vn_prec_thread_init();
+        vn_spec_scratch sc = {0};
+        const size_t b_fft = ((sizeof(fftwf_complex) * (size_t)Nf + 63u) & ~63u);
+        const size_t b_sp = ((sizeof(float) * 2u * (size_t)split_alloc + 63u) & ~63u);
+        const size_t b_y = ((sizeof(float) * (size_t)max_len + 63u) & ~63u);
+        const size_t b_tr = pad_odd ? ((sizeof(float) * (size_t)(2 * n_pairs) + 63u) & ~63u) : 0u;
+        const size_t b_m = ((sizeof(double) * (size_t)max_len + 63u) & ~63u);
+        const size_t slab = b_fft + ((use_inplace || f4.enabled) ? 0u : b_fft) + vn_fft_4step_ws_bytes(&f4) +
+                            2u * b_sp + 4u * b_y + 3u * b_m + b_tr + 1024u;
+        fftwf_complex *in = NULL, *fftout = NULL;
+        vn_fft_4step_ws ws4 = {0};
+        float *xr_all = NULL, *xi_all = NULL, *y1r = NULL, *y1i = NULL, *y2r = NULL, *y2i = NULL, *tmp_row = NULL;
+        float *mA = NULL, *mB = NULL, *mC = NULL;
+        if (!vn_spec_scratch_begin(&sc, slab)) {
+            oom = 1;
+        } else {
+            in = (fftwf_complex *)vn_spec_scratch_alloc(&sc, sizeof(fftwf_complex) * (size_t)Nf);
+            fftout = (use_inplace || f4.enabled) ? in
+                     : (fftwf_complex *)vn_spec_scratch_alloc(&sc, sizeof(fftwf_complex) * (size_t)Nf);
+            if (f4.enabled && !vn_fft_4step_ws_bind(&f4, &sc, &ws4)) oom = 1;
+            xr_all = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * 2u * (size_t)split_alloc);
+            xi_all = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * 2u * (size_t)split_alloc);
+            y1r = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            y1i = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            y2r = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            y2i = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            mA = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            mB = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            mC = (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)max_len);
+            tmp_row = pad_odd ? (float *)vn_spec_scratch_alloc(&sc, sizeof(float) * (size_t)(2 * n_pairs)) : NULL;
+            if (!in || !fftout || !xr_all || !xi_all || !y1r || !y1i || !y2r || !y2i || !mA || !mB || !mC ||
+                (pad_odd && !tmp_row)) oom = 1;
+        }
+        double cA[2 * VN_SCA_F_KMAX + 2], cB[2 * VN_SCA_F_KMAX + 2], cC[2 * VN_SCA_F_KMAX + 2];
+
+        #pragma omp for schedule(dynamic, 1)
+        for (int32_t s = 0; s < n_seg; s++) {
+            if (oom) continue;
+            if (!vn_x_term_kept(spec, s, 0, 1)) {   /* keep mask ('f': one entry per segment): an empty segment */
+                out->seg_active[s] = 0;
+                for (int32_t c = 0; c < n_col; c++)
+                    memset(out->data + ((size_t)s * (size_t)n_col + (size_t)c) * (size_t)g->stride, 0,
+                           sizeof(float) * (size_t)g->stride);
+                continue;
+            }
+            const int64_t a = g->j0[s], len = g->j1[s] - a;
+            const int64_t carry = (g->u_fft[s] >= 0.5) ? 1 : 0;
+            const int64_t k_fft_0 = (out->k0[s] - carry) / 2;
+            const int64_t k_fft_lo = k_fft_0 - (int64_t)g->pad_bins / 2 - pad_odd;
+
+            /* pass 1: antenna matrix per sample (A, B, C over the valid detectors; per detector the segment's validity
+             * state: fully valid = no per-sample bit test, empty = skipped, mixed = bit test), then the cosine harmonics
+             * c_k = 2 sum_j M_j cos(2 pi k j / Nf), k = 1..KH, in blocks of SCF_BLK samples (fp32 within a block, fp64 across blocks): cos(th k (j0 + t)) =
+             * Re(e^{i th k j0} e^{i th k t}) with the per-call table e^{i th k t} (t < SCF_BLK), i.e. two dot products per
+             * block, harmonic and matrix entry (vectorisable; the block phasor e^{i th k j0} in closed form, fp64). */
+            int vst[VN_MAX_DET];
+            const float *pwa[VN_MAX_DET], *pwb[VN_MAX_DET], *pzr[VN_MAX_DET], *pzi[VN_MAX_DET];
+            int n_use = 0, use[VN_MAX_DET];
+            for (int32_t d = 0; d < n_det; d++) {
+                vst[d] = vn_bs_range_valid_state(bs, d, a, len);
+                if (vst[d] == 0) continue;
+                use[n_use++] = d;
+                pwa[d] = vn_bs_wa(bs, d) + a; pwb[d] = vn_bs_wb(bs, d) + a;
+                pzr[d] = vn_bs_re(bs, d, 0) + a; pzi[d] = vn_bs_im(bs, d, 0) + a;
+            }
+            {
+                float *__restrict qA = mA, *__restrict qB = mB, *__restrict qC = mC;
+                for (int64_t j = 0; j < len; j++) { qA[j] = 0.0f; qB[j] = 0.0f; qC[j] = 0.0f; }
+                for (int q = 0; q < n_use; q++) {
+                    const int d = use[q];
+                    const float *__restrict wa = pwa[d], *__restrict wb = pwb[d];
+                    if (vst[d] > 0) {
+                        scf_acc_abc(wa, wb, qA, qB, qC, len);
+                    } else {   /* mixed: word-wise (all-valid words dense, empty words skipped) */
+                        for (int64_t j = 0; j < len;) {
+                            const int64_t pos = a + j;
+                            int64_t take = 64 - (pos & 63);
+                            if (take > len - j) take = len - j;
+                            const uint64_t bits = scf_valid_bits(bs, d, pos, take);
+                            const uint64_t full = (take >= 64) ? ~0ULL : ((1ULL << take) - 1ULL);
+                            if (bits == full) {
+                                scf_acc_abc(wa + j, wb + j, qA + j, qB + j, qC + j, take);
+                            } else if (bits) {
+                                for (uint64_t m = bits; m; m &= m - 1ULL) {
+                                    const int64_t t = j + __builtin_ctzll(m);
+                                    const float x = wa[t], y = wb[t];
+                                    qA[t] += x * x; qB[t] += y * y; qC[t] += x * y;
+                                }
+                            }
+                            j += take;
+                        }
+                    }
+                }
+            }
+            for (int k = 0; k <= KH; k++) cA[k] = cB[k] = cC[k] = 0.0;
+            for (int64_t j0 = 0; j0 < len; j0 += SCF_BLK) {
+                const int64_t nb = (len - j0 < SCF_BLK) ? (len - j0) : SCF_BLK;
+                const float *__restrict qA = mA + j0, *__restrict qB = mB + j0, *__restrict qC = mC + j0;
+                float s0a = 0.0f, s0b = 0.0f, s0c = 0.0f;
+                for (int64_t t = 0; t < nb; t++) { s0a += qA[t]; s0b += qB[t]; s0c += qC[t]; }
+                cA[0] += s0a; cB[0] += s0b; cC[0] += s0c;
+                for (int k = 1; k <= KH; k++) {
+                    const float *__restrict tr = scf_tab + (size_t)(2 * k) * SCF_BLK;
+                    const float *__restrict ti = tr + SCF_BLK;
+                    double d6[6];
+                    scf_dot6(qA, qB, qC, tr, ti, nb, d6);
+                    const double ra = d6[0], ia = d6[1], rb = d6[2], ib = d6[3], rcc = d6[4], icc = d6[5];
+                    const int64_t km = ((int64_t)k * (j0 % Nf)) % Nf;
+                    const double ph = VN_TWO_PI * (double)km / (double)Nf;
+                    const double c0 = cos(ph), s0 = sin(ph);
+                    cA[k] += 2.0 * (c0 * ra - s0 * ia);
+                    cB[k] += 2.0 * (c0 * rb - s0 * ib);
+                    cC[k] += 2.0 * (c0 * rcc - s0 * icc);
+                }
+            }
+            const int any = (cA[0] + cB[0] > 0.0);
+            const double SA = cA[0], SB = cB[0], SC = cC[0];
+            if (!any || !(SA + SB > 0.0)) {
+                out->seg_active[s] = 0;
+                for (int32_t c = 0; c < n_col; c++) {
+                    float *dst = out->data + ((size_t)s * (size_t)n_col + (size_t)c) * (size_t)g->stride;
+                    memset(dst, 0, sizeof(float) * (size_t)g->stride);
+                }
+                continue;
+            }
+            out->seg_active[s] = 1;
+            /* principal axes of the flat matrix */
+            const double th = 0.5 * atan2(2.0 * SC, SA - SB);
+            const double u10 = cos(th), u11 = sin(th), u20 = -u11, u21 = u10;
+            const double l1 = u10 * u10 * SA + u11 * u11 * SB + 2.0 * u10 * u11 * SC;
+            const double l2 = u20 * u20 * SA + u21 * u21 * SB + 2.0 * u20 * u21 * SC;
+            const int two = (l2 > 1e-10 * l1);
+            const double s1 = sqrt((double)len / l1), s2 = two ? sqrt((double)len / l2) : 0.0;
+            /* pass 2: rotated, scaled channels (same per-detector validity states as pass 1) */
+            {
+                const float c10 = (float)(s1 * u10), c11 = (float)(s1 * u11), c20 = (float)(s2 * u20), c21 = (float)(s2 * u21);
+                for (int64_t j = 0; j < len; j++) { y1r[j] = 0.0f; y1i[j] = 0.0f; y2r[j] = 0.0f; y2i[j] = 0.0f; }
+                for (int q = 0; q < n_use; q++) {
+                    const int d = use[q];
+                    const float *__restrict wa = pwa[d], *__restrict wb = pwb[d], *__restrict zr = pzr[d], *__restrict zi = pzi[d];
+                    float *__restrict o1r = y1r, *__restrict o1i = y1i, *__restrict o2r = y2r, *__restrict o2i = y2i;
+                    if (vst[d] > 0) {
+                        scf_acc_ch(wa, wb, zr, zi, c10, c11, c20, c21, o1r, o1i, o2r, o2i, len);
+                    } else {   /* mixed: word-wise (all-valid words dense, empty words skipped) */
+                        for (int64_t j = 0; j < len;) {
+                            const int64_t pos = a + j;
+                            int64_t take = 64 - (pos & 63);
+                            if (take > len - j) take = len - j;
+                            const uint64_t bits = scf_valid_bits(bs, d, pos, take);
+                            const uint64_t full = (take >= 64) ? ~0ULL : ((1ULL << take) - 1ULL);
+                            if (bits == full) {
+                                scf_acc_ch(wa + j, wb + j, zr + j, zi + j, c10, c11, c20, c21, o1r + j, o1i + j, o2r + j,
+                                           o2i + j, take);
+                            } else if (bits) {
+                                for (uint64_t m = bits; m; m &= m - 1ULL) {
+                                    const int64_t t = j + __builtin_ctzll(m);
+                                    const float g1 = c10 * wa[t] + c11 * wb[t], g2 = c20 * wa[t] + c21 * wb[t];
+                                    o1r[t] += g1 * zr[t]; o1i[t] += g1 * zi[t];
+                                    o2r[t] += g2 * zr[t]; o2i[t] += g2 * zi[t];
+                                }
+                            }
+                            j += take;
+                        }
+                    }
+                }
+            }
+            const int n_ch = two ? 2 : 1;
+            for (int ch = 0; ch < n_ch; ch++) {
+                sc_a_apply_subbin_ramp_fast(ch ? y2r : y1r, ch ? y2i : y1i, len, Nf, g->u_fft[s], spec->phase64,
+                                            (float *)in);
+                if (f4.enabled) {
+                    vn_fft_4step_exec_oop_w1(&f4, in, fftout, &ws4, 0, 1, k_fft_lo - off, split_len, (Nf >= 1048576));
+                } else {
+                    fftwf_execute_dft(plan, in, fftout);
+                }
+                total_ffts += 1;
+                sc_a_extract_split_circular((const float *)fftout, Nf, k_fft_lo - off, split_len,
+                                            xr_all + (size_t)ch * (size_t)split_alloc,
+                                            xi_all + (size_t)ch * (size_t)split_alloc);
+            }
+            total_taps += (uint64_t)n_ch * (uint64_t)n_pairs * taps_per_pair_sum;
+            /* rotated, scaled harmonic sums: M'_11 = s1^2 u1^T M u1, M'_22 = s2^2 u2^T M u2, M'_12 = s1 s2 u1^T M u2 */
+            double h11[2 * VN_SCA_F_KMAX + 2], h22[2 * VN_SCA_F_KMAX + 2], h12[2 * VN_SCA_F_KMAX + 2];
+            for (int k = 0; k <= KH; k++) {
+                h11[k] = s1 * s1 * (u10 * u10 * cA[k] + u11 * u11 * cB[k] + 2.0 * u10 * u11 * cC[k]);
+                h22[k] = s2 * s2 * (u20 * u20 * cA[k] + u21 * u21 * cB[k] + 2.0 * u20 * u21 * cC[k]);
+                h12[k] = s1 * s2 * (u10 * u20 * cA[k] + u11 * u21 * cB[k] + (u10 * u21 + u11 * u20) * cC[k]);
+            }
+            const float wt_f = vn_x_term_weight(spec, s, 0, 1);   /* 'f': one weight per segment (1 = off) */
+            for (int32_t c = 0; c < n_col; c++) {
+                const int R = Rc[c];
+                const double *Ab = Ab_all + (size_t)c * ac_stride, *Ah = Ah_all + (size_t)c * ac_stride;
+                double b11 = 0.0, b22 = 0.0, b12 = 0.0, e11 = 0.0, e22 = 0.0, e12 = 0.0;
+                for (int k = 0; k <= 2 * R; k++) { b11 += Ab[k] * h11[k]; b22 += Ab[k] * h22[k]; b12 += Ab[k] * h12[k]; }
+                for (int k = 0; k <= 2 * R + 1; k++) { e11 += Ah[k] * h11[k]; e22 += Ah[k] * h22[k]; e12 += Ah[k] * h12[k]; }
+                float pb, qb, rb, ph, qh, rh;
+                scf_weights(b11, b22, b12, two, &pb, &qb, &rb);
+                scf_weights(e11, e22, e12, two, &ph, &qh, &rh);
+                if (wt_f != 1.0f) {   /* per-segment term weight on antenna 'f' (2F of the segment x w) */
+                    pb *= wt_f; qb *= wt_f; rb *= wt_f; ph *= wt_f; qh *= wt_f; rh *= wt_f;
+                }
+                float *dst = out->data + ((size_t)s * (size_t)n_col + (size_t)c) * (size_t)g->stride;
+                float *wbuf = pad_odd ? tmp_row : dst;
+                scf_col(xr_all, xi_all, xr_all + split_alloc, xi_all + split_alloc, two, off, n_pairs, R,
+                        gt + (size_t)c * tap_stride, ht + (size_t)c * tap_stride, pb, qb, rb, ph, qh, rh, wbuf);
+                if (pad_odd) memcpy(dst, tmp_row + 1, sizeof(float) * (size_t)row_len);
+                if (g->stride > row_len) memset(dst + row_len, 0, sizeof(float) * (size_t)(g->stride - row_len));
+            }
+        }
+        vn_spec_scratch_end(&sc);
+    }
+
+    free(Rc); free(gt); free(ht); free(Ab_all); free(Ah_all); free(scf_tab);
+    if (oom) return VN_ENOMEM;
+    if (total_ffts > 0) {
+        st = vn_count_fft(cnt, Nf, total_ffts);
+        if (st != VN_OK) return st;
+    }
+    vn_count(cnt, VN_U_SC_TAP, total_taps);
+    return VN_OK;
+}
+
 #endif /* VN_HAVE_FFTW */
 
 vn_status vn_spec_run_sc_a(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_spec_geom *g,
@@ -1735,6 +2274,9 @@ vn_status vn_spec_run_sc_a(const vn_spectra_spec *spec, const vn_bandseries *bs,
     (void)spec; (void)bs; (void)g; (void)out; (void)cnt;
     return VN_EBACKEND;
 #else
+    if (spec->antenna == VN_ANT_F) {   /* antenna "f": 4-dof F-statistic channels (one implementation for impl 0 / 1) */
+        return sc_a_fast_f(spec, bs, g, out, cnt);
+    }
     if (spec->impl == 1) {
         return sc_a_ref(spec, bs, g, out, cnt);
     }

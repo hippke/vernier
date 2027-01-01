@@ -1,0 +1,52 @@
+{
+ "created": "2026-12-18",
+ "markers": [
+  {
+   "key": "PyStoch radiometer (public code)",
+   "D90": 5.434863035321901,
+   "D90_CasA": 5.661856741200982,
+   "D90_VelaJr": 5.796248130844989,
+   "D90_cap23": 5.020465379194984,
+   "fig2_core_h": 15.27234340612943,
+   "fig2_core_h_range": [
+    14.566364964817076,
+    18.86435941503381
+   ],
+   "fig2_core_h_our_frontend": 8.4169709701095,
+   "fig1_b": 106852433481405.27,
+   "fig1_b_front_end": 106851057578685.27,
+   "fig1_b_pystoch_and_combination": 1375902720,
+   "b_per_coincident_s": 5810962.894113929,
+   "b_components_per_det_per_s": {
+    "read": 16384,
+    "decimate_fir81": 663552,
+    "highpass_sos8_filtfilt": 589824,
+    "csd_fft_192s": 617184.0512236309,
+    "psd_welch_11x32s": 998741.3333333334
+   },
+   "b_components_pair_per_s": {
+    "csd_product_coarse": 32768.0,
+    "psd_avg_sigma": 2274.7083333333335,
+    "fold": 4549.416666666667
+   },
+   "b_per_ns_cpu10": 1.9434628159749379,
+   "T_coinc_s": 18387840.2814992,
+   "n_segments": 191637.61189059098,
+   "coincident_fraction": 0.5826754975504854,
+   "t2": {
+    "D90_meas": 13.633078106843476,
+    "D90_meas_sd": 0.4162349163946734,
+    "D95_meas": 11.56701058676679,
+    "D95_meas_sd": 0.3942415068169157,
+    "D90_model": 13.724225720400419,
+    "thr_1pct": 4.068295220941175,
+    "thr_model": 4.201567214183449,
+    "front_end_s_per_box_cpu10": 10.980451605049893,
+    "pystoch_kernel_s_per_box_cpu10": 0.6549860909581184
+   },
+   "cpu10_pygwb_per_segment_s": 0.2868121758857298,
+   "cpu10_pystoch_dirty_map_12px_s": 14.987458498573622,
+   "method": "Public front end pygwb 1.5.1 (decimation, high-pass, 192-s CSD, Welch PSD, neighbour average) timed on CPU 10 per 192-s segment x segments of the one-year box at duty 0.75 (coincident fraction 0.583); folding onto 898 sidereal bins; PyStoch 1.0.2 dirty_map_matrix (public kernel, nside 1 = 12 pixels, minimum) over 47,360 bins of 1/32 Hz; bin combination N <= Nmax(f) (2507.15027). Fig. 1: operations counted. D90: radiometer model calibrated on the T2 PyStoch Monte Carlo (kappa, noise correlation, threshold), sky-averaged."
+  }
+ ]
+}

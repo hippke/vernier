@@ -9,7 +9,7 @@ import GwPaper.CaObsMeas
 # Cb: assembly of `cb_power_antitone` (garbling + conditional expectation on the 2F field)
 
 Statement identical to the frozen `cb_power_antitone` (CbMain closes it by `exact`).
-Source: U5 PROOFS Lemma I5 (garbling), here carried out on the 2F-field observation.
+Source: the U5 correlated-field notes, Lemma I5 (garbling), here carried out on the 2F-field observation.
 
 ## Mathematics
 For `D = D'` take `ψ' = ψ`. For `D < D'`, `a = D/D'`, `b = √(1-a²)`: on `(Ω × Ω, P ⊗ P)` put `Z(ω,ω') = X(ω)`

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Python twin of vernier/phase_model.h (BINARY B0): the template -> phase map of the two source models.
+"""Python twin of vernier/phase_model.h (ABI 5, binary sources): the template -> phase map of the two source models.
 
 ISOLATED     Phi/2pi = f t + fd t^2/2 + fdd t^3/6, t = tau - refTime
 BINARY_CIRC  Phi/2pi = f t_e, tau = t_e + R(t_e), R = a sin(Omega (t - T_asc)), Omega = 2 pi / P_orb (circular orbit,

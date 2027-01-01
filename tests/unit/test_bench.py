@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""PANEL: kernel call lists of the frozen panel, kernel probes on the real library, re-pricing, A/B verdicts,
+"""Kernel call lists of the frozen panel, kernel probes on the real library, re-pricing, A/B verdicts,
 variant choice, and the I9 machine block of run reports."""
 import copy
 import json
@@ -220,7 +220,7 @@ def test_key_importance_orders_by_share():
 
 
 def test_reference_score_gate_panel5():
-    """PANEL-5: on the reference CPU a price table measured with a reference score < 2.5 is invalid (host
+    """On the reference CPU a price table measured with a reference score < 2.5 is invalid (host
     contention passes the clock gate); a score not measured on the device (None) leaves the clock rule alone."""
     ds = bench.DeviceSession(bench.REF_DEVICE, log=lambda *a, **k: None)
     ds.readings = [{"khz": 4.0e6, "src": "worker"}, {"khz": 3.95e6, "src": "worker"}]

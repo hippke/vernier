@@ -8,7 +8,7 @@ import GwPaper.CgLimsup
 /-!
 # Cg: Kac-Rice inequality for the supremum of the 2F field over the box (frozen interface)
 
-Source: U5 PROOFS Lemma R1, U7 Theorem T; route of the
+Source: the U5 correlated-field notes, Lemma R1, U7 Theorem T; route of the
 proof: linear-perturbation argument + area formula (no Bulinskaya lemma, no S³ lift), see the design notes.
 Sub-design: `GwPaper/CgDefs.lean` (route and definitions) and the packages `Cg*.lean`; see
 the design notes of part Cg. The statement of `cg_kac_rice` is FROZEN.

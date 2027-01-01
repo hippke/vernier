@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 YEAR_SECONDS = 365.25 * 86400.0
 _TWO_PI = 2.0 * math.pi
@@ -54,6 +54,20 @@ def _parse_dec(value: float | str) -> float:
     return max(-_HALF_PI, min(_HALF_PI, rad))
 
 
+BOX_MODES = ("rect", "per_tile")
+
+# Default braking-index wedge, used for ``braking_index="default"``. n_hi = 7 is the
+# r-mode value and LVK's upper end (the wedge then contains Weave's / LVK's n in [2, 7] region); n_lo = 0 keeps the
+# measured long-term braking indices of young pulsars below 2 (Vela 1.4, J1734-3333 0.9, J1833-1034 1.86, B0540-69
+# 0.03 after 2011), which LVK's n_lo = 2 excludes.
+DEFAULT_BRAKING_INDEX = (0.0, 7.0)
+
+# Braking-index range of the age-consistent region when none is given: every constant n >= 0. The plan
+# needs a finite n_hi; 1e6 binds only where |fd| < 1e-6 f / tau (n_hi fd^2 / f < |fd| / tau + fd^2 / f).
+AGE_CONSISTENT_BRAKING_INDEX = (0.0, 1.0e6)
+REGIONS = ("age_consistent",)
+
+
 @dataclass(frozen=True)
 class Target:
     """Directed continuous-wave search target (sky position and frequency/spin-down box).
@@ -79,10 +93,21 @@ class Target:
         Explicit second frequency derivative bounds ``(fdd_lo, fdd_hi)`` in
         Hz/s^2. When ``fd`` is given and ``fdd`` is omitted, defaults to
         ``(0.0, 0.0)`` unless ``braking_index`` is given.
-    braking_index : tuple of (float, float), optional
+    braking_index : tuple of (float, float) or "default", optional
         Braking-index bounds ``(n_lo, n_hi)`` for ``fdd = n * fd^2 / f`` (e.g.,
-        ``(2.0, 7.0)``). Overrides the default ``k_hi = 5.0`` age rule when
-        paired with ``age_yr``.
+        ``(2.0, 7.0)``): the search region is the wedge ``n_lo fd^2 / f <= fdd <=
+        n_hi fd^2 / f`` inside the ``fd`` range. ``"default"`` selects
+        ``Target.DEFAULT_BRAKING_INDEX = (0.0, 7.0)``, which contains LVK's / Weave's
+        ``n in [2, 7]`` region and every source of an Einstein@Home-type age box whose
+        braking index lies in ``[0, 7]``; sources with ``n > 7`` or ``n < n_lo`` are not
+        searched (see docs/method.md, "Braking-index wedge"). Overrides the default
+        ``k_hi = 5.0`` age rule when paired with ``age_yr``; use ``box_mode="per_tile"``
+        (the wedge is clipped per frequency tile; with ``"rect"`` it is searched as its
+        bounding rectangle). ``None`` (default): the full age box.
+    braking_k_hi : float, optional
+        Age cap of a braking wedge, ``fdd <= braking_k_hi * f / tau^2`` (the wedge
+        intersected with the age box of that ``k_hi``; needs ``age_yr``). Useful with
+        large ``n_hi``, where the uncapped wedge extends beyond the age box.
     k_hi : float, default 5.0
         Upper dimensionless factor ``k_hi`` for the age-based ``fdd`` rule
         ``[0, k_hi * f / tau^2]``.
@@ -95,6 +120,26 @@ class Target:
         for Viterbi / max-plus track searches).
     name : str, optional
         Optional human-readable target name (e.g., ``"Cas A"``, ``"Vela Jr."``).
+    box_mode : {"rect", "per_tile"}, default "per_tile"
+        How the age / braking rules are tiled: ``"rect"`` searches the rectangle at ``f_hi`` in every frequency
+        tile; ``"per_tile"`` evaluates them at each tile's own upper frequency (the same physical sources, about
+        3x fewer templates on a 20-1500 Hz band).
+    braking_region : {"polytope", "curved"}, default "polytope"
+        With ``braking_index`` and ``box_mode="per_tile"``: the braking region inside each tile, either the convex
+        polytope of chord / tangent halfspaces or the exact curved region ``n_lo fd^2 / f <= fdd <=
+        n_hi fd^2 / f`` tested per lattice column (fewer templates on fdd-resolved banks; CPU only).
+    region : {None, "age_consistent"}, default None
+        ``"age_consistent"`` (opt-in, not a default): search only sources that spin down with a constant braking
+        index ``n >= 0`` and are at least ``min_age_yr`` old, i.e. ``0 <= fdd <= |fd| / tau_a + fd^2 / f``
+        (``tau_a = min_age_yr``) inside the age box's ``fd in [-f / tau, 0]``. About 12 % of an Einstein@Home-type
+        age box (``k_hi = 7``); it excludes sources whose second derivative is not explained by a constant braking
+        index at that age (glitch recovery, timing noise, variable ``n``, ``n < 0``, or younger than ``tau_a``), see
+        docs/method.md "Age-consistent region". Needs ``age_yr``; implies ``box_mode="per_tile"``; ``braking_index``
+        defaults to ``(0, 1e6)`` (all ``n >= 0``) and may narrow it (the region is then the wedge AND the age cap).
+        With ``braking_k_hi=k`` the lattice (anchor and tiling) is that of the ``k`` age box, so a design planned for
+        that age box searches a subset of its templates and keeps its certificate.
+    min_age_yr : float, optional
+        Minimum true age ``tau_a`` of the age-consistent region in years; default ``age_yr`` (the remnant age).
 
     Examples
     --------
@@ -111,9 +156,16 @@ class Target:
     fdd: tuple[float, float] | None = None
     braking_index: tuple[float, float] | None = None
     k_hi: float = 5.0
+    braking_k_hi: float | None = None
     ref_time: float | None = None
     wander: int | tuple[int, int] = 0
     name: str | None = None
+    box_mode: str = "per_tile"
+    braking_region: str = "polytope"
+    region: str | None = None
+    min_age_yr: float | None = None
+
+    DEFAULT_BRAKING_INDEX: ClassVar[tuple[float, float]] = DEFAULT_BRAKING_INDEX
 
     def __init__(
         self,
@@ -124,12 +176,39 @@ class Target:
         age_yr: float | None = None,
         fd: tuple[float, float] | None = None,
         fdd: tuple[float, float] | None = None,
-        braking_index: tuple[float, float] | None = None,
+        braking_index: tuple[float, float] | str | None = None,
         k_hi: float = 5.0,
+        braking_k_hi: float | None = None,
         ref_time: float | None = None,
         wander: int | tuple[int, int] = 0,
         name: str | None = None,
+        box_mode: str | None = None,
+        braking_region: str = "polytope",
+        region: str | None = None,
+        min_age_yr: float | None = None,
     ) -> None:
+        if region is not None and region not in REGIONS:
+            raise ValueError(f"region must be None or one of {REGIONS}, got {region!r}")
+        if region == "age_consistent":
+            if age_yr is None:
+                raise ValueError("region='age_consistent' needs age_yr (the fd range and the default min_age_yr)")
+            if fdd is not None:
+                raise ValueError("region='age_consistent' sets the fdd region: do not give fdd")
+            if box_mode not in (None, "per_tile"):
+                raise ValueError("region='age_consistent' needs box_mode='per_tile'")
+            box_mode = "per_tile"
+            if braking_index is None:
+                braking_index = AGE_CONSISTENT_BRAKING_INDEX
+        elif min_age_yr is not None:
+            raise ValueError("min_age_yr belongs to region='age_consistent'")
+        if box_mode is None:
+            box_mode = "per_tile"
+        if box_mode not in BOX_MODES:
+            raise ValueError(f"box_mode must be one of {BOX_MODES}, got {box_mode!r}")
+        if braking_region not in ("polytope", "curved"):
+            raise ValueError(f"braking_region must be 'polytope' or 'curved', got {braking_region!r}")
+        if braking_region == "curved" and (braking_index is None or box_mode != "per_tile"):
+            raise ValueError("braking_region='curved' needs braking_index and box_mode='per_tile'")
         ra_rad = _parse_ra(ra)
         dec_rad = _parse_dec(dec)
         if not isinstance(f, (tuple, list)) or len(f) != 2:
@@ -172,6 +251,10 @@ class Target:
         if braking_index is not None:
             if fdd_pair is not None:
                 raise ValueError("specify either fdd or braking_index, not both")
+            if isinstance(braking_index, str):
+                if braking_index != "default":
+                    raise ValueError(f"braking_index must be a (n_lo, n_hi) pair or 'default', got {braking_index!r}")
+                braking_index = DEFAULT_BRAKING_INDEX
             if not isinstance(braking_index, (tuple, list)) or len(braking_index) != 2:
                 raise ValueError(f"braking_index must be a (n_lo, n_hi) pair, got {braking_index!r}")
             n_lo, n_hi = float(braking_index[0]), float(braking_index[1])
@@ -182,6 +265,14 @@ class Target:
         k_hi_val = float(k_hi)
         if not (math.isfinite(k_hi_val) and k_hi_val > 0.0):
             raise ValueError(f"k_hi must be positive and finite, got {k_hi!r}")
+
+        bk_val: float | None = None
+        if braking_k_hi is not None:
+            if bi_pair is None or age_val is None:
+                raise ValueError("braking_k_hi caps a braking wedge: it needs braking_index and age_yr")
+            bk_val = float(braking_k_hi)
+            if not (math.isfinite(bk_val) and bk_val > 0.0):
+                raise ValueError(f"braking_k_hi must be positive and finite, got {braking_k_hi!r}")
 
         ref_val: float | None = None
         if ref_time is not None:
@@ -211,9 +302,21 @@ class Target:
         object.__setattr__(self, "fdd", fdd_pair)
         object.__setattr__(self, "braking_index", bi_pair)
         object.__setattr__(self, "k_hi", k_hi_val)
+        object.__setattr__(self, "braking_k_hi", bk_val)
         object.__setattr__(self, "ref_time", ref_val)
         object.__setattr__(self, "wander", w_val)
         object.__setattr__(self, "name", None if name is None else str(name))
+        object.__setattr__(self, "box_mode", box_mode)
+        object.__setattr__(self, "braking_region", braking_region)
+        ma_val: float | None = None
+        if region == "age_consistent":
+            if bi_pair is None or not (bi_pair[0] >= 0.0 and bi_pair[1] > bi_pair[0]):
+                raise ValueError("region='age_consistent' needs a braking_index with 0 <= n_lo < n_hi")
+            ma_val = float(min_age_yr) if min_age_yr is not None else age_val
+            if not (ma_val is not None and math.isfinite(ma_val) and ma_val > 0.0):
+                raise ValueError(f"min_age_yr must be positive and finite, got {min_age_yr!r}")
+        object.__setattr__(self, "region", region)
+        object.__setattr__(self, "min_age_yr", ma_val)
 
     @classmethod
     def from_degrees(
@@ -250,6 +353,7 @@ class Target:
         fd_spec = box["fd"]
         fdd_spec = box["fdd"]
         kw: dict[str, Any] = {"ref_time": float(box["ref_time_gps"]), "wander": wander, "name": name}
+        kw["box_mode"] = "per_tile" if box.get("rect_at_fmax") == "per_tile" else "rect"
         if fd_spec["rule"] == "age":
             kw["age_yr"] = float(fd_spec["tau_s"]) / YEAR_SECONDS
         else:
@@ -258,6 +362,17 @@ class Target:
             kw["fdd"] = (float(fdd_spec["lo"]), float(fdd_spec["hi"]))
         elif fdd_spec["rule"] == "braking":
             kw["braking_index"] = (float(fdd_spec["n_lo"]), float(fdd_spec["n_hi"]))
+            if fdd_spec.get("k_hi"):
+                if fd_spec["rule"] != "age":
+                    raise ValueError("a capped braking rule needs an age fd rule")
+                tc = float(fdd_spec.get("tau_s", fd_spec["tau_s"]))
+                # Target caps at its own age: k' = k (tau_fd / tau_cap)^2 gives the same cap k' f / tau_fd^2
+                kw["braking_k_hi"] = float(fdd_spec["k_hi"]) * (float(fd_spec["tau_s"]) / tc) ** 2
+            if fdd_spec.get("region", "polytope") == "curved":
+                kw["braking_region"] = "curved"
+            if fdd_spec.get("age_tau_s"):   # age-consistent region
+                kw["region"] = "age_consistent"
+                kw["min_age_yr"] = float(fdd_spec["age_tau_s"]) / YEAR_SECONDS
         elif fdd_spec["rule"] == "age":
             kw["k_hi"] = float(fdd_spec["k_hi"])
         return cls(float(sky["ra"]), float(sky["dec"]), f_pair, **kw)
@@ -290,7 +405,16 @@ class Target:
             fd_lo, fd_hi = self.fd_range
             fd_max = max(abs(fd_lo), abs(fd_hi))
             n_lo, n_hi = self.braking_index
-            return (n_lo * fd_max * fd_max / self.f[1], n_hi * fd_max * fd_max / self.f[1])
+            lo, hi = n_lo * fd_max * fd_max / self.f[1], n_hi * fd_max * fd_max / self.f[1]
+            if self.braking_k_hi is not None and self.age_yr is not None:
+                tau_s = self.age_yr * YEAR_SECONDS
+                cap = self.braking_k_hi * self.f[1] / (tau_s * tau_s)
+                lo, hi = min(lo, cap), min(hi, cap)
+            if self.min_age_yr is not None:   # age-consistent region: |fd| / tau_a + fd^2 / f at f_hi
+                ta = self.min_age_yr * YEAR_SECONDS
+                cap = fd_max / ta + fd_max * fd_max / self.f[1]
+                lo, hi = min(lo, cap), min(hi, cap)
+            return (lo, hi)
         if self.age_yr is not None:
             tau_s = self.age_yr * YEAR_SECONDS
             return (0.0, self.k_hi * self.f[1] / (tau_s * tau_s))
@@ -314,9 +438,14 @@ class Target:
             fdd=self.fdd,
             braking_index=self.braking_index,
             k_hi=self.k_hi,
+            braking_k_hi=self.braking_k_hi,
             ref_time=self.ref_time,
             wander=self.wander,
             name=self.name,
+            box_mode=self.box_mode,
+            braking_region=self.braking_region,
+            region=self.region,
+            min_age_yr=self.min_age_yr if self.region is not None else None,
         )
 
     def to_box(self, ref_time: float | None = None) -> dict[str, Any]:
@@ -337,6 +466,12 @@ class Target:
                 fdd_spec: dict[str, Any] = {"rule": "range", "lo": self.fdd[0], "hi": self.fdd[1]}
             elif self.braking_index is not None:
                 fdd_spec = {"rule": "braking", "n_lo": self.braking_index[0], "n_hi": self.braking_index[1]}
+                if self.braking_k_hi is not None:
+                    fdd_spec["k_hi"] = self.braking_k_hi
+                if self.braking_region == "curved":
+                    fdd_spec["region"] = "curved"
+                if self.min_age_yr is not None:   # age-consistent region
+                    fdd_spec["age_tau_s"] = self.min_age_yr * YEAR_SECONDS
             else:
                 fdd_spec = {"rule": "age", "k_hi": self.k_hi, "tau_s": tau_s}
         else:
@@ -346,6 +481,8 @@ class Target:
                 fdd_spec = {"rule": "range", "lo": self.fdd[0], "hi": self.fdd[1]}
             elif self.braking_index is not None:
                 fdd_spec = {"rule": "braking", "n_lo": self.braking_index[0], "n_hi": self.braking_index[1]}
+                if self.braking_region == "curved":
+                    fdd_spec["region"] = "curved"
             else:
                 fdd_spec = {"rule": "range", "lo": 0.0, "hi": 0.0}
         return {
@@ -354,7 +491,7 @@ class Target:
             "f": [self.f[0], self.f[1]],
             "fd": fd_spec,
             "fdd": fdd_spec,
-            "rect_at_fmax": True,
+            "rect_at_fmax": "per_tile" if self.box_mode == "per_tile" else True,
             "pad": "R2",
         }
 

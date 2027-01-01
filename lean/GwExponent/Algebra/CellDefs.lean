@@ -3,7 +3,7 @@ import GwExponent.Algebra.PipeDefs
 import GwExponent.Algebra.RereadDefs
 
 /-!
-# Part Cell: shared definitions (CELL.md, r53_night)
+# Part Cell: shared definitions (design notes `CELL.md`)
 
 Source: `CELL.md` sect. 1 (setting), 3 (posterior of a row event), 4 (rectangle re-cut),
 5 (dropping lemma), 6 (assembly, two passes in two orders). Everything is finite; all analytic inputs are explicit

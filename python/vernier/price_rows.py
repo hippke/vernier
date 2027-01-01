@@ -18,11 +18,16 @@ kernel "shared" (masked full-bank evaluation of an incoherent list stage, ns per
 Stage price c(T_k, N_k, phi_k, bank) = list or shared evaluation, whichever is cheaper (`stage_price`): the planner
 uses it through `plan_cost` (plan_wall_cost calls it when the table carries `price_rows`).
 """
+import contextlib
 import json
 import math
 from pathlib import Path
 
 SCHEMA = "vernier-price-rows/1"
+SEGCOMB_FAST_G_MAX = 32   # COH_SEGCOMB rec fast path (coh_segcomb.c) covers G <= 32
+# Shipped row tables, newest first: default_rows() returns the first one present. Older tables stay loadable by name
+# (load_named) so stored plans / reports priced with them reproduce.
+ROW_TABLES = ("rows-ref-r33.json", "rows-ref-r20.json", "rows-ref-mcfg.json")   # default_rows() (rebalance default) unchanged
 _DEFAULT_ROWS_CACHE = [None]
 
 
@@ -37,12 +42,21 @@ def default_rows():
     """Return the shipped wall-clock production rows (reference host wisdom refit), cached in memory."""
     if _DEFAULT_ROWS_CACHE[0] is None:
         base = Path(__file__).parent / "data" / "prices"
-        for name in ("rows-ref-r20.json", "rows-ref-mcfg.json"):
+        for name in ROW_TABLES:
             p = base / name
             if p.exists():
                 _DEFAULT_ROWS_CACHE[0] = load(p)
                 break
     return _DEFAULT_ROWS_CACHE[0]
+
+
+def load_named(name):
+    """A shipped row table by file name or version tag ('r33', 'r20', 'mcfg', 'rows-ref-r20.json')."""
+    nm = str(name)
+    if not nm.endswith(".json"):
+        nm = nm if nm.startswith("rows-ref-") else f"rows-ref-{nm}"
+        nm += ".json"
+    return load(Path(__file__).parent / "data" / "prices" / nm)
 
 
 def segcomb_variant_ns(rows_doc, variant, lattice, N, G, m_max=1, is_final=False):
@@ -61,7 +75,8 @@ def segcomb_variant_ns(rows_doc, variant, lattice, N, G, m_max=1, is_final=False
     m_f = max(1.0, float(m_max or 1))
     zfft = N_f * max(2.0, G_f) * math.log2(max(2.0, G_f)) / m_f
     ng3 = N_f * G_f if (G_i > 0 and (G_i & (G_i - 1)) != 0) else 0.0
-    xs = {"N": N_f, "NG": N_f * G_f, "NG3": ng3, "ZFFT": zfft, "NZ": N_f * zfft, "1": 1.0}
+    ng32 = N_f * G_f if G_i > SEGCOMB_FAST_G_MAX else 0.0
+    xs = {"N": N_f, "NG": N_f * G_f, "NG3": ng3, "NG_G32": ng32, "ZFFT": zfft, "NZ": N_f * zfft, "1": 1.0}
     m = r["model"]
     x1 = xs.get(m.get("x", "1"), 1.0)
     x2 = xs.get(m.get("x2"), 0.0) if m.get("x2") else 0.0
@@ -69,9 +84,80 @@ def segcomb_variant_ns(rows_doc, variant, lattice, N, G, m_max=1, is_final=False
     return row_ns(r, x1, x2, x3)
 
 
+def _is_mtf_plan(plan):
+    """True when `plan` belongs to the N3:MTF family (which waits on the executed stage-0 certification before production-row pricing)."""
+    meta = plan.get("meta") or {}
+    if meta.get("shape") == "mtf":
+        return True
+    fam = str(meta.get("family") or "")
+    return fam == "N3" or fam.startswith("N3:")
+
+
+def rows_apply(plan, scope="sc_bcc"):
+    """True when production rows price `plan` under rows_scope `scope`:
+      - "all": every plan;
+      - "sc_bcc": SC-BCC (stage 0 INCOH_DIRECT bcc on A3*) and coherent_prefix (stage 0 COH_SEGCOMB rec on A3*)
+        with fstat_seg providers only;
+      - "n2": non-MTF FFT-grid / rect_fmean families (fdmt_subcoh_zoom, ss_chain, azf_zoom, h, and generic fftgrid
+        plans; excludes N3:MTF which waits on the executed stage-0 certification);
+      - "sc_bcc+n2": union of "sc_bcc" and "n2"."""
+    if scope == "all":
+        return True
+    st = (plan.get("stages") or [None])[0]
+    if not st:
+        return False
+    comb, bank = st.get("combine") or {}, st.get("bank") or {}
+    lat = bank.get("lattice", bank.get("kind"))
+    if scope in ("n2", "sc_bcc+n2"):
+        if lat in ("fftgrid", "rect_fmean") and not _is_mtf_plan(plan):
+            return True
+        if scope == "n2":
+            return False
+    sc_bcc = comb.get("kind") == "INCOH_DIRECT" and comb.get("variant") == "bcc"
+    coh_prefix = comb.get("kind") == "COH_SEGCOMB" and comb.get("variant") == "rec"   # coherent_prefix (rows r77)
+    if not (sc_bcc or coh_prefix):
+        return False
+    if lat != "a3star":
+        return False
+    return all(sp.get("kind") == "fstat_seg" for sp in plan.get("spectra", []))
+
+
 def _lattice(st):
     b = st["bank"]
     return b.get("lattice", b["kind"]) if b["kind"] == "children" else b["kind"]
+
+
+# s0k kernel (the default kernel of the integer-stride sc_bcc stage 0, impls.s0k_stage_q0): measured stage-0 combine time
+# ratio s0k / previous kernels per regime (reference host EPYC 4565P, AVX-512BW, 1 thread, sc_bcc k0 slices).
+# Applied to the stage's combine price (the code-copy fill is inside the measured ratio); impl
+# "ref" (knob s0k=False) prices the previous kernels. Rows fitted on s0k timings should set the factor to 1.
+# Opt-in (planner knob {"s0k_price": True}, context manager s0k_price_set): with it the planner's rebalance and price-rows
+# costs see the faster stage 0 (moves sc_bcc rebalance results, e.g. the 1e10 core_s pick's mu0 / q0, same D); without
+# it (default) prices are those of the previous kernels, as fitted in the shipped price rows.
+S0K_COMBINE_FACTOR = {"a3star": 0.38, "a3star:q2": 0.66, "a3star:q3": 0.66}
+_S0K_PRICE = False
+
+
+@contextlib.contextmanager
+def s0k_price_set(on):
+    """Temporarily apply (True) or not (False, the default) S0K_COMBINE_FACTOR in plan_cost."""
+    global _S0K_PRICE
+    old = _S0K_PRICE
+    _S0K_PRICE = bool(on)
+    try:
+        yield
+    finally:
+        _S0K_PRICE = old
+
+
+def s0k_combine_factor(plan, k, force=None):
+    """Price factor of stage k's combine for the s0k kernel (1.0 when the stage's kernel is not s0k or the s0k price
+    option is off; force=True/False overrides the option)."""
+    from . import impls as _impls
+    on = _S0K_PRICE if force is None else bool(force)
+    if not on or not _impls.s0k_stage_q0(plan["stages"][k]):
+        return 1.0
+    return float(S0K_COMBINE_FACTOR.get(stage_key(plan, k)[3], 1.0))
 
 
 def stage_key(plan, k):
@@ -107,6 +193,30 @@ def children_key(plan, k):
     return "children", _lattice(st), "list", "last" if k == len(plan["stages"]) - 1 else "inner"
 
 
+def exec_res_col_factor(plan, k, r):
+    """Per-template multiplier of a combine row: (P / 4) ** model.p_exp for the provider oversampling P the
+    stage reads, times cc ** model.cc_exp for the exec_res fd-column multiplier (meta.exec_res.cc) on stages that read
+    the coarse (power) provider (rows r77; fitted on reference-host slices of SC-BCC designs with cc = 1, 2, 4
+    and P = 2-16). Rows without these fields: 1.0."""
+    st = plan["stages"][k]
+    sp = next((s for s in plan["spectra"] if s["id"] == st["spectra"]), {})
+    f = 1.0
+    pe = float(r["model"].get("p_exp", 0.0) or 0.0)
+    if pe != 0.0:   # rows r77: per-template cost grows with the provider oversampling P (row length), (P / 4) ** p_exp
+        f *= (float(sp.get("P", 4)) / 4.0) ** pe
+    ph = float(r["model"].get("p_exp_hi", 0.0) or 0.0)
+    if ph != 0.0:   # rows r77: steeper above P = 8 (coherent_prefix fine providers at P = 16), max(1, P / 8) ** p_exp_hi
+        f *= max(1.0, float(sp.get("P", 4)) / 8.0) ** ph
+    e = float(r["model"].get("cc_exp", 0.0) or 0.0)
+    if e == 0.0:
+        return f
+    xr = (plan.get("meta") or {}).get("exec_res") or {}
+    cc = float(xr.get("cc", 1) or 1)
+    if cc == 1.0:
+        return f
+    return f * (cc ** e if sp.get("emit", "power") == "power" else 1.0)
+
+
 def x_value(x, plan, k, q=None, phi=None):
     st = plan["stages"][k]
     if x in ("ZFFT", "NZ"):   # FFT work per parent shared over its window: N G log2 G / m_max (xfft); NZ = N x that
@@ -120,6 +230,14 @@ def x_value(x, plan, k, q=None, phi=None):
         return float(st["N"]) * float(st["combine"].get("G", 1))
     if x == "q":
         return float(q or 0.0)
+    if x == "NG_G32":   # rec on A3* children: N G again when G is outside the G <= 32 fast path (rows r33)
+        G = int(st["combine"].get("G", 1))
+        return float(st["N"]) * float(G) if G > SEGCOMB_FAST_G_MAX else 0.0
+    if x == "NG_G32N":   # rows r77: the G > 32 slow path costs extra N G only for N > 1 (N = 1 finals stay on N G)
+        G = int(st["combine"].get("G", 1))
+        return float(st["N"]) * float(G) if (G > SEGCOMB_FAST_G_MAX and int(st["N"]) > 1) else 0.0
+    if x == "G":   # children rows: enumeration cost per child grows with the G of the stage (rows r33)
+        return float(st["combine"].get("G", 1))
     if x == "NG3":   # xfft: N G when the per-parent FFT length G is not a power of two (radix-3 / mixed FFTW plans)
         G = int(st["combine"].get("G", 1))
         return float(st["N"]) * float(G) if (G > 0 and (G & (G - 1)) != 0) else 0.0
@@ -170,12 +288,12 @@ def stage_price(rows, kind, variant, regime, N, G=1, phi=None, cells=None, n_tpl
                 last=False, q=None, lattice="fftgrid", full_ns_term=None, merge=None, n_parent=None):
     """c(T_k, N_k, phi_k, bank) of one list stage in seconds: dict(list=..., shared=..., best=..., parts).
     T_k enters through the shape (N, G) and the spectra row of the stage, not here. phi = n_tpl / cells.
-    The shared option (SHARED1) exists only for incoherent list stages on an FFT grid (stage_price -> None else)."""
+    The shared option exists only for incoherent list stages on an FFT grid (stage_price -> None else)."""
     xs = {"N": float(N), "NG": float(N) * float(G), "q": float(q or 0.0), "1": 1.0}
     r = _match(rows, kind, variant, "list", regime)
     comb = (n_tpl or 0.0) * row_ns(r, xs[r["model"]["x"]]) * 1e-9 if r else None
     rc = _match(rows, "children", lattice, "list", "last" if last else "inner")
-    ch = (n_child or 0.0) * row_ns(rc, 1.0) * 1e-9 if rc else 0.0
+    ch = (n_child or 0.0) * row_ns(rc, float(G) if rc and rc["model"].get("x") == "G" else 1.0) * 1e-9 if rc else 0.0
     rs = _match(rows, "select", "*", "list", "*")
     sel = 0.0
     if rs:
@@ -188,7 +306,7 @@ def stage_price(rows, kind, variant, regime, N, G=1, phi=None, cells=None, n_tpl
             ns_cell = row_ns(rsh, float(N))
             m = rsh["model"]
             if "parent_ns" in m:
-                # SHARED1 (perf/shared1): full pass over the stage's clip box G (M_k cells x N terms) + parent pass
+                # shared option: full pass over the stage's clip box G (M_k cells x N terms) + parent pass
                 # (mask built per stage k-1 survivor, no children enumerated) + per stage-k survivor records;
                 # select of the stage is the same in both evaluations
                 par = (float(m["parent_ns"]) * float(n_parent or 0.0) + float(m.get("surv_ns", 0.0)) * float(n_surv or 0.0)) * 1e-9
@@ -321,13 +439,18 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
             r = _match(rows, "children", lat, "list", regime)
             n = chl[k]
             if r is not None:
-                ns, unit, src = row_ns(r, 1.0), "child", "row"
+                ns, unit, src = row_ns(r, x_value(r["model"].get("x", "1"), plan, k)), "child", "row"
         elif gk in ("INCOH_DIRECT", "INCOH_TREE", "COH_SEGCOMB", "COH_DIRECT", "MAXPLUS_TRACK"):
             kind, var, scope, regime = stage_key(plan, k)
             r = _match(rows, kind, var, scope, regime)
             if r is None and kind == "INCOH_DIRECT" and scope == "list" and regime == "a3star":
                 # Backward compatibility with older row files lacking the dedicated a3star list row
                 r = _match(rows, kind, var, scope, "strips")
+            if r is None and kind == "INCOH_DIRECT" and regime.startswith("a3star:q"):
+                # Strided stage-0 banks above the fitted q0 classes (exec_res pc x2 on q0 = 3 -> q0 = 6)
+                # take the widest fitted stride class (q4+, rows r77) instead of the probe price; row files without it
+                # (r33 and older) keep their behaviour
+                r = _match(rows, kind, var, scope, "a3star:q4")
             n = tpl[k]
             if r is not None:
                 q = srv[k] / max(1.0, tpl[k])
@@ -338,7 +461,7 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
                 x1 = (float(ns) if unit == "template" and ns is not None else None) if r["model"]["x"] == "probe" \
                     else x_value(r["model"]["x"], plan, k, q=q, phi=phi_k)
                 if x1 is not None:
-                    ns, unit, src = row_ns(r, x1, x2, x3), "template", "row"
+                    ns, unit, src = row_ns(r, x1, x2, x3) * exec_res_col_factor(plan, k, r), "template", "row"
             elif unit != "template" and ns is not None:
                 n = float(g["units"].get(unit, 0.0))
         if gk == "pass" and r is not None and r["model"].get("n") == "exec_pass" and (count_mode != "pricewm" or cps is not None):
@@ -359,6 +482,13 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
                     per[kk]["s"] += s
                     break
         else:
+            if gk != "children" and k is not None:
+                # s0k kernel (1.0 unless the stage names impl "s0k"); rows measured with s0k (s0k_in_rows, rows s3) carry it
+                f_s0k = 1.0 if (isinstance(rows_doc, dict) and rows_doc.get("s0k_in_rows")) else s0k_combine_factor(plan, k)
+                if f_s0k != 1.0:
+                    s *= f_s0k
+                    g2["s"] = s
+                    g2["s0k_factor"] = f_s0k
             per[k]["parts"][gk if gk == "children" else "combine"] = s
             per[k]["s"] += s
     rs = _match(rows, "select", "*", "*", "*")
@@ -372,18 +502,21 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
         per[k]["s"] += s
         out_groups.append({"kernel": "select", "variant": "*", "stage": k, "unit": "template+survivor",
                            "n": tpl[k], "ns": None, "s": s, "src": "row"})
-    # shared option (SHARED1) per incoherent list stage on an FFT grid
+    # shared option per incoherent list stage on an FFT grid
     shared = []
     if True:
         for k in range(1, n_st):
             kind, var, scope, regime = stage_key(plan, k)
             if kind != "INCOH_DIRECT" or scope != "list" or _lattice(stages[k]) != "fftgrid":
                 continue
-            try:
-                M, _ = SD.grid_cells(plan, k, est=est, n_tiles=tc["n_tiles"])
-            except Exception:  # noqa: BLE001
-                continue
-            M_all = M * float(tc["n_tiles"]) if cps is None else M
+            if cps is None and kgrid[k] is not None and float(kgrid[k]) > 0.0:
+                M_all = float(kgrid[k])
+            else:
+                try:
+                    M, _ = SD.grid_cells(plan, k, est=est, n_tiles=tc["n_tiles"])
+                except Exception:  # noqa: BLE001
+                    continue
+                M_all = M * float(tc["n_tiles"]) if cps is None else M
             sp = stage_price(rows, kind, var, regime, int(stages[k]["N"]), phi=tpl[k] / max(1.0, M_all),
                              cells=M_all, n_tpl=tpl[k], n_child=chl[k], n_surv=srv[k],
                              last=(k == n_st - 1), lattice="fftgrid", n_parent=srv[k - 1])
@@ -397,7 +530,7 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
     tile_fixed = None
     tile_ws = None
     if (tc["n_fd"] > 1 or tc["n_fdd"] > 1) and cps is None:
-        # PLANTILE: fd / fdd-tiled plans price their fixed per-tile part by the calibrated law (rows over-price it ~3.5x)
+        # fd / fdd-tiled plans price their fixed per-tile part by the calibrated law (rows over-price it ~3.5x)
         old_fixed = pre["pass"] + pre["spectra"]
         new_fixed = float(tc["n_tiles"]) * TILE_FIXED_A_S + TILE_FIXED_B * old_fixed
         scale = new_fixed / old_fixed if old_fixed > 0.0 else 0.0
@@ -411,7 +544,7 @@ def plan_cost(plan, table, rows_doc, counters=None, allow_shared=False, geo_scal
             pre["pass"] = new_fixed
         tile_fixed = {"n_tiles": float(tc["n_tiles"]), "rows_s": old_fixed, "fixed_s": new_fixed}
         # Stage-0 INCOH_DIRECT full-bank working-set multiplier (L2/L3 active sweep + fdd column spread)
-        tw = tile_working_set(plan, tc=tc)
+        tw = tile_working_set(plan, tc=tc) if (rows_doc.get("tile_ws", True) if isinstance(rows_doc, dict) else True) else None
         if tw is not None and tw["mult"] != 1.0 and n_st > 0:
             st0_comb = per[0]["parts"].get("combine", 0.0)
             if st0_comb > 0.0:

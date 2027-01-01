@@ -8,7 +8,7 @@ import GwPaper.TgWindowCS
 # Tg: the constants of the segment-amplitude tables (R8, N2, R3, interbinning)
 
 Sub-part Tg (group Ct), package `TgAmpConst`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S4 and sect. 4 (interbin envelope `sqrt 2 cos(pi u)`), N2 PROOFS SC-A item 3, R3 Lemma M.
+Source: the R8 segment-law notes, Lemma S4 and sect. 4 (interbin envelope `sqrt 2 cos(pi u)`), the N2-family notes SC-A item 3, R3 Lemma M.
 
 ## Statement
 * R8: `‖A(x,y) - A(x',y')‖ ≤ (π/2)|x-x'| + (π/12)|y-y'|` for the rectangular window (`c = 0`).

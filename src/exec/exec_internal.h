@@ -62,12 +62,23 @@ struct vn_plan {
     int64_t max_ram_bytes;                 /* cost.max_ram_bytes, 0 if absent */
     int32_t uncertifiable;                 /* empirical selector or drop_lowest cap */
     int32_t *seglists;                     /* storage of every segments.list (owned) */
+    /* Per-tile boxes with fd tiling cut each f tile's own fd range into n_fd(i_f) = ceil(H(i_f) / dfd) cells,
+       so tile ids are f-major with a variable cell count: pt_off[i_f] = first tile id of f tile i_f (n_f + 1 entries,
+       owned; NULL when the tiling is the regular grid) */
+    int64_t *pt_off;
+    int64_t pt_nf;
 };
+/* Per-tile boxes: build p->pt_off (plan decoder, after derive); VN_OK also when not needed */
+vn_status vn_x_per_tile_offsets(vn_plan *p);
 
 /* Thread-local message of the last plan or execution error (empty if none). Not part of the frozen ABI. */
 const char *vn_x_last_error(void);
 void vn_x_set_error(const char *fmt, ...);
 void vn_x_clear_error(void);
+
+/* Intra-tile arena chunk pool bracket (CPU-only, 100% drained on tile exit; src/core/arena.c). */
+void vn_x_arena_tile_begin(size_t max_bytes);
+void vn_x_arena_tile_end(void);
 
 /* ---- primitive table ------------------------------------------------------------------------------------------- */
 typedef struct {
@@ -145,7 +156,21 @@ typedef struct {
     double cosi;        /* cos(iota) in [-1, 1] */
     double psi;         /* polarisation angle [rad] */
     double phi0;        /* initial phase at ref_time_gps [rad] */
+    /* Test/injection-only signal-model extensions (opt-in): fddd = 0 and n_dphi = 0 reproduce the
+     * cubic injector bit for bit.  The search phase model stays cubic; these terms only perturb injected signals. */
+    double fddd;        /* third spin-down at ref_time_gps [Hz/s^3]: adds fddd t^4 / 24 cycles */
+    const double *dphi; /* optional extra GW phase [rad] tabulated on t = dphi_t0 + i dphi_dt (t relative to
+                         * ref_time_gps, SSB time), linear interpolation, clamped to the end values */
+    int64_t n_dphi;
+    double dphi_t0, dphi_dt;
 } vn_x_injection;
+
+/* 1 if any injection uses the test-only extensions (fddd or a phase table). */
+static inline int vn_x_injection_extended(const vn_x_injection *inj, int32_t n_inj) {
+    for (int32_t q = 0; inj && q < n_inj; q++)
+        if (inj[q].fddd != 0.0 || (inj[q].dphi && inj[q].n_dphi > 0)) return 1;
+    return 0;
+}
 
 typedef struct {
     const char *prep_cache_dir;   /* NULL = off; directory storing tile band-series cache files */
@@ -301,10 +326,56 @@ vn_status vn_x_data_span(const vn_data *d, double *t_lo, double *t_hi);
 vn_status vn_x_prep_bandseries_span(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
                                     const vn_tile_geom *tile, double t_lo_gps, double t_hi_gps,
                                     vn_arena *arena, vn_bandseries *out, vn_counters *cnt);
+vn_status vn_x_prep_bandseries_span_mode(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                         const vn_tile_geom *tile, double t_lo_gps, double t_hi_gps, int mode,
+                                         vn_arena *arena, vn_bandseries *out, vn_counters *cnt);
+vn_status vn_x_data_ssb_span(const vn_data *d, double *tau_lo, double *tau_hi);
+vn_status vn_x_base_window_span(const vn_data *d, double w_lo, double w_hi, double *lo, double *hi);
+int vn_x_plan_block_span(const vn_plan *p, double *lo, double *hi);
+/* Planned partition of a provider: segments [x0 + g T_seg, x0 + (g + 1) T_seg) relative to refTime, g < n_total, on a band
+ * series [t0, t0 + T_bs] (GPS); selected: list[0 .. n_sel) or g0 .. g0 + n_sel - 1; full = one segment over the whole
+ * series (plan.c). The single C derivation of this geometry from the plan. 0 on a plan without window / T_seg. */
+typedef struct {
+    double T_bs, t0, x0;
+    int64_t n_total, n_sel, g0;
+    const int32_t *list;
+    int full;
+} vn_x_partition;
+int vn_x_provider_partition(const vn_plan *p, const vn_spectra_spec *sp, vn_x_partition *q);
+/* Band-series grid without preparing it (bandseries.c), resolved segment sample ranges (spectra.c), and the
+ * GPS edges of a provider's segments on a tile's base band series (exec.c). */
+vn_status vn_x_bandseries_grid(const vn_data *d, const vn_prep_spec *spec, const vn_box *box, const vn_tile_geom *tile,
+                               int mode, double t_lo_gps, double t_hi_gps, double *t0_out, int64_t *n_samp_out,
+                               double *dt_out);
+int32_t vn_x_spectra_segment_ranges(const vn_spectra_spec *spec, const vn_bandseries *bs, int64_t *j0, int64_t *j1,
+                                    int32_t cap);
+int32_t vn_x_plan_segments(const vn_plan *p, const vn_data *d, int64_t tile, int32_t spectra, double *t_lo,
+                           double *t_hi, int32_t cap);
 /* Internal lazy spectra with explicit per-column (fd, fdd) offsets (src/spectra/spectra.c). */
 vn_status vn_x_spectra_lazy_cols(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,
                                  const vn_spectra_request *req, int64_t n_req,
                                  const double *col_fd, const double *col_fdd, int32_t n_col_override,
                                  vn_arena *arena, vn_segspectra *out, vn_counters *cnt);
+
+/* F-stat stream: group-streamed fstat_seg spectra in L3 + streamed COH_SEGCOMB/rec. */
+typedef struct vn_fstat_stream_ctx vn_fstat_stream_ctx;
+typedef vn_status (*vn_seg_stream_fill_fn)(void *fill_ctx, int32_t s_lo, int32_t s_hi,
+                                           const uint8_t *col_mask, const int64_t *slot_lo, const int64_t *slot_hi,
+                                           const uint64_t *bin_mask_all, int64_t bin_mask_words,
+                                           float *blk_data, vn_counters *cnt);
+vn_status vn_spec_fstat_stream_init(const vn_spectra_spec *spec, const vn_bandseries *bs, const vn_tile_geom *tile,
+                                    const vn_rng_stream *rng, vn_arena *meta_arena, vn_segspectra *sp_meta,
+                                    int32_t max_blk_segs, vn_fstat_stream_ctx **ctx_out,
+                                    float **blk_data_out, size_t *blk_bytes_out);
+vn_status vn_spec_fstat_stream_fill(vn_fstat_stream_ctx *ctx, int32_t s_lo, int32_t s_hi,
+                                    const uint8_t *col_mask, const int64_t *slot_lo, const int64_t *slot_hi,
+                                    const uint64_t *bin_mask_all, int64_t bin_mask_words,
+                                    float *blk_data, vn_counters *cnt);
+void vn_spec_fstat_stream_free(vn_fstat_stream_ctx *ctx);
+vn_status vn_x_coh_segcomb_list_stream(const vn_combine_spec *spec, const vn_segspectra *sp_meta,
+                                       const vn_templates *tpl, const int64_t *batch_offs, int64_t n_batches,
+                                       float *stat, vn_seg_stream_fill_fn fill_fn, void *fill_ctx,
+                                       float *blk_data, int32_t blk_seg_cap, int prune_en,
+                                       vn_counters *cnt, double *sp_ns_out, double *cb_ns_out);
 
 #endif /* VN_EXEC_INTERNAL_H */

@@ -34,6 +34,10 @@ const char *vn_x_last_error(void);
 typedef struct {
     double f, fd, fdd;
     double h0, cosi, psi, phi0;
+    double fddd;
+    const double *dphi;
+    int64_t n_dphi;
+    double dphi_t0, dphi_dt;
 } vn_x_injection;
 typedef struct {
     const char *prep_cache_dir;
@@ -304,6 +308,42 @@ class LowLevel:
         return exec_global_surv_dedup(self.path)
 
 
+_SEGS_CACHE = {}
+
+
+def plan_segments(ll, plan, data, tile, spectra):
+    """GPS edges ``[(t_lo, t_hi), ...]`` of the segments that provider ``spectra`` resolves on the base band series of
+    ``tile`` (exec.c ``vn_x_plan_segments``), for a :class:`Plan` and :class:`Data` of the LowLevel ``ll``.
+    Probed through ctypes like :func:`exec_global_surv_dedup`, so the cdef (and older libraries) stay unchanged.
+    None if the library lacks the hook or refuses the geometry."""
+    p = Path(ll.path).resolve()
+    st = p.stat()
+    key = (str(p), st.st_mtime_ns, st.st_size)
+    fn = _SEGS_CACHE.get(key, False)
+    if fn is False:
+        try:
+            fn = getattr(ctypes.CDLL(str(p)), "vn_x_plan_segments", None)
+            if fn is not None:
+                fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32,
+                               ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_int32]
+                fn.restype = ctypes.c_int32
+        except OSError:
+            fn = None
+        _SEGS_CACHE[key] = fn
+    if fn is None:
+        return None
+    pp = int(ll.ffi.cast("uintptr_t", plan.ptr))
+    dp = int(ll.ffi.cast("uintptr_t", data.ptr))
+    n = int(fn(pp, dp, int(tile), int(spectra), None, None, 0))
+    if n < 1:
+        return None
+    lo = (ctypes.c_double * n)()
+    hi = (ctypes.c_double * n)()
+    if int(fn(pp, dp, int(tile), int(spectra), lo, hi, n)) != n:
+        return None
+    return [(float(lo[i]), float(hi[i])) for i in range(n)]
+
+
 _DEDUP_CAP_CACHE = {}
 
 
@@ -341,7 +381,8 @@ def _api_source():
             "int vn_x_tile_result_resumed(const vn_tile_result *r);\n"
             "int vn_x_tile_result_pass_reused(const vn_tile_result *r);\n"
             "const char *vn_x_last_error(void);\n"
-            "typedef struct { double f, fd, fdd; double h0, cosi, psi, phi0; } vn_x_injection;\n"
+            "typedef struct { double f, fd, fdd; double h0, cosi, psi, phi0; double fddd; const double *dphi; "
+            "int64_t n_dphi; double dphi_t0, dphi_dt; } vn_x_injection;\n"
             "typedef struct { const char *prep_cache_dir; const char *base_content_sha; "
             "const vn_x_injection *inject; int32_t n_inject; int32_t pass_reused; } vn_x_exec_w2;\n"
             "vn_status vn_x_execute_tile_w2(const vn_plan *p, const vn_data *d, int64_t tile, "
@@ -494,7 +535,7 @@ class Plan:
         t = {"id": g.id, "f": list(g.f), "fd": list(g.fd), "fdd": list(g.fdd), "f_c": g.f_c, "fd_c": g.fd_c,
              "fdd_c": g.fdd_c, "band_hz": g.band_hz, "read_lo_hz": g.read_lo_hz, "read_hi_hz": g.read_hi_hz,
              "sky_patch": g.sky_patch}
-        if g.porb_c > 0:  # ABI 5 (BINARY B0): orbital cell of a binary_circ tile
+        if g.porb_c > 0:  # ABI 5 (binary sources): orbital cell of a binary_circ tile
             t.update({"orb_a": list(g.orb_a), "orb_tasc": list(g.orb_tasc), "orb_porb": list(g.orb_porb),
                       "a_c": g.a_c, "tasc_c": g.tasc_c, "porb_c": g.porb_c})
         return t
@@ -635,6 +676,17 @@ def _build_exec_opts(ll, nthreads=0, arena_bytes=0, flags=0, cert_plan_sha256=No
                 injs[i].cosi = float(x["cosi"])
                 injs[i].psi = float(x["psi"])
                 injs[i].phi0 = float(x["phi0"])
+                # test/injection-only extensions (opt-in; absent = cubic injector, bit-identical)
+                injs[i].fddd = float(x.get("fddd", x.get("f3dot", 0.0)))
+                if x.get("dphi") is not None and len(x["dphi"]) > 0:
+                    tab = np.ascontiguousarray(x["dphi"], dtype=np.float64)
+                    buf = ffi.new("double[]", len(tab))
+                    ffi.memmove(buf, ffi.from_buffer(tab), tab.nbytes)
+                    keep.append(buf)
+                    injs[i].dphi = buf
+                    injs[i].n_dphi = len(tab)
+                    injs[i].dphi_t0 = float(x["dphi_t0"])
+                    injs[i].dphi_dt = float(x["dphi_dt"])
             keep.append(injs)
             w2.inject = injs
             w2.n_inject = len(inject)

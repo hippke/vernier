@@ -14,7 +14,7 @@
 static double sinc_pi(double x) { return fabs(x) < 1e-12 ? 1.0 : sin(M_PI * x) / (M_PI * x); }
 
 /* Gaussian elimination with partial pivoting, split into a factorisation of the (rhs-independent) matrix and a
- * replay on each right-hand side (K1-LOWPASS): the table builders solve 256-513 systems with the same Gram matrix G,
+ * replay on each right-hand side: the table builders solve 256-513 systems with the same Gram matrix G,
  * and the pivots, multipliers and upper triangle of the augmented elimination never depend on the rhs column. The
  * replay applies exactly the operations of the former per-rhs elimination, in the same order (row swap of b at step
  * c, b[r] -= f_rc b[c] for r > c, then back substitution), so every table entry is bit-identical (n <= MAXTAP). */
@@ -87,6 +87,7 @@ typedef struct {
     int32_t ntap;
     double fmax;
     vn_wls_row *rows;
+    vn_wls_row512 *rows512;
 } wls_fast_cache_entry;
 
 static wls_fast_cache_entry *g_wls_fast_cache = NULL;
@@ -94,7 +95,10 @@ static int g_wls_fast_n = 0;
 static int g_wls_fast_cap = 0;
 
 static void __attribute__((destructor)) wls_fast_cache_cleanup(void) {
-    for (int i = 0; i < g_wls_fast_n; i++) free(g_wls_fast_cache[i].rows);
+    for (int i = 0; i < g_wls_fast_n; i++) {
+        free(g_wls_fast_cache[i].rows);
+        free(g_wls_fast_cache[i].rows512);
+    }
     free(g_wls_fast_cache);
     g_wls_fast_cache = NULL;
     g_wls_fast_n = 0;
@@ -197,8 +201,62 @@ vn_status vn__wls_fast_table(int32_t ntap, double fmax, const vn_wls_row **rows_
     g_wls_fast_cache[g_wls_fast_n].ntap = ntap;
     g_wls_fast_cache[g_wls_fast_n].fmax = fmax;
     g_wls_fast_cache[g_wls_fast_n].rows = rows;
+    g_wls_fast_cache[g_wls_fast_n].rows512 = NULL;
     g_wls_fast_n++;
     *rows_out = rows;
+    vn_x_fftw_unlock();
+    return VN_OK;
+}
+
+vn_status vn__wls_fast_table_512(int32_t ntap, double fmax, const vn_wls_row512 **rows_out) {
+    if (!rows_out) return VN_EINVAL;
+    const vn_wls_row *base = NULL;
+    vn_status st = vn__wls_fast_table(ntap, fmax, &base);
+    if (st != VN_OK) return st;
+    vn_x_fftw_lock();
+    int idx = -1;
+    for (int i = 0; i < g_wls_fast_n; i++) {
+        if (g_wls_fast_cache[i].ntap == ntap && fabs(g_wls_fast_cache[i].fmax - fmax) < 1e-12) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) { vn_x_fftw_unlock(); return VN_EINTERNAL; }
+    if (g_wls_fast_cache[idx].rows512) {
+        *rows_out = g_wls_fast_cache[idx].rows512;
+        vn_x_fftw_unlock();
+        return VN_OK;
+    }
+    void *mem = NULL;
+    if (posix_memalign(&mem, VN_ALIGN, sizeof(vn_wls_row512) * VN_WLS_FAST_QT) != 0 || !mem) {
+        vn_x_fftw_unlock();
+        return VN_ENOMEM;
+    }
+    vn_wls_row512 *r5 = (vn_wls_row512 *)mem;
+    memset(r5, 0, sizeof(vn_wls_row512) * VN_WLS_FAST_QT);
+    static const int p8[8] = {0, 1, 4, 5, 2, 3, 6, 7};
+    for (int q = 0; q < VN_WLS_FAST_QT; q++) {
+        const vn_wls_row *rw = &base[q];
+        for (int t = 0; t < 8; t++) {
+            int g = t >> 2, j = (t & 3) << 1;
+            r5[q].k0[2 * t] = rw->c[g].k0[j];
+            r5[q].dk[2 * t] = rw->c[g].dk[j];
+        }
+        if (ntap <= 12) {
+            for (int t = 0; t < 4; t++) {
+                r5[q].k0[2 * t + 1] = rw->c[2].k0[2 * t];
+                r5[q].dk[2 * t + 1] = rw->c[2].dk[2 * t];
+            }
+        } else {
+            for (int t = 0; t < 8; t++) {
+                int pi = p8[t];
+                r5[q].k0[2 * t + 1] = rw->c[2].k0[pi];
+                r5[q].dk[2 * t + 1] = rw->c[2].dk[pi];
+            }
+        }
+    }
+    g_wls_fast_cache[idx].rows512 = r5;
+    *rows_out = r5;
     vn_x_fftw_unlock();
     return VN_OK;
 }

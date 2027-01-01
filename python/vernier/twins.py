@@ -25,6 +25,7 @@ counts. Adapters of the rounds' evaluators (N1-N4, R2, R13) write this block; it
 adapter convention. A certificate records which source each stage law came from (`miss[k].capture_lemma`).
 """
 import math
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -295,11 +296,16 @@ def law_bernstein(mu, V, M=1.0, b=1.0, dgrid=None, cell_w=None, margin=True, che
     return law_tail_bound(rb, pb, cell_w=cell_w, lemma=lemma, offset_law=offset_law)
 
 
+def _tb_stride_mu(stage, mu=None):
+    from .twins_bank import stride_mu
+    return stride_mu(stage, mu)
+
+
 def law_from_spec(spec, stage):
     """Law from a `meta.model.stages[k].law` entry."""
     kind = spec["kind"]
     if kind == "lattice":
-        return law_lattice(spec.get("mu", stage["bank"].get("mu")), spec.get("sigma", 0.0),
+        return law_lattice(_tb_stride_mu(stage, spec.get("mu", stage["bank"].get("mu"))), spec.get("sigma", 0.0),
                            spec.get("lattice", "a3star"), spec.get("n", 400),
                            lemma=spec.get("lemma", "SC-BCC (N4) / R2 lattice mismatch"))
     if kind == "atoms":
@@ -398,6 +404,9 @@ class StageModel:
     K_tile: float = None             # bound on the templates of any one tile (cert survivor_bounds, B5)
     fp16_rel_err: float = 0.0        # APPROXIMATE centred fp16 storage error bound eps_k (0.0 for fp32)
     dof_miss: int = None             # gap-aware law (gap_law): dof of the covered segments for the miss (null: dof)
+    stat: str = "2f"                 # COH_SEGCOMB block statistic ("2f" or "lmax2", lmax_law.py)
+    kappa: float = 1.0               # alignment factor of the lmax2 projection bound (L already scaled by it)
+    am_psi: object = None            # psi-cell AM law (am_capture.PsiCells): miss = cell mixture, factors <= 1
 
     @property
     def dof_power(self):
@@ -437,6 +446,8 @@ class LadderModel:
     surv_rule: str = "min"           # "min" | "tail" (Q14 hSv) | "correlated" (SVD twin) | "correlated_bound" (arb UB)
     pass_mismatch: float = 0.0       # PASS-1: power loss bound of the resampler, already applied to snr_rate
     plan_ref: dict = field(default=None, repr=False)   # source vernier-plan/1 dict (for correlated survivor twin)
+    antenna_ab: list = field(default_factory=list)     # per 'ab' (2-dof) stage the certified retained fraction record
+    antenna_f: list = field(default_factory=list)      # per antenna 'f' stage the window factor record
 
     # ---- float evaluation (search mode; the certifier has the rigorous twin of each function)
     def tails(self):
@@ -458,6 +469,8 @@ class LadderModel:
         """
         rule = self.surv_rule if surv_rule is None else surv_rule
         q = self.tails() if tails is None else tails
+        if rule in ("correlated", "correlated_bound") and any(st.stat == "lmax2" for st in self.stages):
+            rule = "min"     # lmax2: the correlation laws are chi2 laws of 2F sums; Q14 recursion with exact tails
         if rule == "correlated":
             from . import twins_survivor as _tsurv
             E, Sv = [], []
@@ -540,37 +553,73 @@ class LadderModel:
             cache[k] = (np.log(grid), ncx2_cdf(xp, st.dof_power, grid), float(ncx2_cdf(xp, st.dof_power, 0.0)))
         return cache[k]
 
+    def _miss_curve(self, k, lam0):
+        """Float offset-averaged miss of stage k at base non-centralities lam0 (1-d): array (classes, len(lam0))."""
+        st = self.stages[k]
+        lg, tab, cdf0 = self._ftable(k)
+
+        def cdf(lam):
+            with np.errstate(divide="ignore"):
+                v = np.interp(np.log(lam), lg, tab, left=cdf0, right=0.0)
+            return np.where(lam > 0, v, cdf0)
+
+        m = lam0.size
+        if st.law.mode == "tail_bound":
+            r, p, cw = st.law.tail_classes()
+            ncls = r.shape[0]
+            res = np.empty((ncls, m), dtype=float)
+            for cls in range(ncls):
+                rc, pc, wc = r[cls], p[cls], cw[cls]
+                p_cls = np.empty(m, dtype=float)
+                step = max(1, min(50, int(4e6 // max(1, rc.size))))
+                for c0 in range(0, m, step):
+                    lc = lam0[c0:c0 + step, None, None] * rc[None, :, :]
+                    p_cell = np.max((1.0 - cdf(lc)) * pc[None, :, :], axis=2)
+                    p_cls[c0:c0 + step] = p_cell @ wc
+                res[cls] = np.clip(1.0 - p_cls, 0.0, 1.0)
+            return res
+        r, w = st.law.classes()
+        rem = np.maximum(0.0, 1.0 - w.sum(axis=1))[:, None]
+        out = np.empty((r.shape[0], m), dtype=float)
+        step = max(1, int(4e6 // max(1, r.size)))
+        for c0 in range(0, m, step):
+            lam = lam0[None, c0:c0 + step, None] * r[:, None, :]
+            out[:, c0:c0 + step] = np.clip(np.einsum("cna,ca->cn", cdf(lam), w) + rem, 0.0, 1.0)
+        return out
+
+    def _psi_curve(self, k):
+        """Psi-cell AM law (search mode): the offset-averaged miss h(lam0) of a psi-cell stage on a log grid, interpolated."""
+        cache = self.__dict__.setdefault("_psi_curves", {})
+        if k not in cache:
+            st = self.stages[k]
+            lg, _, _ = self._ftable(k)
+            r = st.law.tail_classes()[0] if st.law.mode == "tail_bound" else st.law.classes()[0]
+            rpos = r[r > 0]
+            rmin = max(float(rpos.min()) if rpos.size else 1.0, 1e-6)
+            top = math.log(math.exp(lg[-1]) / rmin) + 1.0
+            grid = np.arange(lg[0], top, math.log(FTAB_RATIO))
+            cache[k] = (grid, self._miss_curve(k, np.exp(grid)), self._miss_curve(k, np.zeros(1))[:, 0])
+        return cache[k]
+
     def misses(self, D, n=400):
         """beta_k(D, c_j) per stage (float search mode), per source class: list of arrays (classes, n)."""
+        from .am_capture import psi_factors
         g = g_pop(c_nodes(n))
         out = []
         for k, st in enumerate(self.stages):
-            lg, tab, cdf0 = self._ftable(k)
-            if st.law.mode == "tail_bound":
-                r, p, cw = st.law.tail_classes()
-                lam_c = self.snr_rate * st.L * g / (D * D)
-                ncls = r.shape[0]
-                res = np.empty((ncls, n), dtype=float)
-                for cls in range(ncls):
-                    rc, pc, wc = r[cls], p[cls], cw[cls]
-                    p_cls = np.empty(n, dtype=float)
-                    for c0 in range(0, n, 50):
-                        lc = lam_c[c0:c0 + 50, None, None] * rc[None, :, :]
-                        with np.errstate(divide="ignore"):
-                            fv = np.interp(np.log(lc), lg, tab, left=cdf0, right=0.0)
-                        fv = np.where(lc > 0, fv, cdf0)
-                        p_cell = np.max((1.0 - fv) * pc[None, :, :], axis=2)
-                        p_cls[c0:c0 + 50] = p_cell @ wc
-                    res[cls] = np.clip(1.0 - p_cls, 0.0, 1.0)
-                out.append(res)
-            else:
-                r, w = st.law.classes()
-                lam = (self.snr_rate * st.L * g / (D * D))[None, :, None] * r[:, None, :]
-                with np.errstate(divide="ignore"):
-                    v = np.interp(np.log(lam), lg, tab, left=cdf0, right=0.0)
-                v = np.where(lam > 0, v, cdf0)
-                rem = np.maximum(0.0, 1.0 - w.sum(axis=1))[:, None]
-                out.append(np.clip(np.einsum("cna,ca->cn", v, w) + rem, 0.0, 1.0))
+            lam0 = self.snr_rate * st.L * g / (D * D)
+            psi = psi_factors(st, n)           # psi-cell law: (rel [n, N], w [N]) or None
+            if psi is None:
+                out.append(self._miss_curve(k, lam0))
+                continue
+            prel, pw = psi
+            grid, h, h0 = self._psi_curve(k)
+            lb = lam0[:, None] * prel
+            with np.errstate(divide="ignore"):
+                ll = np.log(lb)
+            v = np.stack([np.where(lb > 0, np.interp(ll, grid, h[c], left=h0[c], right=h[c, -1]), h0[c])
+                          for c in range(h.shape[0])])
+            out.append(np.clip(v @ pw, 0.0, 1.0))
         return out
 
     def power(self, D, n=400):
@@ -607,10 +656,43 @@ MODEL_KEYS = ("K", "m", "m_exp", "law", "dof", "L", "units_eval", "fft_eval", "u
               "K_tile")
 
 
-def stage_dof(stage):
+def stage_dof(stage, plan=None):
     """2F per segment is chi2_4 under H0; incoherent / block sums of N terms give chi2_{4N} (single-detector-pair
-    F-statistic convention of all rounds). COH_DIRECT over the span: N = 1."""
+    F-statistic convention used throughout). COH_DIRECT over the span: N = 1. A stage on an antenna 'ab'
+    power provider sums one chi2_2 term per segment: 2N."""
+    if plan is not None and antenna_ab_stage(plan, stage):
+        return 2 * int(stage["N"])
+    if plan is not None and keep_mask_stage(plan, stage):
+        # Keep-masked provider: one chi2_2 term per KEPT (segment, detector) term (per-detector power) or one
+        # chi2_4 term per KEPT segment (antenna 'f')
+        from . import antenna_keep as _ak
+        k = next(i for i, s in enumerate(plan["stages"]) if s is stage)
+        return _ak.keep_dof(plan, k)
     return 4 * int(stage["N"])
+
+
+def keep_mask_stage(plan, stage):
+    """True if the stage reads a per-detector power provider with a keep_mask."""
+    for sp in plan.get("spectra", []):
+        if sp.get("id") == stage.get("spectra"):
+            return bool(sp.get("keep_mask")) and sp.get("antenna", "per_detector") in ("per_detector", "f")
+    return False
+
+
+def antenna_f_stage(plan, stage):
+    """True if the stage reads an antenna 'f' (4-dof F-statistic channels of sc_a) power provider."""
+    for sp in plan.get("spectra", []):
+        if sp.get("id") == stage.get("spectra"):
+            return sp.get("antenna", "per_detector") == "f"
+    return False
+
+
+def antenna_ab_stage(plan, stage):
+    """True if the stage reads an antenna 'ab' (dominant-response, 2-dof) power provider."""
+    for sp in plan.get("spectra", []):
+        if sp.get("id") == stage.get("spectra"):
+            return sp.get("antenna", "per_detector") == "ab"
+    return False
 
 
 def box_bounds(box):
@@ -657,7 +739,7 @@ def _primitive_stage(plan, i, ctx):
     # Plan-derived context of the combiner twin (reads N, T, L, x, mu, G, T_seg, emit, dof, m_max)
     cctx = dict(ctx, N=int(st["N"]), T=float(st["T"]), L=float(st["L"]), x=float(st["select"]["x"]),
                 mu=float(st["bank"].get("mu", 0.0)), G=int(st["combine"].get("G", 1)), T_seg=float(sp["T_seg"]),
-                emit=sp["emit"], dof=stage_dof(st), m_max=int(st["bank"].get("m_max", 0)))
+                emit=sp["emit"], dof=stage_dof(st, plan), m_max=int(st["bank"].get("m_max", 0)))
     tw_spec = twin_for(sp["kind"])(sp, ctx)
     tw_comb = twin_for(st["combine"]["kind"])(st["combine"], cctx)
     tw_bank = twin_for(bank_kind)(st["bank"], bctx)
@@ -676,7 +758,11 @@ def _primitive_stage(plan, i, ctx):
             # (docs/INTEGRATION.md issue 10) or from the plan's `model` block
             raise NotImplementedError(f"stage {i}: no retained-power law for a {bank_kind} bank without mu "
                                       "(combiner twin gives no StageLaw; use the plan's model block)")
-        law = law_lattice(st["bank"]["mu"], sig, "a3star" if bank_kind == "a3star" else bank_kind)
+        if st["bank"].get("enclosure") == "pattern":
+            from .pattern_law import plan_stage_law   # certified pattern offset law (pattern enclosure)
+            law, _ = plan_stage_law(plan, i, sigma=sig)
+        else:
+            law = law_lattice(_tb_stride_mu(st), sig, "a3star" if bank_kind == "a3star" else bank_kind)
     units, fft = {}, {}
     for t in (tw_spec, tw_comb):
         c = t.counts()
@@ -688,12 +774,12 @@ def _primitive_stage(plan, i, ctx):
     if i + 1 < len(plan["stages"]):
         m = float(plan["stages"][i + 1]["bank"].get("m_max", 0))
     kt = cb.get("templates_per_tile")
-    return StageModel(k=i, K=float(cb["templates"]), dof=stage_dof(st), x=float(st["select"]["x"]), L=float(st["L"]),
+    return StageModel(k=i, K=float(cb["templates"]), dof=stage_dof(st, plan), x=float(st["select"]["x"]), L=float(st["L"]),
                       law=law, m=m, units_eval=units, fft_eval=fft, select=st["select"],
                       K_tile=float(max(kt)) if kt else None, fp16_rel_err=stage_fp16_rel_err(plan, i))
 
 
-# PASS-1 (APPROXIMATE, 2026-12-18): worst-case fractional power (2F) loss of the band-series resampler relative to
+# PASS-1 (APPROXIMATE): worst-case fractional power (2F) loss of the band-series resampler relative to
 # sinc_ref, bounded from measured worst cases with margin. Rows (kind, impl, taps_min, fs_over_band_min, bound): a plan
 # uses the smallest bound whose taps and fs_over_band are <= its own (more taps and a wider guard band lose less).
 # Evidence: MFD carrier-offset sweeps over the tile passband (incoherent 1 h and coherent 16 h):
@@ -751,13 +837,21 @@ def ladder_model(plan, layout=None):
         if "law" in blk:
             law = law_from_spec(blk["law"], st)
         elif st["bank"].get("mu") is not None:
-            law = law_lattice(st["bank"]["mu"])
+            law = law_lattice(_tb_stride_mu(st))
         else:
             raise ValueError(f"stage {i}: no law (meta.model.stages[{i}].law or bank.mu)")
         last = i + 1 == len(plan["stages"])
         m = 0 if last else blk.get("m", plan["stages"][i + 1]["bank"].get("m_max", 0))
+        dof_i = int(blk.get("dof", stage_dof(st, plan)))
+        if keep_mask_stage(plan, st):
+            # A keep-masked stage sums only the kept terms; the model block carries the base (all-term) dof
+            from . import antenna_keep as _ak
+            dk = stage_dof(st, plan)
+            if "dof" in blk and _ak.keep_dof(plan, i, base_dof=int(blk["dof"])) != dk:
+                raise ValueError(f"stage {i}: keep_mask dof {dk} inconsistent with the model block dof {blk['dof']}")
+            dof_i = dk
         stages.append(StageModel(
-            k=i, K=float(blk["K"]), dof=int(blk.get("dof", stage_dof(st))), x=float(st["select"]["x"]),
+            k=i, K=float(blk["K"]), dof=dof_i, x=float(st["select"]["x"]),
             L=float(blk.get("L", st["L"])), law=law, m=float(m),
             m_exp=(float(blk["m_exp"]) if "m_exp" in blk else None),
             units_eval=dict(blk.get("units_eval", {})), fft_eval=dict(blk.get("fft_eval", {})),
@@ -767,6 +861,7 @@ def ladder_model(plan, layout=None):
             K_tile=(float(blk["K_tile"]) if "K_tile" in blk else None),
             fp16_rel_err=stage_fp16_rel_err(plan, i)))
         sources.append("meta.model")
+    apply_lmax2(plan, stages)
     fixed = meta.get("fixed", {})
     pm = pass_mismatch(plan, meta)
     model = LadderModel(stages=stages, snr_rate=float(meta.get("snr_rate", SNR_RATE)) * (1.0 - pm), pass_mismatch=pm,
@@ -779,8 +874,60 @@ def ladder_model(plan, layout=None):
     # duty convention by the per-segment coverage (L_eff), the covered segments' dof and the mismatch amplification
     from . import gap_law as _gl
     if _gl.is_gap_layout(layout):
+        if any(st.stat == "lmax2" for st in model.stages):
+            raise NotImplementedError("lmax2 stages with a gap layout: kappa assumes the uniform duty convention")
         model, _ = _gl.apply_to_model(model, plan, layout)
+    # Dominant-response (antenna 'ab') stages: certification fails closed (antenna_ab.NOT_CERTIFIABLE)
+    if any(antenna_ab_stage(plan, st) for st in plan["stages"]):
+        from . import antenna_ab as _ab
+        _ab.apply_to_model(model, plan, layout if _gl.is_gap_layout(layout) else None)
+    # Per-detector power stages (fft_seg / sc_a / dib / h4, no a/b demodulation) keep only the certified
+    # antenna-pattern capture fraction of the F-statistic non-centrality (am_capture.py); VERNIER_AM_CAPTURE=off
+    # reproduces the earlier law without AM capture (unsound for long segments) for comparisons only.
+    if os.environ.get("VERNIER_AM_CAPTURE", "on") != "off":
+        from . import am_capture as _am
+        if any(_am.is_per_detector_power(_am.stage_provider(plan, k) or {}) for k in range(len(plan["stages"]))):
+            _am.apply_to_model(model, plan, layout if _gl.is_gap_layout(layout) else None)
+    # Block-table stages (demodulated fstat_seg, so disjoint from the AM stages above) keep the certified
+    # capture fraction of the cell offset and the reference drift (blocktab.stage_capture), applied to L_k
+    if any("blocktab" in (st.get("combine") or {}) for st in plan["stages"]):
+        from . import blocktab as _bt
+        _bt.apply_to_model(model, plan)
+    # Antenna 'f' (4-dof F-statistic channels of sc_a) stages keep the certified window factor kappa_F
+    if any(antenna_f_stage(plan, st) for st in plan["stages"]):
+        from . import antenna_f as _af
+        _af.apply_to_model(model, plan, layout if _gl.is_gap_layout(layout) else None)
+    # Stages that see only part of the read window keep the worst-orientation window antenna factor
+    # (antenna_window.py); VERNIER_WINDOW_ANTENNA=off reproduces the constant-rate law for comparisons only
+    if os.environ.get("VERNIER_WINDOW_ANTENNA", "on") != "off" and plan.get("box", {}).get("sky"):
+        from . import antenna_window as _aw
+        recs = []
+        for st, (r, rec) in zip(model.stages, _aw.plan_factors(plan)):
+            if r < 1.0:
+                st.L = st.L * r
+            recs.append(rec)
+        model.antenna_window = recs
     return model
+
+
+def apply_lmax2(plan, stages):
+    """Stages with combine.stat = 'lmax2' (lmax_law.py): exact null tail S_n (certified arb upper bound at
+    the guarded threshold, as q_override), miss law ncx2_{2n}(kappa lambda) by the projection bound (dof_miss = 2n,
+    L scaled by kappa). n = N blocks."""
+    from . import lmax_law as _lm
+    kap = None
+    for i, st in enumerate(plan["stages"]):
+        if not _lm.is_lmax2(st):
+            continue
+        if kap is None:
+            kap = _lm.plan_kappas(plan)
+        sm, n = stages[i], int(st["N"])
+        if sm.fp16_rel_err:
+            raise NotImplementedError("lmax2 is CPU-only (no fp16 storage)")
+        sm.stat, sm.kappa = "lmax2", float(kap[i])
+        sm.q_override = _lm.tail_upper(sm.x, n)
+        sm.dof_miss = 2 * n
+        sm.L = sm.L * sm.kappa
 
 
 # Primitive twins register themselves on import (twins.py imports them). Imported

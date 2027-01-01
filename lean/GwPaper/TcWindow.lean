@@ -8,7 +8,7 @@ Statement (`tc_window_aux`, restated as `tc_window` in `TcMain`): for two lattic
 cells `F0, F1`, the rule templates `σ_j = u_j + L_j (cellIdx (θ - u_j))` of one source `θ` differ by
 `σ_1 - σ_0 = cellRep₀ (θ - u0) - cellRep₁ (θ - u1) ∈ F0 - F1`, so every window `W ⊇ F0 - F1` contains `σ_1 - σ_0`,
 for every source `θ` and every shift pair `(u0, u1)`.
-Source: R8 §5.2 window rule (R8 PROOFS), `src/bank/children.c` header
+Source: R8 §5.2 window rule (the R8 segment-law notes), `src/bank/children.c` header
 (lineage paragraphs of `minkowski_ellipsoid`, `exact_cell`), the child-set notes.
 
 Proof plan (10-20 lines):

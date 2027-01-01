@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 # PyPI distribution name (the name "vernier" belongs to an unrelated project); the import name is `vernier`.
 name = "vernier-gw"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unified, certified search engine for continuous gravitational waves"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -44,7 +44,7 @@ package-dir = {"" = "python"}
 packages = ["vernier"]
 
 [tool.setuptools.package-data]
-vernier = ["schemas/*.json", "data/prices/*.json", "data/frontier.jsonl"]
+vernier = ["schemas/*.json", "data/prices/*.json", "data/frontier.jsonl", "data/depth_calibration.json", "data/frontier_twodof.jsonl", "data/frontier_scafix.jsonl", "data/frontier_keep.jsonl", "data/prices_binary/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

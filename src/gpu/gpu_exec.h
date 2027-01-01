@@ -112,6 +112,9 @@ struct vn_x_dev_ops;
 vn_status vn_gpu_mixed_begin(int kbk_mode, const struct vn_x_dev_ops **ops_out, void **ctx_out);
 void vn_gpu_mixed_end(void *ctx);
 int vn_gpu_is_active_backend(void);
+/* Sorts and de-duplicates merged children survivors on the device (exec.c merge_stashes; src/gpu/gpu_select.cu).
+ * VN_ENOTIMPL (unchanged) if the device cannot (key spans > 64 bits), VN_EBACKEND without CUDA. */
+vn_status vn_gpu_survivors_sort_dedup(vn_survivors *s, vn_arena *scratch);
 
 /* Execute multiple tiles through the pipelined 2-stream + batched GPU executor.
  * `outs` must hold `n_tiles` pointers; on error any already-allocated results are freed and outs zeroed. */

@@ -2,7 +2,7 @@
 import GwPaper.CdNorm
 
 /-!
-# CdPlanch: Parseval upper bound `∫_ℝ ‖cdG(a,b,c)‖² da ≤ π` (package; U6 PROOFS Lemma C2)
+# CdPlanch: Parseval upper bound `∫_ℝ ‖cdG(a,b,c)‖² da ≤ π` (package; the U6 overlap-integral notes, Lemma C2)
 
 Mathematics: for fixed `(b,c)`, `a ↦ cdG(a,b,c)` is `½ ∫_{-1}^{1} e^{ias} h(s) ds` with `|h| = 1`
 (`h(s) = e^{i(bs²+cs³)}`), and Plancherel gives exactly `2π ∫|½ h|² = π`. Only `≤` is needed; a Fejér proof avoids

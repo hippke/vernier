@@ -8,7 +8,7 @@ For a C² path the face gradient and face Hessian of `G = |X|²` at `0` (the obj
 explicit functions `chGrad`, `chHess` of `jetVec X ω`; hence `riceDensity` is the limsup of
 `(2ε)^{-k} E[chRiceInt J u ε (jetVec X ω)]`.
 
-Source: U7 PROOFS §T (θ-only formulation `∇G = 2⟨X, ∇X⟩`, `∇²G = 2(⟨X, ∇²X⟩ + ∇Xᵀ∇X)`).
+Source: the U7 Kac-Rice notes, §T (θ-only formulation `∇G = 2⟨X, ∇X⟩`, `∇²G = 2(⟨X, ∇²X⟩ + ∇Xᵀ∇X)`).
 
 ## Proof plan
 * `ch_jet_val`: `jetVec X ω (c, inl ()) = iteratedFDeriv ℝ 0 _ 0 Fin.elim0 = X 0 ω c` (`iteratedFDeriv_zero_apply`).

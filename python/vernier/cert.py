@@ -49,6 +49,8 @@ from .schema import SchemaError, schema_errors
 PREC_BITS = 192
 THRESH_GUARD_CERT = 1.5e-6      # >= VN_THRESH_GUARD (1e-6) + fp32 rounding of x (6e-8)
 LAM_RATIO = 1.0 + 5e-4          # geometric lambda grid of the ncx2 CDF tables
+PSI_RATIO = 1.0 + 1e-4          # base grid of a psi-cell stage's offset-averaged miss table h(lam0)
+PSI_REL_FLOOR = 1e-4            # psi-cell factors below this (relative) read h(0) (an upper bound)
 POWER_SLACK = 1e-12
 SOFTWARE_VERSION = "0.1.0"
 ABI = 1
@@ -344,7 +346,14 @@ class PowerCertifier:
             s = model.snr_rate * st.L
             lam_hi = s * float(self.g.max()) * (float(rpos.max()) if rpos.size else 1.0) / D_lo ** 2 * 1.001
             lam_lo = s * float(self.g.min()) * (float(rpos.min()) if rpos.size else 1.0) / D_hi ** 2 * 0.999
-            lam_lo = max(lam_lo, lam_hi * 1e-7, 1e-12)
+            floor = 1e-7
+            psi = getattr(st, "am_psi", None)
+            if psi is not None:          # psi-cell AM law: the factors rel <= 1 extend the table downwards
+                rel = psi.factors(n)[0]
+                rmin = max(float(rel[rel > 0].min()) if np.any(rel > 0) else 1.0, PSI_REL_FLOOR)
+                lam_lo *= rmin
+                floor *= rmin
+            lam_lo = max(lam_lo, lam_hi * floor, 1e-12)
             ng = int(math.ceil(math.log(lam_hi / lam_lo) / math.log(LAM_RATIO))) + 2
             grid = lam_lo * LAM_RATIO ** np.arange(ng)
             xp = x_power_eff(st.x, st.dof, st.fp16_rel_err)
@@ -353,20 +362,22 @@ class PowerCertifier:
             cdf0 = min(1.0, arb_hi(1 - arb_chi2_sf(xp, dp)))           # lam rounded down to 0
             self.tables.append((grid, tab, cdf0))
 
-    def stage_miss(self, k, D):
-        """Upper bounds beta_k(D, c_j) per class: array (classes, n)."""
+    def _miss_at(self, k, lam0):
+        """Upper bounds of the offset-averaged miss of stage k at base non-centralities lam0 (1-d, before the
+        retained-power law): array (classes, len(lam0)); lam0 is already rounded down by the caller."""
         st = self.model.stages[k]
         grid, tab, cdf0 = self.tables[k]
+        m = lam0.size
         if st.law.mode == "tail_bound":
             r, p, cw = st.law.tail_classes()
-            lam_c = (self.model.snr_rate * st.L * self.g / (D * D)) * (1.0 - 1e-12)
             ncls = r.shape[0]
-            res = np.empty((ncls, self.n), dtype=float)
+            res = np.empty((ncls, m), dtype=float)
             for cls in range(ncls):
                 rc, pc, wc = r[cls], p[cls], cw[cls]
-                p_cls = np.empty(self.n, dtype=float)
-                for c0 in range(0, self.n, 50):
-                    lc = lam_c[c0:c0 + 50, None, None] * rc[None, :, :]
+                p_cls = np.empty(m, dtype=float)
+                step = max(1, min(50, int(4e6 // max(1, rc.size))))
+                for c0 in range(0, m, step):
+                    lc = lam0[c0:c0 + step, None, None] * rc[None, :, :]
                     idx = np.searchsorted(grid, lc, side="right") - 1
                     if np.any((lc > grid[-1] * LAM_RATIO) & (pc[None, :, :] > 0)):
                         raise ValueError("lambda above the table: widen D_lo")
@@ -374,17 +385,62 @@ class PowerCertifier:
                     q_lo = np.clip(1.0 - f_hi, 0.0, 1.0)
                     p_cell = np.max(q_lo * pc[None, :, :], axis=2)
                     p_cell = np.clip(p_cell * (1.0 - 1e-12) - 1e-15, 0.0, 1.0)
-                    p_cls[c0:c0 + 50] = p_cell @ wc
+                    p_cls[c0:c0 + step] = p_cell @ wc
                 res[cls] = np.clip(1.0 - p_cls, 0.0, 1.0)
             return res
         r, w = st.law.classes()
-        lam = (self.model.snr_rate * st.L * self.g / (D * D))[None, :, None] * r[:, None, :] * (1 - 1e-12)
-        idx = np.searchsorted(grid, lam, side="right") - 1            # largest grid point <= lam
-        if np.any((lam > grid[-1] * LAM_RATIO) & (w[:, None, :] > 0)):
-            raise ValueError("lambda above the table: widen D_lo")
-        vals = np.where(idx >= 0, tab[np.clip(idx, 0, None)], cdf0)
+        out = np.empty((r.shape[0], m), dtype=float)
         rem = np.maximum(0.0, 1.0 - w.sum(axis=1))[:, None]
-        return np.clip((np.einsum("cna,ca->cn", vals, w) + rem) * (1 + 1e-12), 0.0, 1.0)
+        step = max(1, int(4e6 // max(1, r.size)))
+        for c0 in range(0, m, step):
+            lam = lam0[None, c0:c0 + step, None] * r[:, None, :]
+            idx = np.searchsorted(grid, lam, side="right") - 1            # largest grid point <= lam
+            if np.any((lam > grid[-1] * LAM_RATIO) & (w[:, None, :] > 0)):
+                raise ValueError("lambda above the table: widen D_lo")
+            vals = np.where(idx >= 0, tab[np.clip(idx, 0, None)], cdf0)
+            out[:, c0:c0 + step] = np.clip((np.einsum("cna,ca->cn", vals, w) + rem) * (1 + 1e-12), 0.0, 1.0)
+        return out
+
+    def _psi_table(self, k):
+        """Psi-cell AM law: the offset-averaged miss h(lam0) of stage k on a geometric base grid (ratio PSI_RATIO) covering the
+        base non-centralities lam0 = snr L g(c) rel / D^2 of this certifier's D range with rel in [REL_FLOOR, 1]
+        (rel <= 1 always; below the grid h(0), the miss at lam0 = 0, is used). h is nonincreasing in lam0 (every
+        miss term is), so h at the largest grid point <= lam0 bounds the miss at lam0 from above."""
+        cache = self.__dict__.setdefault("_psi_tabs", {})
+        if k not in cache:
+            st = self.model.stages[k]
+            s = self.model.snr_rate * st.L
+            hi = s * float(self.g.max()) / self.D_lo ** 2 * 1.001
+            h0 = self._miss_at(k, np.zeros(1))[:, 0]
+            if not hi > 0.0:                       # capture 0: every lambda is 0, the miss is h(0)
+                cache[k] = (np.array([np.inf]), h0[:, None], h0)
+                return cache[k]
+            lo = max(s * float(self.g.min()) * PSI_REL_FLOOR / self.D_hi ** 2 * 0.999, hi * 1e-12, 1e-300)
+            ng = int(math.ceil(math.log(hi / lo) / math.log(PSI_RATIO))) + 2
+            base = lo * PSI_RATIO ** np.arange(ng)
+            cache[k] = (base, self._miss_at(k, base), h0)
+        return cache[k]
+
+    def stage_miss(self, k, D):
+        """Upper bounds beta_k(D, c_j) per class: array (classes, n).
+
+        Psi-cell AM law: a stage with a psi-cell law (am_capture.PsiCells) averages the miss over its psi cells with the cell
+        factors rel <= 1 (lower bounds of the per-orientation capture on each cell and c-interval), read from the
+        stage's offset-averaged miss table h(lam0) (_psi_table) at the grid point below lam0 = snr L g rel / D^2."""
+        from .am_capture import psi_factors
+        st = self.model.stages[k]
+        lam0 = (self.model.snr_rate * st.L * self.g / (D * D)) * (1.0 - 1e-12)
+        psi = psi_factors(st, self.n)
+        if psi is None:
+            return self._miss_at(k, lam0)
+        prel, pw = psi
+        base, h, h0 = self._psi_table(k)
+        lb = lam0[:, None] * prel * (1.0 - 1e-12)
+        if np.any(lb > base[-1] * PSI_RATIO):
+            raise ValueError("lambda above the psi table: widen D_lo")
+        idx = np.searchsorted(base, lb, side="right") - 1
+        vals = np.where(idx[None, :, :] >= 0, h[:, np.clip(idx, 0, None)], h0[:, None, None])   # (classes, n, N)
+        return np.clip((vals @ pw) * (1.0 + 1e-12 * (len(pw) + 1)), 0.0, 1.0)
 
     def power(self, D):
         if not (self.D_lo <= D <= self.D_hi):
@@ -458,7 +514,7 @@ def size_terms(model, plan, alpha, E=None, Sv=None, surv_bound="correlated"):
         v = arb(last.K) * tracks * tail_K
         terms.append({"kind": "delta_tracks", "stage": last.k, "K": dec_up(last.K), "q": dec_up(tail_K),
                       "tracks": str(t0), "value": enclosure(v),
-                      "lemma": f"UNIFY-2 7.1: union over K x ({dm}+{dp}+1)^(N-1) admissible tracks"})
+                      "lemma": f"delta-track union bound: union over K x ({dm}+{dp}+1)^(N-1) admissible tracks"})
         if J and tj > 0:
             jt = arb(tj)
             vj = arb(last.K) * jt * tail_K
@@ -470,7 +526,7 @@ def size_terms(model, plan, alpha, E=None, Sv=None, surv_bound="correlated"):
         best = ({"kind": "final_union", "stage": last.k, "K": dec_up(last.K), "q": dec_up(arb_hi(tail_K)),
                  "value": enclosure(fu), "lemma": "Q14.size_every_shift (final-bank union)"}, fu, None)
         rule = model.final_rule
-        if rule.get("rule") == "theoremF":
+        if rule.get("rule") == "theoremF" and getattr(stages[int(rule["stage"])], "stat", "2f") == "2f":
             k = int(rule["stage"])
             sk = stages[k]
             M = sk.dof // 4
@@ -491,7 +547,9 @@ def size_terms(model, plan, alpha, E=None, Sv=None, surv_bound="correlated"):
     size_terms.last_corr_bounds = None
     if Sv is not None:
         corr_bounds = None
-        if surv_bound == "correlated" and len(plan.get("stages", [])) == len(stages):
+        # lmax2 statistic: the correlated pair laws are chi2 laws of 2F sums; with an lmax2 stage use the Q14 recursion
+        if (surv_bound == "correlated" and len(plan.get("stages", [])) == len(stages)
+                and not any(getattr(st, "stat", "2f") == "lmax2" for st in stages)):
             from . import twins_survivor as _tsurv
             need_corr = any(
                 st.k >= 1
@@ -564,6 +622,10 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
     reasons = _plan.uncertifiable_reasons(plan)
     if reasons:
         raise SchemaError("plan is not certifiable", reasons)
+    if any(sp.get("term_weight") for sp in plan.get("spectra", [])):
+        # Weighted plans: the twin ladder has no weighted stage law; weighted plans are certified only by the atlas route with
+        # the gap-aware weighted certificate (planner_adapters._build_certificate, vernier.weighted_gapcert)
+        raise NotImplementedError("weighted plan: no twin certificate (use the atlas route: weighted_gapcert)")
     model = model or _tw.ladder_model(plan, data_layout)
     if price_table is None:
         price_table = _load_price_table(price_set)
@@ -581,12 +643,20 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
     if total_hi > Decimal(repr(alpha)):
         raise ValueError(f"size bound {total_hi} exceeds alpha {alpha}")
     # power
-    D_P, P_lo, mi = certify_depth(model, p_det, n_c)
+    D_float = model.depth(p_det, n_c)
+    D_P, P_lo, mi = certify_depth(model, p_det, n_c, D_float=D_float)
     D_raw = certify_depth.last_raw
     miss = []
     for st, m in zip(model.stages, mi):
         avg = np.mean(m, axis=1)
-        miss.append({"k": st.k, "law": f"ncx2({getattr(st, 'dof_power', st.dof)}, {model.snr_rate} L g(c) r / D^2), L = {st.L:.10g} s",
+        law_s = f"ncx2({getattr(st, 'dof_power', st.dof)}, {model.snr_rate} L g(c) r / D^2), L = {st.L:.10g} s"
+        if getattr(st, "am_psi", None) is not None:
+            law_s += (f"; psi-cell mixture: miss averaged over {st.am_psi.N} psi cells with lambda x rho_ij / s"
+                      f" (am_capture.PsiCells, s = {st.am_psi.scale:.6f})")
+        if getattr(st, "stat", "2f") == "lmax2":
+            law_s += (f"; lmax2 projection bound lambda_max(W) >= u^H W u, L = kappa L_stage, kappa = {st.kappa:.6f};"
+                      f" null tail S_{st.dof // 4} (complex Wishart CW_2, lmax_law.py)")
+        miss.append({"k": st.k, "law": law_s,
                      "offset_law": st.law.offset_law, "capture_lemma": st.law.lemma,
                      "beta_at_D_P": {"lo": "0", "hi": dec_up(float(np.max(avg)))}})
     # cost
@@ -612,7 +682,7 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
     cert = {
         "schema": "vernier-cert/1",
         "meta": {"certifier": "vernier.cert.certify", "seconds": round(time.time() - t0, 3),
-                 "sources": model.sources, "D_float": model.depth(p_det, n_c), "D_cert_raw": D_raw,
+                 "sources": model.sources, "D_float": D_float, "D_cert_raw": D_raw,
                  "fixed_b": dec_up(mc["fixed"]["incl"]), "E": [dec_up(e) for e in mc["E"]],
                  "Sv": [dec_up(s) for s in mc["Sv"]], "per_stage_rates": rates, "surv_rule": model.surv_rule},
         "plan_sha256": _plan.sha256(plan),
@@ -625,7 +695,7 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
                   # PASS-1: resampler power-loss bound, already applied to the snr_rate of the miss laws
                   "resampler": plan.get("prep", {}).get("resampler", {}).get("kind", "sinc_ref"),
                   "pass_mismatch": float(getattr(model, "pass_mismatch", 0.0)),
-                  # COS2: retained-power law of the lattice laws (absent = linear/1, the pre-COS2 certificates)
+                  # retained-power law of the lattice laws (absent = linear/1, the law of certificates written before cos2/1)
                   **({} if _retained.of_model(model) == _retained.LINEAR
                      else {"retained_power_law": _retained.of_model(model)})},
         "alpha": alpha,
@@ -667,6 +737,18 @@ def certify(plan, data_layout=None, alpha=0.01, p_det=0.9, price_set="paper-M2",
         }
         cert["model"]["fp16_storage"] = fp16_rec
         cert["meta"]["fp16_storage"] = fp16_rec
+    if getattr(model, "antenna_ab", None):
+        # Retained non-centrality fraction of the dominant-response (2-dof) stages, applied to L_k
+        cert["meta"]["antenna_ab"] = model.antenna_ab
+    if getattr(model, "am_capture", None):
+        # Certified antenna-pattern (AM) capture fraction of the per-detector power stages, applied to L_k
+        cert["meta"]["am_capture"] = model.am_capture
+    if getattr(model, "blocktab", None):
+        # Certified capture fraction of the block-table stages (cell offset + reference drift), applied to L_k
+        cert["meta"]["blocktab"] = model.blocktab
+    if getattr(model, "antenna_f", None):
+        # Certified window factor of the antenna 'f' (4-dof F-statistic sc_a) stages, applied to L_k
+        cert["meta"]["antenna_f"] = model.antenna_f
     if getattr(size_terms, "last_theoremF", None) is not None:
         cert["meta"]["theoremF"] = size_terms.last_theoremF
     if model.pass_samples_convention:

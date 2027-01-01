@@ -99,7 +99,7 @@ static void check_survivors_equal(const vn_survivors *a, const vn_survivors *b, 
 }
 
 
-/* K2 MIDBAND: FFT-grid full-bank INCOH_DIRECT (ss_chain stage 0) after the L1 k-tiling / per-task row bases /
+/* Mid-band: FFT-grid full-bank INCOH_DIRECT (ss_chain stage 0) after the L1 k-tiling / per-task row bases /
  * wide c1 blocks / pairs for M_act > 256 change: AVX2 (AUTO) vs SCALAR backend bit for bit, and vs a naive
  * left-to-right reference sum for n_col == 1, across M_act around the old pair limit (256), c1 counts around the
  * block sizes, fringes, threshold ties (in / out), zero survivors, 1 vs 4 threads. */

@@ -5,7 +5,7 @@ import GwExponent.Algebra.YtDefs
 /-!
 # Part Yf: continuous-to-sampled transfer for every order `k ≤ 5` (definitions)
 
-Designer: Yf (r54_arch, 2026-12-23). Target: `yf_transfer` in `YfMain.lean` (frozen by the Ye architect).
+Target: `yf_transfer` in `YfMain.lean` (frozen with group Ye).
 Source: `EXTENSION.md` sect. D (second paragraph), `THEOREM.md`
 sect. 2.
 

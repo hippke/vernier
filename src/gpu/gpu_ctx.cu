@@ -161,6 +161,7 @@ typedef struct {
     size_t peak_bytes;
     cudaStream_t stream_compute;
     cudaStream_t stream_xfer;
+    cudaEvent_t ev_fft_setup; /* orders stream_compute after cuFFT plan-creation work on the legacy default stream */
     void *staging_host;
     size_t staging_bytes;
     void *cufft_ws;
@@ -174,6 +175,7 @@ typedef struct {
 } vn_gpu_state;
 
 static vn_gpu_state g_gpu = {0};
+static void vn_gpu_fuzz_point(unsigned bit); /* VN_GPU_FUZZ test hook (below) */
 
 static int free_pool_drain_one(void) {
     int best = -1;
@@ -297,6 +299,13 @@ extern "C" vn_status vn_gpu_ensure_init(void) {
         g_gpu.stream_compute = NULL;
         return vn_gpu_report_cuda_err("vn_gpu_ensure_init/stream_xfer", (int)ce, VN_EBACKEND);
     }
+    ce = cudaEventCreateWithFlags(&g_gpu.ev_fft_setup, cudaEventDisableTiming);
+    if (ce != cudaSuccess) {
+        cudaStreamDestroy(g_gpu.stream_compute);
+        cudaStreamDestroy(g_gpu.stream_xfer);
+        g_gpu.stream_compute = g_gpu.stream_xfer = NULL;
+        return vn_gpu_report_cuda_err("vn_gpu_ensure_init/ev_fft_setup", (int)ce, VN_EBACKEND);
+    }
     g_gpu.device_id = 0;
     int sm_cnt = 30;
     if (cudaDeviceGetAttribute(&sm_cnt, cudaDevAttrMultiProcessorCount, g_gpu.device_id) != cudaSuccess || sm_cnt < 1)
@@ -361,6 +370,7 @@ extern "C" void vn_gpu_shutdown(void) {
     vn_gpu_zoom_invalidate_cache();
     if (g_gpu.stream_compute) cudaStreamDestroy(g_gpu.stream_compute);
     if (g_gpu.stream_xfer) cudaStreamDestroy(g_gpu.stream_xfer);
+    if (g_gpu.ev_fft_setup) cudaEventDestroy(g_gpu.ev_fft_setup);
     memset(&g_gpu, 0, sizeof(g_gpu));
 }
 
@@ -421,6 +431,20 @@ extern "C" void vn_gpu_tile_end(void) {
 
 extern "C" size_t vn_gpu_vram_used(void) { return g_gpu.used_bytes; }
 extern "C" size_t vn_gpu_vram_peak(void) { return g_gpu.peak_bytes; }
+extern "C" size_t vn_gpu_slab_cap_high(void) {
+    static size_t cap = 0;
+    if (cap == 0) {
+        size_t v = 64ULL << 20;
+        const char *e = getenv("VERNIER_GPU_SLAB_MB");
+        if (e && *e) {
+            long mb = strtol(e, NULL, 10);
+            if (mb >= 8 && mb <= 4096) v = (size_t)mb << 20;
+        }
+        cap = v;
+    }
+    return cap;
+}
+
 extern "C" size_t vn_gpu_vram_budget(void) {
     if (!g_gpu.initialized && vn_gpu_ensure_init() != VN_OK) return 0;
     if (g_gpu.used_bytes == 0 && g_gpu.pool_bytes == 0) gpu_refresh_device_budget();
@@ -597,6 +621,7 @@ extern "C" vn_status vn_gpu_scratch_get(int slot, size_t bytes, void **dev_ptr) 
     vn_status st = vn_gpu_ensure_init();
     if (st != VN_OK) return st;
     if (bytes == 0) bytes = 256;
+    vn_gpu_fuzz_point(4u); vn_gpu_fuzz_point(8u);
     if (g_gpu.scratch[slot].dev_ptr && g_gpu.scratch[slot].cap_bytes >= bytes) {
         *dev_ptr = g_gpu.scratch[slot].dev_ptr;
         return VN_OK;
@@ -646,7 +671,10 @@ extern "C" void *vn_gpu_staging_get(size_t bytes) {
     if (vn_gpu_ensure_init() != VN_OK) return NULL;
     const size_t max_stage = 96ULL << 20;
     if (bytes > max_stage) return NULL;
-    if (bytes <= g_gpu.staging_bytes && g_gpu.staging_host) return g_gpu.staging_host;
+    if (bytes <= g_gpu.staging_bytes && g_gpu.staging_host) {
+        vn_gpu_fuzz_point(1u); vn_gpu_fuzz_point(2u);
+        return g_gpu.staging_host;
+    }
     size_t want = bytes < (4ULL << 20) ? (4ULL << 20) : bytes;
     if (want > max_stage) want = max_stage;
     if (g_gpu.staging_host) {
@@ -672,6 +700,43 @@ extern "C" void *vn_gpu_staging_get(size_t bytes) {
     }
     g_gpu.staging_bytes = want;
     return g_gpu.staging_host;
+}
+
+/* ---- VN_GPU_FUZZ: test-only GPU delay injection ------------------------------------------------------------------
+ * VN_GPU_FUZZ="US[,MASK[,SEED]]" enqueues a spin kernel of 0..US microseconds (pseudo-random) on a stream at buffer
+ * hand-out points, so the device lags the host and any missing host/stream ordering on reused buffers turns into a
+ * visible corruption. MASK bits: 1 compute@staging_get, 2 xfer@staging_get, 4 compute@scratch_get,
+ * 8 xfer@scratch_get, 16 compute@res_get/alloc_out, 64 destroy all cached cuFFT plans + workspace before every plan
+ * lookup (plan churn; provokes the cuFFT illegal-address fault), 128 full-US spin on the LEGACY default stream right after a
+ * new cuFFT plan is made (tests that stream_compute is ordered after plan-creation work). Unset (default): no effect
+ * beyond one cached getenv. */
+__global__ void k_vn_fuzz_spin(long long cycles) {
+    long long t0 = clock64();
+    while (clock64() - t0 < cycles) { }
+}
+
+static int g_fuzz_init = 0;
+static unsigned g_fuzz_us = 0, g_fuzz_mask = 0;
+static uint64_t g_fuzz_rng = 0x9E3779B97F4A7C15ULL;
+
+static void vn_gpu_fuzz_point(unsigned bit) {
+    if (!g_fuzz_init) {
+        g_fuzz_init = 1;
+        const char *e = getenv("VN_GPU_FUZZ");
+        if (e && *e) {
+            unsigned us = 0, mask = 31;
+            unsigned long long seed = 0;
+            int n = sscanf(e, "%u,%u,%llu", &us, &mask, &seed);
+            if (n >= 1) { g_fuzz_us = us; g_fuzz_mask = (n >= 2) ? mask : 31u; }
+            if (n >= 3) g_fuzz_rng ^= (uint64_t)seed * 0xD1B54A32D192ED03ULL;
+        }
+    }
+    if (!g_fuzz_us || !(g_fuzz_mask & bit) || !g_gpu.initialized) return;
+    if (bit == 64u) { (void)cufft_evict_all(); return; }
+    g_fuzz_rng ^= g_fuzz_rng << 13; g_fuzz_rng ^= g_fuzz_rng >> 7; g_fuzz_rng ^= g_fuzz_rng << 17;
+    long long us = (bit == 128u) ? (long long)g_fuzz_us : (long long)(g_fuzz_rng % (uint64_t)(g_fuzz_us + 1));
+    cudaStream_t s = (bit == 128u) ? cudaStreamLegacy : (bit & (2u | 8u)) ? g_gpu.stream_xfer : g_gpu.stream_compute;
+    k_vn_fuzz_spin<<<1, 1, 0, s>>>(us * 2500LL);   /* ~2.5 GHz SM clock: approximate, only the order matters */
 }
 
 /* ---- residency cache -------------------------------------------------------------------------------------------- */
@@ -737,6 +802,7 @@ static vn_status gpu_res_get_ro_impl(const void *host_ptr, size_t bytes, int use
     vn_status st = vn_gpu_ensure_init();
     if (st != VN_OK) return st;
 
+    vn_gpu_fuzz_point(16u);
     int idx = res_find_slot(host_ptr);
     if (idx >= 0) {
         vn_gpu_res_entry *e = &g_gpu.res[idx];
@@ -1174,6 +1240,7 @@ extern "C" vn_status vn_gpu_cufft_plan_get_strided(int64_t Nf, int32_t batch, in
     if (!plan_out || Nf < 1 || batch < 1 || dist < Nf) return VN_EINVAL;
     vn_status st = vn_gpu_ensure_init();
     if (st != VN_OK) return st;
+    vn_gpu_fuzz_point(64u);
 
     for (int i = 0; i < VN_GPU_CUFFT_CACHE_MAX; i++) {
         if (g_gpu.fft[i].valid && g_gpu.fft[i].Nf == Nf && g_gpu.fft[i].dist == dist &&
@@ -1232,6 +1299,9 @@ extern "C" vn_status vn_gpu_cufft_plan_get_strided(int64_t Nf, int32_t batch, in
     cufftHandle plan;
     cufftResult cr_init = cufftCreate(&plan);
     if (cr_init != CUFFT_SUCCESS) return vn_gpu_report_cufft_err("vn_gpu_cufft_plan_get/cufftCreate", (int)cr_init);
+    /* Bind the stream BEFORE planning, so device work that cuFFT issues while making the plan goes to stream_compute
+     * (see the ev_fft_setup wait below for work it still puts on the legacy default stream). */
+    cufftSetStream(plan, g_gpu.stream_compute);
     cr_init = cufftSetAutoAllocation(plan, 0);
     if (cr_init != CUFFT_SUCCESS) {
         cufftDestroy(plan);
@@ -1255,6 +1325,7 @@ extern "C" vn_status vn_gpu_cufft_plan_get_strided(int64_t Nf, int32_t batch, in
             cr_init = cufftCreate(&plan);
             if (cr_init != CUFFT_SUCCESS)
                 return vn_gpu_report_cufft_err("vn_gpu_cufft_plan_get/retry_cufftCreate", (int)cr_init);
+            cufftSetStream(plan, g_gpu.stream_compute);
             cr_init = cufftSetAutoAllocation(plan, 0);
             if (cr_init != CUFFT_SUCCESS) {
                 cufftDestroy(plan);
@@ -1312,6 +1383,14 @@ extern "C" vn_status vn_gpu_cufft_plan_get_strided(int64_t Nf, int32_t batch, in
         }
     }
     cufftSetStream(plan, g_gpu.stream_compute);
+    /* cuFFT keeps library-global device state (e.g. a __device__ pointer to its shared twiddle tables) that plan
+     * creation (re)builds with work on the LEGACY default stream. stream_compute is cudaStreamNonBlocking, so without
+     * this wait the first execution of a new plan could start before that work finished and read a stale table
+     * pointer (cudaErrorIllegalAddress in vector_fft; most likely when plans are rebuilt after
+     * cufft_evict_all() under VRAM pressure). Event wait on the device: no host block, only on plan creation. */
+    vn_gpu_fuzz_point(128u);
+    if (cudaEventRecord(g_gpu.ev_fft_setup, cudaStreamLegacy) == cudaSuccess)
+        cudaStreamWaitEvent(g_gpu.stream_compute, g_gpu.ev_fft_setup, 0);
 
     g_gpu.fft[slot].Nf = Nf;
     g_gpu.fft[slot].dist = dist;

@@ -14,7 +14,7 @@ import GwQ4.CharFun
 segment). Then for every per-segment level `v ≥ 4`
 `P(max_j V_N(j) ≥ (N+1) v) ≤ n (2δ+1)^N exp(-(N+1) I(v))`, `I(v) = (v-4)/2 - 2 log(v/4)`.
 
-Source: paper; UNIFY2 THEORY §7.1 ("Certification") and §7.4.
+Source: paper; the max-plus ladder notes, §7.1 ("Certification") and §7.4.
 
 **Proof plan.**
 * Event rewrite: `{ω | ∃ j, (N+1) v ≤ V_N(j)} = ⋃_{t ∈ tracks δ N n} {ω | (N+1) v ≤ trackSum (X · · ω) t}`

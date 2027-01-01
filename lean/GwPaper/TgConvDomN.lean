@@ -5,7 +5,7 @@ import GwPaper.TgConvDom
 # Tg: tail dominance of finite convolutions
 
 Sub-part Tg (group Ct), package `TgConvDomN`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 (iii).
+Source: the R8 segment-law notes, Lemma S7 (iii).
 
 ## Statement
 `convN` of probability measures is a probability measure; if two lists are related elementwise by upper-tail

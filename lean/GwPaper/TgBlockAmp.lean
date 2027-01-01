@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: coherent-block amplitude bound (R9 Lemma C2)
 
 Sub-part Tg (group Ct), package `TgBlockAmp`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma C2 (used by the FDMT-SUBCOH, N2 SUBCOH-SC/D4 and N3 SC stages): `|(1/G) sum e^{i X_s} mu_s| >= r - V/2 - iota sqrt V`.
+Source: the R9 FDMT / coherent-block notes, Lemma C2 (used by the FDMT-SUBCOH, N2 SUBCOH-SC/D4 and N3 SC stages): `|(1/G) sum e^{i X_s} mu_s| >= r - V/2 - iota sqrt V`.
 
 ## Statement
 For weights `v` (a probability vector on `B`), complex segment amplitudes `μ_s` with `r ≤ Re μ_s ≤ 1`,

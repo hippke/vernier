@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: Chernoff bound with exact moment generating functions (R8 Lemma S8)
 
 Sub-part Tg (group Ct), package `TgChernoff`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S8: `P(sum_s L_s/Lv <= x) <= e^{theta x} prod_s E e^{-theta L_s/Lv}`.
+Source: the R8 segment-law notes, Lemma S8: `P(sum_s L_s/Lv <= x) <= e^{theta x} prod_s E e^{-theta L_s/Lv}`.
 
 ## Statement
 For independent bounded measurable `L_s` and `θ ≥ 0`: `P(Σ L_s ≤ x) ≤ e^{θx} Π_s E e^{-θ L_s}`.

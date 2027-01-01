@@ -63,7 +63,9 @@ def test_certified_atlas_rows_carry_a_lean_record():
         assert "unsupported" not in li, (r["id"], li["unsupported"])
         x = LR.size_terms_exact(li, r["cert"]["alpha"])
         assert x["ok"], (r["id"], float(x["total"]))
-    assert n >= 730
+    # 5 rows certify no depth under the executed-provider sigma (733 -> 728); the joint off-bin law withdrew 13 (-> 715);
+    # the 50 'h' rows do not run the lattice they were certified with (-> 665)
+    assert n >= 665
 
 
 def test_stored_atlas_certificate_is_reproduced(row_cert):
@@ -76,7 +78,7 @@ def test_stored_atlas_certificate_is_reproduced(row_cert):
             "json.dump(LR.atlas_row_certificate(row), sys.stdout)")
     from vernier import retained as R
     env = dict(os.environ, PYTHONPATH=str(ROOT / "python") + os.pathsep + os.environ.get("PYTHONPATH", ""),
-               VERNIER_RETAINED_LAW=R.of_cert(row_cert))     # reproduce under the certificate's own law (COS2)
+               VERNIER_RETAINED_LAW=R.of_cert(row_cert))     # reproduce under the certificate's own retained-power law
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=600)
     assert r.returncode == 0, r.stderr[-2000:]
     a, b = json.loads(r.stdout), json.loads(json.dumps(row_cert))

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: periodicity of the Brady path in the drift index (R9 Lemma FDMT-1 item 1)
 
 Sub-part Tg (group Ct), package `TgBradyPeriod`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma FDMT-1 item 1 (`p_{cM + Delta0}(s) = c s + p_{Delta0}(s)`); checked exactly (L = 1..8, all d < 4M + 3: 0 failures).
+Source: the R9 FDMT / coherent-block notes, Lemma FDMT-1 item 1 (`p_{cM + Delta0}(s) = c s + p_{Delta0}(s)`); checked exactly (L = 1..8, all d < 4M + 3: 0 failures).
 
 ## Statement
 `bradyPath L (c 2^L + d) s = c s + bradyPath L d s` for `s < 2^L` and every `d` (not only `d < 2^L`).

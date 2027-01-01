@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel-probe worker (PANEL): one process = one library build + one thread count.
+"""Kernel-probe worker: one process = one library build + one thread count.
 
 Protocol: JSON lines on stdin {"cmd": "measure", "key": {...}, "reps": n, "seed": s} | {"cmd": "info"} |
 {"cmd": "quit"}; one JSON line per command on stdout. The library is VERNIER_LIB (and its header VERNIER_INCLUDE),

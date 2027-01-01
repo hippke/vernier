@@ -86,7 +86,7 @@ def run_lean_checks(*, save_path: Path | None = None) -> dict[str, Any]:
 
     results: dict[str, Any] = {
         "vernier_version": vernier.__version__,
-        "hardware": "AMD EPYC 4565P (Lean 4 v4.37.0-rc1)",
+        "hardware": "Intel desktop CPU, 1 E-core (Lean 4 v4.37.0-rc1)",
         "atlas_row_id": atlas_entry.id,
         "cases": {},
     }

@@ -6,7 +6,7 @@ import GwPaper.CbAntitone
 /-!
 # Cb: capped second-moment bound on the correlated field and monotonicity in D (frozen interface)
 
-Source: U5 PROOFS Lemmas I1-I5, U9 Sect. 1.1-1.2.
+Source: the U5 correlated-field notes, Lemmas I1-I5, U9 Sect. 1.1-1.2.
 The proofs import `GwPaper.CaMain` (likelihood ratio), `GwPaper.CcMain` (pair covariance),
 `GWCeiling.TruncatedSecondMoment` (`integral_test_le_truncated_cov`, L-A).
 Sub-design: the two statements are closed by `exact` from the assembly packages

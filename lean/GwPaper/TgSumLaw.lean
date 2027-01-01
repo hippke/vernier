@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: the law of a sum of independent variables is the convolution of the laws
 
 Sub-part Tg (group Ct), package `TgSumLaw`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 (iii) ("whose law is the convolution of the M pmfs").
+Source: the R8 segment-law notes, Lemma S7 (iii) ("whose law is the convolution of the M pmfs").
 
 ## Statement
 For independent measurable `X : Fin M → Ω → ℝ` on a probability space,

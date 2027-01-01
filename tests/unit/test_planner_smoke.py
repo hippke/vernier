@@ -43,10 +43,16 @@ def test_b3_n3_respects_xf_false_on_1e17_pair(atlas_by_id, vernier_lib):
         row = atlas_by_id[rid]
         assert row["params"]["st"][0]["xf"] is False
         for obj in ("b_incl", "core_s"):
-            p = S.n3_to_plan(row["params"], objective=obj, budget=1e17, rank_only=True)
+            with S.mtf_geom_set("plan"):          # the old generic translation (G = 64 fine segments)
+                p = S.n3_to_plan(row["params"], objective=obj, budget=1e17, rank_only=True)
             assert p["stages"][2]["combine"]["kind"] == "COH_SEGCOMB"
             assert p["stages"][2]["combine"]["G"] == 64
             assert p["stages"][2]["combine"]["variant"] == "rec", f"{rid} ({obj}) forced xfft"
+            lowlevel.Plan(vernier_lib, planmod.canonical_bytes(p))
+            with S.mtf_geom_set("family"):        # family geometry: the design's xf flag is kept as well
+                p = S.n3_to_plan(row["params"], objective=obj, budget=1e17, rank_only=True)
+            assert p["stages"][2]["combine"]["kind"] == "COH_SEGCOMB"
+            assert p["stages"][2]["combine"]["variant"] == "rec", f"{rid} ({obj}) family geometry forced xfft"
             lowlevel.Plan(vernier_lib, planmod.canonical_bytes(p))
 
 
@@ -136,7 +142,7 @@ def test_b4_sc_bcc_high_budget_certifies_capless_and_fails_closed_on_ram(atlas_b
     certificate has no cap_markov term for omitted stage, C decoder accepts it, and a 1e24 unbounded buffer
     fails closed on a tight 14 GB RAM budget."""
     row = atlas_by_id["n4-cert-113"]
-    p = S.n4_to_plan(row["params"], objective="b_incl", budget=float(row["C_incl"]))
+    p = S.n4_to_plan(row["params"], box=S.ATLAS_BOX, objective="b_incl", budget=float(row["C_incl"]))
     pf = p["meta"]["planfix"]
     assert "uncertified" not in pf
     assert 0 in pf.get("caps_omitted", [])

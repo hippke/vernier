@@ -4,8 +4,7 @@ import GwExponent.Algebra.YeDefs
 /-!
 # Part Yg: shared definitions (assembly of the k-linear footprints of `gwSignal`)
 
-Designer: Yg (r54_arch, 2026-12-23). Brief: the design notes. Report:
-the design report. All definitions are complete (no sorry).
+Design: the design notes and the design report. All definitions are complete (no sorry).
 
 * `ygContEst k ε L C a` / `ygDiscEst k ε L C a`: abbreviations of the continuous estimate (the hypothesis shape of
   `yf_transfer`, the conclusion shape of `yc_ext_nonbalanced`) and of the sampled estimate (the conclusion shape of

@@ -3,7 +3,7 @@
  * gpu_child_gather.cu -- CUDA sorted child gathers & GPU child enumeration:
  *   1. GPU sorted child gather for power spectra (`vn_gpu_child_gather_power_ex`, `vn_gpu_incoh_tree_list`):
  *      - CUB radix sort of arbitrary child lists by `(fd_order << 32 | f_bin_u32)` eliminating the
- *        19x uncoalesced random-gather DRAM penalty (G0 NOTES.md);
+ *        19x uncoalesced random-gather DRAM penalty (measured);
  *      - Adaptive 1D / 2D segment-chunked coalesced gather saturating all 30 SMs;
  *      - Supports `do_sort = 0` vs `do_sort = 1` for direct unsorted-vs-sorted A/B benchmarking.
  *   2. GPU sorted child gather + shared-memory cone Viterbi (`vn_gpu_maxplus_list`) for MAXPLUS_TRACK lists.
@@ -751,10 +751,32 @@ extern "C" vn_status vn_gpu_maxplus_list_dev(const vn_combine_spec *spec, const 
  * 3. GPU Child Enumeration, Deduplication, Sorting & Threshold Compaction (Device-Resident Pipeline)
  * ================================================================================================================= */
 typedef struct {
+    int32_t ex_n, ex_nz, ex_nhp;
+    int32_t use_fast;
+    float h[3];
+    float eb1[VN_CH_EX_MAX], eb2[VN_CH_EX_MAX], ew[VN_CH_EX_MAX];
+    float ez1[VN_CH_EX_MAX], ez2[VN_CH_EX_MAX], ezh[VN_CH_EX_MAX];
+    float ez_err[VN_CH_EX_MAX];
+    int8_t hp_type[VN_CH_EX_HP];
+    float hp_a[VN_CH_EX_HP], hp_b[VN_CH_EX_HP], hp_err[VN_CH_EX_HP];
+    float hp_err_max;
+    float eb_err_max;
+} vn_gpu_ex_fast_t;
+
+typedef struct {
+    double d[3];
+    int64_t i[3];
+    float f[3];
+} vn_gpu_y_t;
+
+typedef struct {
     vn_bank_tile b;
     vn_enclosure_kind encl;
     int nd;
     double Mi[3][3];
+    float Mi_f[3][3];
+    float invA_f;
+    int mink_fast;
     double h[3];
     int32_t wlo[3], whi[3];
     int clip_region;
@@ -763,6 +785,10 @@ typedef struct {
     double hs_rhs[VN_BANK_MAX_HS];  /* hs.b - hs.n . (O + gen * (nt + shift)) */
     int clip_tile_faces;            /* 1: also clip final-stage deduplicated children to tile_faces=1 (I5) */
     vn__region r_tf;
+    const vn__exact_geom *d_eg;     /* exact_cell polytope geometry in device memory (slot 8) */
+    const vn_gpu_ex_fast_t *d_egf;  /* exact-guarded fp32 mirror of d_eg (slot 8) */
+    const double *d_pat;            /* pattern offsets M * o_j (3 * pat_k doubles in slot 8) */
+    int32_t pat_k;
 } vn_gpu_ch_ctx_t;
 
 __device__ __forceinline__ int dev_par(int64_t v) { return (int)(v & 1); }
@@ -795,7 +821,7 @@ __device__ __forceinline__ int dev_column_range_clamped(const vn_bank_tile *b, c
     }
     if (!(xl <= xh)) return 0;
     int64_t L = (int64_t)xl, H = (int64_t)xh;
-    if (b->kind == VN_BANK_A3STAR || b->kind == VN_BANK_A2STAR) {
+    if ((b->kind == VN_BANK_A3STAR || b->kind == VN_BANK_A2STAR) && !b->is_pattern) {
         int p = dev_par(N1);
         if (dev_par(L) != p) L++;
         if (dev_par(H) != p) H--;
@@ -815,8 +841,8 @@ __device__ __forceinline__ int dev_column_range(const vn_bank_tile *b, const vn_
 
 __device__ __forceinline__ int dev_region_contains(const vn_bank_tile *b, const vn__region *r,
                                                    int64_t N0, int64_t N1, int64_t N2) {
-    if (b->kind == VN_BANK_A3STAR && (dev_par(N0) != dev_par(N1) || dev_par(N1) != dev_par(N2))) return 0;
-    if (b->kind == VN_BANK_A2STAR && dev_par(N0) != dev_par(N1)) return 0;
+    if (b->kind == VN_BANK_A3STAR && !b->is_pattern && (dev_par(N0) != dev_par(N1) || dev_par(N1) != dev_par(N2))) return 0;
+    if (b->kind == VN_BANK_A2STAR && !b->is_pattern && dev_par(N0) != dev_par(N1)) return 0;
     if (b->gen[1][1] == 0.0 && N1 != 0) return 0;
     if (b->gen[2][2] == 0.0 && N2 != 0) return 0;
     int64_t lo, hi;
@@ -824,34 +850,41 @@ __device__ __forceinline__ int dev_region_contains(const vn_bank_tile *b, const 
     return (N0 >= lo && N0 <= hi);
 }
 
-__device__ __forceinline__ void dev_parent_coords(const vn_gpu_ch_ctx_t *x, double l0, double l1, double l2, double y[3]) {
+__device__ __forceinline__ void dev_parent_coords(const vn_gpu_ch_ctx_t *x, double l0, double l1, double l2,
+                                                  vn_gpu_y_t &y) {
     const vn_bank_tile *b = &x->b;
     double r0 = l0 - b->origin[0], r1 = l1 - b->origin[1], r2 = l2 - b->origin[2];
-    y[0] = y[1] = y[2] = 0.0;
-    if (x->nd >= 3) y[2] = r2 / b->gen[2][2] - b->shift[2];
-    if (x->nd >= 2) y[1] = (r1 - b->gen[1][2] * (y[2] + b->shift[2])) / b->gen[1][1] - b->shift[1];
-    y[0] = (r0 - b->gen[0][1] * (y[1] + b->shift[1]) - b->gen[0][2] * (y[2] + b->shift[2])) / b->gen[0][0] - b->shift[0];
+    y.d[0] = y.d[1] = y.d[2] = 0.0;
+    if (x->nd >= 3) y.d[2] = r2 / b->gen[2][2] - b->shift[2];
+    if (x->nd >= 2) y.d[1] = (r1 - b->gen[1][2] * (y.d[2] + b->shift[2])) / b->gen[1][1] - b->shift[1];
+    y.d[0] = (r0 - b->gen[0][1] * (y.d[1] + b->shift[1]) - b->gen[0][2] * (y.d[2] + b->shift[2])) / b->gen[0][0] - b->shift[0];
+    #pragma unroll
+    for (int d = 0; d < 3; d++) {
+        double fl = floor(y.d[d]);
+        y.i[d] = (int64_t)fl;
+        y.f[d] = (float)(y.d[d] - fl);
+    }
 }
 
-__device__ __forceinline__ void dev_parent_bounds(const vn_gpu_ch_ctx_t *x, const double y[3],
+__device__ __forceinline__ void dev_parent_bounds(const vn_gpu_ch_ctx_t *x, const vn_gpu_y_t &y,
                                                   int64_t &lo1, int64_t &hi1, int64_t &lo2, int64_t &hi2,
                                                   int64_t &r0_rect, int &interior) {
     const vn_bank_tile *b = &x->b;
     lo2 = hi2 = lo1 = hi1 = 0;
     if (x->encl == VN_ENCL_RECT_WINDOW) {
-        int64_t r1 = (x->nd >= 2) ? (int64_t)floor(y[1] + 0.5) : 0;
-        int64_t r2 = (x->nd >= 3) ? (int64_t)floor(y[2] + 0.5) : 0;
+        int64_t r1 = (x->nd >= 2) ? (int64_t)floor(y.d[1] + 0.5) : 0;
+        int64_t r2 = (x->nd >= 3) ? (int64_t)floor(y.d[2] + 0.5) : 0;
         lo1 = r1 + ((x->nd >= 2) ? x->wlo[1] : 0);
         hi1 = r1 + ((x->nd >= 2) ? x->whi[1] : 0);
         lo2 = r2 + ((x->nd >= 3) ? x->wlo[2] : 0);
         hi2 = r2 + ((x->nd >= 3) ? x->whi[2] : 0);
     } else {
-        if (x->nd >= 3) { lo2 = (int64_t)ceil(y[2] - x->h[2]); hi2 = (int64_t)floor(y[2] + x->h[2]); }
-        if (x->nd >= 2) { lo1 = (int64_t)ceil(y[1] - x->h[1]); hi1 = (int64_t)floor(y[1] + x->h[1]); }
+        if (x->nd >= 3) { lo2 = (int64_t)ceil(y.d[2] - x->h[2]); hi2 = (int64_t)floor(y.d[2] + x->h[2]); }
+        if (x->nd >= 2) { lo1 = (int64_t)ceil(y.d[1] - x->h[1]); hi1 = (int64_t)floor(y.d[1] + x->h[1]); }
     }
-    r0_rect = (x->encl == VN_ENCL_RECT_WINDOW) ? (int64_t)floor(y[0] + 0.5) : 0;
-    int64_t blo0 = (x->encl == VN_ENCL_RECT_WINDOW) ? (r0_rect + x->wlo[0]) : (int64_t)ceil(y[0] - x->h[0]);
-    int64_t bhi0 = (x->encl == VN_ENCL_RECT_WINDOW) ? (r0_rect + x->whi[0]) : (int64_t)floor(y[0] + x->h[0]);
+    r0_rect = (x->encl == VN_ENCL_RECT_WINDOW) ? (int64_t)floor(y.d[0] + 0.5) : 0;
+    int64_t blo0 = (x->encl == VN_ENCL_RECT_WINDOW) ? (r0_rect + x->wlo[0]) : (int64_t)ceil(y.d[0] - x->h[0]);
+    int64_t bhi0 = (x->encl == VN_ENCL_RECT_WINDOW) ? (r0_rect + x->whi[0]) : (int64_t)floor(y.d[0] + x->h[0]);
     interior = (blo0 >= b->lo[0] && bhi0 < b->hi[0] && lo1 >= b->lo[1] && hi1 < b->hi[1] &&
                 lo2 >= b->lo[2] && hi2 < b->hi[2]);
     if (interior && x->clip_region) {
@@ -872,9 +905,72 @@ __device__ __forceinline__ void dev_parent_bounds(const vn_gpu_ch_ctx_t *x, cons
     }
 }
 
+/* Exact c1 range from the exact_cell (x1, x2) projection polygon (mirror of children.c:951-968).
+ * Uses exact-guarded fp32 (zero divides, 64x higher throughput on Blackwell) and falls back to exact fp64
+ * only within conservative error margins of empty/integer boundaries. */
+__device__ __forceinline__ int dev_exact_c1_range(const vn__exact_geom *eg, const vn_gpu_ex_fast_t *egf,
+                                                  const vn_gpu_y_t &y, int64_t c2,
+                                                  int64_t &c1_a, int64_t &c1_b) {
+    if (egf && egf->use_fast) {
+        float x2_f = (float)(c2 - y.i[2]) - y.f[2];
+        float u_lo = -egf->h[1], u_hi = egf->h[1];
+        int fallback = 0;
+        const int nhp = egf->ex_nhp;
+        for (int i = 0; i < nhp; i++) {
+            int8_t tp = egf->hp_type[i];
+            float v = egf->hp_a[i] - egf->hp_b[i] * x2_f;
+            if (tp > 0) {
+                if (v < u_hi) u_hi = v;
+            } else if (tp < 0) {
+                if (v > u_lo) u_lo = v;
+            } else {
+                float e = egf->hp_err[i];
+                if (v < -1e-9f - e) return 0;
+                if (v <= -1e-9f + e) { fallback = 1; break; }
+            }
+        }
+        if (!fallback) {
+            float m = egf->hp_err_max;
+            if (u_lo > u_hi + 2.0f * m) return 0;
+            if (u_lo <= u_hi - 2.0f * m) {
+                float s_lo = y.f[1] + u_lo;
+                float s_hi = y.f[1] + u_hi;
+                float mb = m + 1e-4f * (fabsf(s_lo) + fabsf(s_hi) + 1.0f);
+                float ca_l = ceilf(s_lo - mb), ca_h = ceilf(s_lo + mb);
+                float cb_l = floorf(s_hi - mb), cb_h = floorf(s_hi + mb);
+                if (ca_l == ca_h && cb_l == cb_h) {
+                    c1_a = y.i[1] + (int64_t)ca_l;
+                    c1_b = y.i[1] + (int64_t)cb_l;
+                    if (dev_par(c1_a) != dev_par(c2)) c1_a++;
+                    return (c1_a <= c1_b) ? 1 : 0;
+                }
+            }
+        }
+    }
+    double x2 = (double)c2 - y.d[2];
+    double u_lo = -eg->h[1], u_hi = eg->h[1];
+    for (int i = 0; i < eg->ex_nhp; i++) {
+        double n1 = eg->hp1[i], rhs = eg->hpg[i] - eg->hp2[i] * x2;
+        if (n1 > 1e-12) {
+            double v = rhs / n1;
+            if (v < u_hi) u_hi = v;
+        } else if (n1 < -1e-12) {
+            double v = rhs / n1;
+            if (v > u_lo) u_lo = v;
+        } else if (rhs < -1e-9) {
+            return 0;
+        }
+    }
+    if (u_lo > u_hi) return 0;
+    c1_a = (int64_t)ceil(y.d[1] + u_lo);
+    c1_b = (int64_t)floor(y.d[1] + u_hi);
+    if (dev_par(c1_a) != dev_par(c2)) c1_a++;
+    return (c1_a <= c1_b) ? 1 : 0;
+}
+
 /* Compute exact unclipped count `na_col` and clipped range `[cl0, ch0]` (count `nk_col`) for one (c1, c2) column.
- * Bit-exact mirror of src/bank/children.c:208-259. */
-__device__ __forceinline__ void dev_enum_parent_col(const vn_gpu_ch_ctx_t *x, const double y[3],
+ * Bit-exact mirror of src/bank/children.c:208-259 and 970-1036, using exact-guarded fp32 with fp64 fallback. */
+__device__ __forceinline__ void dev_enum_parent_col(const vn_gpu_ch_ctx_t *x, const vn_gpu_y_t &y,
                                                     int64_t r0_rect, int interior, int64_t c1, int64_t c2,
                                                     int32_t &na_col, int32_t &nk_col,
                                                     int64_t &cl0_out, int64_t &ch0_out) {
@@ -886,20 +982,105 @@ __device__ __forceinline__ void dev_enum_parent_col(const vn_gpu_ch_ctx_t *x, co
     cl0_out = 1;
     ch0_out = 0;
     if (A3 && dev_par(c1) != dev_par(c2)) return;
-    int64_t l0, h0;
+    int64_t l0 = 1, h0 = 0;
     if (x->encl == VN_ENCL_RECT_WINDOW) {
         l0 = r0_rect + x->wlo[0];
         h0 = r0_rect + x->whi[0];
+    } else if (x->encl == VN_ENCL_EXACT_CELL) {
+        const vn_gpu_ex_fast_t *egf = x->d_egf;
+        int need_fp64 = 1;
+        if (egf && egf->use_fast) {
+            float x1_f = (float)(c1 - y.i[1]) - y.f[1];
+            float x2_f = (float)(c2 - y.i[2]) - y.f[2];
+            int z_uncertain = 0;
+            const int nz = egf->ex_nz;
+            for (int i = 0; i < nz; i++) {
+                float v = fabsf(egf->ez1[i] * x1_f + egf->ez2[i] * x2_f);
+                float e = egf->ez_err[i];
+                if (v > egf->ezh[i] + e) return;
+                if (v >= egf->ezh[i] - e) { z_uncertain = 1; break; }
+            }
+            if (!z_uncertain) {
+                float t_lo = -egf->h[0], t_hi = egf->h[0];
+                const int en = egf->ex_n;
+                for (int i = 0; i < en; i++) {
+                    float r = egf->eb1[i] * x1_f + egf->eb2[i] * x2_f;
+                    float a = -egf->ew[i] - r, c = egf->ew[i] - r;
+                    if (a > t_lo) t_lo = a;
+                    if (c < t_hi) t_hi = c;
+                }
+                float m = egf->eb_err_max;
+                if (t_lo > t_hi + 2.0f * m) return;
+                if (t_lo <= t_hi - 2.0f * m) {
+                    float s_lo = y.f[0] + t_lo;
+                    float s_hi = y.f[0] + t_hi;
+                    float mb = m + 1e-4f * (fabsf(s_lo) + fabsf(s_hi) + 1.0f);
+                    float l0_l = ceilf(s_lo - mb), l0_h = ceilf(s_lo + mb);
+                    float h0_l = floorf(s_hi - mb), h0_h = floorf(s_hi + mb);
+                    if (l0_l == l0_h && h0_l == h0_h) {
+                        l0 = y.i[0] + (int64_t)l0_l;
+                        h0 = y.i[0] + (int64_t)h0_l;
+                        need_fp64 = 0;
+                    }
+                }
+            }
+        }
+        if (need_fp64) {
+            const vn__exact_geom *eg = x->d_eg;
+            double x1 = (double)c1 - y.d[1], x2 = (double)c2 - y.d[2];
+            for (int i = 0; i < eg->ex_nz; i++)
+                if (fabs(eg->ez1[i] * x1 + eg->ez2[i] * x2) > eg->ezh[i]) return;
+            double t_lo = -eg->h[0], t_hi = eg->h[0];
+            for (int i = 0; i < eg->ex_n; i++) {
+                double r = eg->eb1[i] * x1 + eg->eb2[i] * x2;
+                double a = -eg->ew[i] - r, c = eg->ew[i] - r;
+                if (a > t_lo) t_lo = a;
+                if (c < t_hi) t_hi = c;
+            }
+            if (t_lo > t_hi) return;
+            l0 = (int64_t)ceil(y.d[0] + t_lo);
+            h0 = (int64_t)floor(y.d[0] + t_hi);
+        }
     } else {
-        double x1 = (double)c1 - y[1], x2 = (double)c2 - y[2];
-        double A = x->Mi[0][0];
-        double B = x->Mi[0][1] * x1 + x->Mi[0][2] * x2;
-        double C = x->Mi[1][1] * x1 * x1 + 2.0 * x->Mi[1][2] * x1 * x2 + x->Mi[2][2] * x2 * x2;
-        double disc = B * B - A * (C - 1.0);
-        if (disc < 0.0) return;
-        double rt = sqrt(disc);
-        l0 = (int64_t)ceil(y[0] + (-B - rt) / A);
-        h0 = (int64_t)floor(y[0] + (-B + rt) / A);
+        int need_fp64 = 1;
+        if (x->mink_fast) {
+            float x1_f = (float)(c1 - y.i[1]) - y.f[1];
+            float x2_f = (float)(c2 - y.i[2]) - y.f[2];
+            float Af = x->Mi_f[0][0];
+            float Bf = x->Mi_f[0][1] * x1_f + x->Mi_f[0][2] * x2_f;
+            float Cf = x->Mi_f[1][1] * x1_f * x1_f + 2.0f * x->Mi_f[1][2] * x1_f * x2_f + x->Mi_f[2][2] * x2_f * x2_f;
+            float disc_f = Bf * Bf - Af * (Cf - 1.0f);
+            float d_err = 2e-4f * (Bf * Bf + Af * (fabsf(Cf) + 1.0f) + 1.0f);
+            if (disc_f < -d_err) return;
+            if (disc_f > d_err) {
+                float rt_f = sqrtf(disc_f);
+                float invA = x->invA_f;
+                float t_lo = (-Bf - rt_f) * invA;
+                float t_hi = (-Bf + rt_f) * invA;
+                float s_lo = y.f[0] + t_lo;
+                float s_hi = y.f[0] + t_hi;
+                float t_err = (d_err / (2.0f * rt_f) + 2e-4f * (fabsf(Bf) + rt_f + 1.0f)) * invA +
+                              1e-4f * (fabsf(s_lo) + fabsf(s_hi) + 1.0f);
+                float l0_l = ceilf(s_lo - t_err), l0_h = ceilf(s_lo + t_err);
+                float h0_l = floorf(s_hi - t_err), h0_h = floorf(s_hi + t_err);
+                if (l0_l == l0_h && h0_l == h0_h) {
+                    l0 = y.i[0] + (int64_t)l0_l;
+                    h0 = y.i[0] + (int64_t)h0_l;
+                    need_fp64 = 0;
+                }
+            }
+        }
+        if (need_fp64) {
+            double x1 = (double)c1 - y.d[1], x2 = (double)c2 - y.d[2];
+            double A = x->Mi[0][0];
+            double B = x->Mi[0][1] * x1 + x->Mi[0][2] * x2;
+            double C = x->Mi[1][1] * x1 * x1 + 2.0 * x->Mi[1][2] * x1 * x2 + x->Mi[2][2] * x2 * x2;
+            double disc = B * B - A * (C - 1.0);
+            if (disc < 0.0) return;
+            double rt = sqrt(disc);
+            l0 = (int64_t)ceil(y.d[0] + (-B - rt) / A);
+            h0 = (int64_t)floor(y.d[0] + (-B + rt) / A);
+        }
     }
     if (A3 || A2) {
         int p = dev_par(c1);
@@ -970,26 +1151,64 @@ __global__ void k_ch_count(const vn_gpu_ch_ctx_t *__restrict__ ctx,
         if (p_flags && (p_flags[i] & (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP))) {
             d_nk[i] = 0;
         } else {
-            double y[3];
+            vn_gpu_y_t y;
             dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
-            int64_t lo1p, hi1p, lo2p, hi2p, r0_rect;
-            int interior;
-            dev_parent_bounds(ctx, y, lo1p, hi1p, lo2p, hi2p, r0_rect, interior);
             int32_t na = 0;
             int64_t nk = 0;
-            for (int64_t c2 = lo2p; c2 <= hi2p; c2++) {
-                for (int64_t c1 = lo1p; c1 <= hi1p; c1++) {
-                    int32_t na_c, nk_c;
-                    int64_t cl0, ch0;
-                    dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
-                    na += na_c;
-                    nk += nk_c;
-                    if (d_mm6 && nk_c > 0) {
-                        int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
-                        int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
-                        if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
-                        if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
-                        if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+            if (ctx->encl == VN_ENCL_PATTERN) {
+                na = ctx->pat_k;
+                nk = (int64_t)ctx->pat_k;
+                if (d_mm6) {
+                    const double *pat = ctx->d_pat;
+                    for (int32_t j = 0; j < ctx->pat_k; j++) {
+                        int32_t v0 = (int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+                        int32_t v1 = (int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+                        int32_t v2 = (int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+                        if (v0 < lo0) lo0 = v0; if (v0 > hi0) hi0 = v0;
+                        if (v1 < lo1) lo1 = v1; if (v1 > hi1) hi1 = v1;
+                        if (v2 < lo2) lo2 = v2; if (v2 > hi2) hi2 = v2;
+                    }
+                }
+            } else {
+                int64_t lo1p, hi1p, lo2p, hi2p, r0_rect;
+                int interior;
+                dev_parent_bounds(ctx, y, lo1p, hi1p, lo2p, hi2p, r0_rect, interior);
+                if (ctx->encl == VN_ENCL_EXACT_CELL) {
+                    const vn__exact_geom *eg = ctx->d_eg;
+                    for (int64_t c2 = lo2p; c2 <= hi2p; c2++) {
+                        int64_t c1_a, c1_b;
+                        if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+                        for (int64_t c1 = c1_a; c1 <= c1_b; c1 += 2) {
+                            int32_t na_c, nk_c;
+                            int64_t cl0, ch0;
+                            dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                            na += na_c;
+                            nk += nk_c;
+                            if (d_mm6 && nk_c > 0) {
+                                int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
+                                int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
+                                if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
+                                if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
+                                if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+                            }
+                        }
+                    }
+                } else {
+                    for (int64_t c2 = lo2p; c2 <= hi2p; c2++) {
+                        for (int64_t c1 = lo1p; c1 <= hi1p; c1++) {
+                            int32_t na_c, nk_c;
+                            int64_t cl0, ch0;
+                            dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                            na += na_c;
+                            nk += nk_c;
+                            if (d_mm6 && nk_c > 0) {
+                                int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
+                                int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
+                                if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
+                                if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
+                                if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+                            }
+                        }
                     }
                 }
             }
@@ -1030,33 +1249,70 @@ __global__ void k_ch_count_warp(const vn_gpu_ch_ctx_t *__restrict__ ctx,
         if (lane == 0) d_nk[i] = 0;
         return;
     }
-    double y[3];
+    vn_gpu_y_t y;
     dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
-    int64_t lo1p, hi1p, lo2p, hi2p, r0_rect;
-    int interior;
-    dev_parent_bounds(ctx, y, lo1p, hi1p, lo2p, hi2p, r0_rect, interior);
-    int64_t n1 = (hi1p >= lo1p) ? (hi1p - lo1p + 1) : 0;
-    int64_t n2 = (hi2p >= lo2p) ? (hi2p - lo2p + 1) : 0;
-    int64_t n_cols = n1 * n2;
     int32_t na_lane = 0;
     int64_t nk_lane = 0;
     int32_t lo0 = INT32_MAX, hi0 = INT32_MIN;
     int32_t lo1 = INT32_MAX, hi1 = INT32_MIN;
     int32_t lo2 = INT32_MAX, hi2 = INT32_MIN;
-    for (int64_t col = lane; col < n_cols; col += 32) {
-        int64_t c2 = lo2p + col / n1;
-        int64_t c1 = lo1p + col % n1;
-        int32_t na_c, nk_c;
-        int64_t cl0, ch0;
-        dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
-        na_lane += na_c;
-        nk_lane += nk_c;
-        if (d_mm6 && nk_c > 0) {
-            int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
-            int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
-            if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
-            if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
-            if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+    if (ctx->encl == VN_ENCL_PATTERN) {
+        if (lane == 0) { na_lane = ctx->pat_k; nk_lane = (int64_t)ctx->pat_k; }
+        if (d_mm6) {
+            const double *pat = ctx->d_pat;
+            for (int32_t j = lane; j < ctx->pat_k; j += 32) {
+                int32_t v0 = (int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+                int32_t v1 = (int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+                int32_t v2 = (int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+                if (v0 < lo0) lo0 = v0; if (v0 > hi0) hi0 = v0;
+                if (v1 < lo1) lo1 = v1; if (v1 > hi1) hi1 = v1;
+                if (v2 < lo2) lo2 = v2; if (v2 > hi2) hi2 = v2;
+            }
+        }
+    } else {
+        int64_t lo1p, hi1p, lo2p, hi2p, r0_rect;
+        int interior;
+        dev_parent_bounds(ctx, y, lo1p, hi1p, lo2p, hi2p, r0_rect, interior);
+        if (ctx->encl == VN_ENCL_EXACT_CELL) {
+            const vn__exact_geom *eg = ctx->d_eg;
+            for (int64_t c2 = lo2p; c2 <= hi2p; c2++) {
+                int64_t c1_a, c1_b;
+                if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+                for (int64_t c1 = c1_a + 2 * (int64_t)lane; c1 <= c1_b; c1 += 64) {
+                    int32_t na_c, nk_c;
+                    int64_t cl0, ch0;
+                    dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                    na_lane += na_c;
+                    nk_lane += nk_c;
+                    if (d_mm6 && nk_c > 0) {
+                        int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
+                        int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
+                        if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
+                        if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
+                        if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+                    }
+                }
+            }
+        } else {
+            int64_t n1 = (hi1p >= lo1p) ? (hi1p - lo1p + 1) : 0;
+            int64_t n2 = (hi2p >= lo2p) ? (hi2p - lo2p + 1) : 0;
+            int64_t n_cols = n1 * n2;
+            for (int64_t col = lane; col < n_cols; col += 32) {
+                int64_t c2 = lo2p + col / n1;
+                int64_t c1 = lo1p + col % n1;
+                int32_t na_c, nk_c;
+                int64_t cl0, ch0;
+                dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                na_lane += na_c;
+                nk_lane += nk_c;
+                if (d_mm6 && nk_c > 0) {
+                    int32_t v0a = (int32_t)cl0, v0b = (int32_t)ch0;
+                    int32_t v1 = (int32_t)c1, v2 = (int32_t)c2;
+                    if (v0a < lo0) lo0 = v0a; if (v0b > hi0) hi0 = v0b;
+                    if (v1  < lo1) lo1 = v1;  if (v1  > hi1) hi1 = v1;
+                    if (v2  < lo2) lo2 = v2;  if (v2  > hi2) hi2 = v2;
+                }
+            }
         }
     }
     for (int off = 16; off > 0; off >>= 1) {
@@ -1095,14 +1351,54 @@ __global__ void k_ch_emit_key(const vn_gpu_ch_ctx_t *__restrict__ ctx,
     int32_t i = (int32_t)blockIdx.x * (int32_t)blockDim.x + (int32_t)threadIdx.x;
     if (i >= np) return;
     if (p_flags && (p_flags[i] & (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP))) return;
-    double y[3];
+    vn_gpu_y_t y;
     dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
+    int32_t pos = (int32_t)d_off[i];
+    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_PATTERN) {
+        const double *pat = ctx->d_pat;
+        for (int32_t j = 0; j < ctx->pat_k; j++) {
+            int64_t c0 = (int64_t)(int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+            int64_t c1 = (int64_t)(int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+            int64_t c2 = (int64_t)(int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+            uint64_t u0 = (uint64_t)(c0 - blo0);
+            uint64_t u1 = (uint64_t)(c1 - blo1);
+            uint64_t u2 = (uint64_t)(c2 - blo2);
+            keys_out[pos] = LOC_ORD ? ((u1 << sh_hi) | (u2 << sh_mid) | u0)
+                                    : ((u0 << sh_hi) | (u1 << sh_mid) | u2);
+            par_out[pos] = u_par;
+            pos++;
+        }
+        return;
+    }
     int64_t lo1, hi1, lo2, hi2, r0_rect;
     int interior;
     dev_parent_bounds(ctx, y, lo1, hi1, lo2, hi2, r0_rect, interior);
     const int st = (ctx->b.kind == VN_BANK_A3STAR || ctx->b.kind == VN_BANK_A2STAR) ? 2 : 1;
-    int32_t pos = (int32_t)d_off[i];
-    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_EXACT_CELL) {
+        const vn__exact_geom *eg = ctx->d_eg;
+        for (int64_t c2 = lo2; c2 <= hi2; c2++) {
+            int64_t c1_a, c1_b;
+            if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+            uint64_t u2 = (uint64_t)(c2 - blo2);
+            for (int64_t c1 = c1_a; c1 <= c1_b; c1 += 2) {
+                int32_t na_c, nk_c;
+                int64_t cl0, ch0;
+                dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                if (nk_c <= 0) continue;
+                uint64_t k12 = LOC_ORD
+                    ? (((uint64_t)(c1 - blo1) << sh_hi) | (u2 << sh_mid))
+                    : (((uint64_t)(c1 - blo1) << sh_mid) | u2);
+                for (int64_t c0 = cl0; c0 <= ch0; c0 += 2) {
+                    uint64_t u0 = (uint64_t)(c0 - blo0);
+                    keys_out[pos] = LOC_ORD ? (k12 | u0) : ((u0 << sh_hi) | k12);
+                    par_out[pos] = u_par;
+                    pos++;
+                }
+            }
+        }
+        return;
+    }
     for (int64_t c2 = lo2; c2 <= hi2; c2++) {
         uint64_t u2 = (uint64_t)(c2 - blo2);
         for (int64_t c1 = lo1; c1 <= hi1; c1++) {
@@ -1137,18 +1433,72 @@ __global__ void k_ch_emit_key_subwarp(const vn_gpu_ch_ctx_t *__restrict__ ctx,
     int32_t lane = gtid & (SW - 1);
     if (i >= np) return;
     if (p_flags && (p_flags[i] & (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP))) return;
-    double y[3];
+    vn_gpu_y_t y;
     dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
+    int32_t base = (int32_t)d_off[i];
+    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_PATTERN) {
+        const double *pat = ctx->d_pat;
+        for (int32_t j = lane; j < ctx->pat_k; j += SW) {
+            int64_t c0 = (int64_t)(int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+            int64_t c1 = (int64_t)(int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+            int64_t c2 = (int64_t)(int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+            uint64_t u0 = (uint64_t)(c0 - blo0);
+            uint64_t u1 = (uint64_t)(c1 - blo1);
+            uint64_t u2 = (uint64_t)(c2 - blo2);
+            keys_out[base + j] = LOC_ORD ? ((u1 << sh_hi) | (u2 << sh_mid) | u0)
+                                         : ((u0 << sh_hi) | (u1 << sh_mid) | u2);
+            par_out[base + j] = u_par;
+        }
+        return;
+    }
     int64_t lo1, hi1, lo2, hi2, r0_rect;
     int interior;
     dev_parent_bounds(ctx, y, lo1, hi1, lo2, hi2, r0_rect, interior);
+    const unsigned sub_m = (SW == 32) ? 0xFFFFFFFFu : (((1u << SW) - 1u) << (((int)threadIdx.x & 31) & ~(SW - 1)));
+    if (ctx->encl == VN_ENCL_EXACT_CELL) {
+        const vn__exact_geom *eg = ctx->d_eg;
+        for (int64_t c2 = lo2; c2 <= hi2; c2++) {
+            int64_t c1_a, c1_b;
+            if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+            int64_t nc1 = ((c1_b - c1_a) >> 1) + 1;
+            uint64_t u2 = (uint64_t)(c2 - blo2);
+            for (int64_t k0 = 0; k0 < nc1; k0 += SW) {
+                int64_t kk = k0 + lane;
+                int32_t na_c = 0, nk_c = 0;
+                int64_t cl0 = 1, ch0 = 0, c1 = 0;
+                if (kk < nc1) {
+                    c1 = c1_a + 2 * kk;
+                    dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                }
+                int32_t inc = nk_c;
+                #pragma unroll
+                for (int off = 1; off < SW; off <<= 1) {
+                    int32_t v = __shfl_up_sync(sub_m, inc, off, SW);
+                    if (lane >= off) inc += v;
+                }
+                int32_t pos = base + (inc - nk_c);
+                base += __shfl_sync(sub_m, inc, SW - 1, SW);
+                if (nk_c > 0) {
+                    uint64_t k12 = LOC_ORD
+                        ? (((uint64_t)(c1 - blo1) << sh_hi) | (u2 << sh_mid))
+                        : (((uint64_t)(c1 - blo1) << sh_mid) | u2);
+                    for (int64_t c0 = cl0; c0 <= ch0; c0 += 2) {
+                        uint64_t u0 = (uint64_t)(c0 - blo0);
+                        keys_out[pos] = LOC_ORD ? (k12 | u0) : ((u0 << sh_hi) | k12);
+                        par_out[pos] = u_par;
+                        pos++;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    const unsigned full_m = sub_m;
     int64_t n1 = (hi1 >= lo1) ? (hi1 - lo1 + 1) : 0;
     int64_t n2 = (hi2 >= lo2) ? (hi2 - lo2 + 1) : 0;
     int64_t n_cols = n1 * n2;
     const int st = (ctx->b.kind == VN_BANK_A3STAR || ctx->b.kind == VN_BANK_A2STAR) ? 2 : 1;
-    int32_t base = (int32_t)d_off[i];
-    uint32_t u_par = (uint32_t)i;
-    const unsigned full_m = __activemask();
     for (int64_t col0 = 0; col0 < n_cols; col0 += SW) {
         int64_t col = col0 + lane;
         int32_t na_c = 0, nk_c = 0;
@@ -1252,14 +1602,48 @@ __global__ void k_ch_emit(const vn_gpu_ch_ctx_t *__restrict__ ctx,
     int32_t i = (int32_t)blockIdx.x * (int32_t)blockDim.x + (int32_t)threadIdx.x;
     if (i >= np) return;
     if (p_flags && (p_flags[i] & (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP))) return;
-    double y[3];
+    vn_gpu_y_t y;
     dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
+    int32_t pos = (int32_t)d_off[i];
+    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_PATTERN) {
+        const double *pat = ctx->d_pat;
+        for (int32_t j = 0; j < ctx->pat_k; j++) {
+            c0_out[pos] = (int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+            c1_out[pos] = (int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+            c2_out[pos] = (int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+            par_out[pos] = u_par;
+            pos++;
+        }
+        return;
+    }
     int64_t lo1, hi1, lo2, hi2, r0_rect;
     int interior;
     dev_parent_bounds(ctx, y, lo1, hi1, lo2, hi2, r0_rect, interior);
     const int st = (ctx->b.kind == VN_BANK_A3STAR || ctx->b.kind == VN_BANK_A2STAR) ? 2 : 1;
-    int32_t pos = (int32_t)d_off[i];
-    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_EXACT_CELL) {
+        const vn__exact_geom *eg = ctx->d_eg;
+        for (int64_t c2 = lo2; c2 <= hi2; c2++) {
+            int64_t c1_a, c1_b;
+            if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+            int32_t ic2 = (int32_t)c2;
+            for (int64_t c1 = c1_a; c1 <= c1_b; c1 += 2) {
+                int32_t na_c, nk_c;
+                int64_t cl0, ch0;
+                dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                if (nk_c <= 0) continue;
+                int32_t ic1 = (int32_t)c1;
+                for (int64_t c0 = cl0; c0 <= ch0; c0 += 2) {
+                    c0_out[pos] = (int32_t)c0;
+                    c1_out[pos] = ic1;
+                    c2_out[pos] = ic2;
+                    par_out[pos] = u_par;
+                    pos++;
+                }
+            }
+        }
+        return;
+    }
     for (int64_t c2 = lo2; c2 <= hi2; c2++) {
         int32_t ic2 = (int32_t)c2;
         for (int64_t c1 = lo1; c1 <= hi1; c1++) {
@@ -1292,17 +1676,63 @@ __global__ void k_ch_emit_warp(const vn_gpu_ch_ctx_t *__restrict__ ctx,
     int32_t lane = gtid & 31;
     if (i >= np) return;
     if (p_flags && (p_flags[i] & (VN_SF_CAP_DECLARED | VN_SF_FOLLOWUP))) return;
-    double y[3];
+    vn_gpu_y_t y;
     dev_parent_coords(ctx, p_l0[i], p_l1[i], p_l2[i], y);
+    int32_t base = (int32_t)d_off[i];
+    uint32_t u_par = (uint32_t)i;
+    if (ctx->encl == VN_ENCL_PATTERN) {
+        const double *pat = ctx->d_pat;
+        for (int32_t j = lane; j < ctx->pat_k; j += 32) {
+            c0_out[base + j] = (int32_t)floor(y.d[0] + pat[3 * j + 0] + 0.5);
+            c1_out[base + j] = (int32_t)floor(y.d[1] + pat[3 * j + 1] + 0.5);
+            c2_out[base + j] = (int32_t)floor(y.d[2] + pat[3 * j + 2] + 0.5);
+            par_out[base + j] = u_par;
+        }
+        return;
+    }
     int64_t lo1, hi1, lo2, hi2, r0_rect;
     int interior;
     dev_parent_bounds(ctx, y, lo1, hi1, lo2, hi2, r0_rect, interior);
+    if (ctx->encl == VN_ENCL_EXACT_CELL) {
+        const vn__exact_geom *eg = ctx->d_eg;
+        for (int64_t c2 = lo2; c2 <= hi2; c2++) {
+            int64_t c1_a, c1_b;
+            if (!dev_exact_c1_range(eg, ctx->d_egf, y, c2, c1_a, c1_b)) continue;
+            int64_t nc1 = ((c1_b - c1_a) >> 1) + 1;
+            int32_t ic2 = (int32_t)c2;
+            for (int64_t k0 = 0; k0 < nc1; k0 += 32) {
+                int64_t kk = k0 + lane;
+                int32_t na_c = 0, nk_c = 0;
+                int64_t cl0 = 1, ch0 = 0, c1 = 0;
+                if (kk < nc1) {
+                    c1 = c1_a + 2 * kk;
+                    dev_enum_parent_col(ctx, y, r0_rect, interior, c1, c2, na_c, nk_c, cl0, ch0);
+                }
+                int32_t inc = nk_c;
+                for (int off = 1; off < 32; off <<= 1) {
+                    int32_t v = __shfl_up_sync(0xFFFFFFFFu, inc, off);
+                    if (lane >= off) inc += v;
+                }
+                int32_t pos = base + (inc - nk_c);
+                base += __shfl_sync(0xFFFFFFFFu, inc, 31);
+                if (nk_c > 0) {
+                    int32_t ic1 = (int32_t)c1;
+                    for (int64_t c0 = cl0; c0 <= ch0; c0 += 2) {
+                        c0_out[pos] = (int32_t)c0;
+                        c1_out[pos] = ic1;
+                        c2_out[pos] = ic2;
+                        par_out[pos] = u_par;
+                        pos++;
+                    }
+                }
+            }
+        }
+        return;
+    }
     int64_t n1 = (hi1 >= lo1) ? (hi1 - lo1 + 1) : 0;
     int64_t n2 = (hi2 >= lo2) ? (hi2 - lo2 + 1) : 0;
     int64_t n_cols = n1 * n2;
     const int st = (ctx->b.kind == VN_BANK_A3STAR || ctx->b.kind == VN_BANK_A2STAR) ? 2 : 1;
-    int32_t base = (int32_t)d_off[i];
-    uint32_t u_par = (uint32_t)i;
     for (int64_t col0 = 0; col0 < n_cols; col0 += 32) {
         int64_t col = col0 + lane;
         int32_t na_c = 0, nk_c = 0;
@@ -1697,8 +2127,11 @@ static int ch_bits_for_span(int64_t span) {
 
 static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, const vn_stage_spec *ps,
                              const vn_box *box, const vn_tile_geom *tile, int clip_tile_faces,
-                             vn_gpu_ch_ctx_t *x) {
+                             vn_gpu_ch_ctx_t *x, vn__exact_geom *eg_out, int *has_eg_out,
+                             double *pat_out, int32_t *pat_k_out) {
     memset(x, 0, sizeof *x);
+    *has_eg_out = 0;
+    *pat_k_out = 0;
     x->b = *cb;
     x->encl = cs->bank.enclosure;
     int nd = 0;
@@ -1716,6 +2149,11 @@ static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, co
         vn_bank_kind lk = (bs->kind == VN_BANK_CHILDREN) ? bs->lattice : bs->kind;
         if (lk != VN_BANK_A3STAR && lk != VN_BANK_A2STAR) return VN_EINVAL;
         if (!(bs->mu > 0)) return VN_EINVAL;
+        double mu = bs->mu;
+        if (bs->kind == VN_BANK_CHILDREN && bs->enclosure == VN_ENCL_PATTERN) {
+            if (!(bs->pattern_tmax > 0)) return VN_EINVAL;
+            mu = bs->mu * bs->pattern_tmax;
+        }
         int np_dim = (lk == VN_BANK_A3STAR) ? 3 : 2;
         if (np_dim < nd) return VN_EINVAL;
         double G[3][3], U[3][3], Ui[3][3], QA[3][3], T[3][3], Ac[3][3], Ec[3][3];
@@ -1725,7 +2163,7 @@ static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, co
         vn__inv_upper(U, np_dim, Ui);
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++)
-                QA[i][j] = bs->mu * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2]);
+                QA[i][j] = mu * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2]);
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) T[i][j] = gi[i][0] * QA[0][j] + gi[i][1] * QA[1][j] + gi[i][2] * QA[2][j];
         for (int i = 0; i < 3; i++)
@@ -1748,6 +2186,16 @@ static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, co
             for (int j = 0; j < nd; j++) Ec[i][j] = (1.0 + 1.0 / tb) * Ac[i][j] + (i == j ? (1.0 + tb) * ci[i] : 0.0);
         if (!ch_inv_sym(Ec, nd, x->Mi)) return VN_EINVAL;
         for (int d = 0; d < nd; d++) x->h[d] = sqrt(Ec[d][d]);
+        int mf = (x->Mi[0][0] > 1e-12 && x->Mi[0][0] < 1e12 && x->h[0] < 1e5 && x->h[1] < 1e5 && x->h[2] < 1e5) ? 1 : 0;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                x->Mi_f[i][j] = (float)x->Mi[i][j];
+                if (!isfinite(x->Mi_f[i][j]) || fabsf(x->Mi_f[i][j]) > 1e12f) mf = 0;
+            }
+        }
+        x->invA_f = mf ? (float)(1.0 / x->Mi[0][0]) : 0.0f;
+        if (!isfinite(x->invA_f)) mf = 0;
+        x->mink_fast = mf;
     } else if (x->encl == VN_ENCL_RECT_WINDOW) {
         int expl = 0;
         for (int d = 0; d < 3; d++) expl |= (cs->bank.win_lo[d] != 0 || cs->bank.win_hi[d] != 0);
@@ -1759,6 +2207,19 @@ static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, co
             }
             if (x->wlo[d] > x->whi[d]) return VN_EINVAL;
         }
+    } else if (x->encl == VN_ENCL_EXACT_CELL) {
+        vn_status s = vn__children_exact_geom(ps, cb, eg_out);
+        if (s != VN_OK) return s;
+        for (int d = 0; d < 3; d++) x->h[d] = eg_out->h[d];
+        *has_eg_out = 1;
+    } else if (x->encl == VN_ENCL_PATTERN) {
+        const vn_bank_spec *bk = &cs->bank;
+        if (cb->kind != VN_BANK_A3STAR || nd != 3 || !bk->pattern || bk->pattern_k < 1 ||
+            bk->pattern_k > 4096 || bk->pattern_M < 1)
+            return VN_EINVAL;
+        for (int32_t j = 0; j < 3 * bk->pattern_k; j++) pat_out[j] = (double)bk->pattern_M * bk->pattern[j];
+        x->pat_k = bk->pattern_k;
+        *pat_k_out = bk->pattern_k;
     } else if (x->encl == VN_ENCL_PATH_TUBE) {
         return VN_ENOTIMPL;
     } else {
@@ -1767,6 +2228,7 @@ static vn_status ch_ctx_make(const vn_stage_spec *cs, const vn_bank_tile *cb, co
     if (box && tile) {
         vn_status rs = vn__region_make(cb, box, tile, 0, &x->r);
         if (rs != VN_OK) return rs;
+        if (x->r.cv) return VN_ENOTIMPL; /* the curved braking test is CPU-only (bank.c) */
         x->clip_region = 1;
         double ns[3] = {(double)x->r.nt[0] + cb->shift[0], (double)x->r.nt[1] + cb->shift[1],
                         (double)x->r.nt[2] + cb->shift[2]};
@@ -1806,8 +2268,69 @@ extern "C" vn_status vn_gpu_children_stage_prepare(const vn_stage_spec *cs, cons
     if (span0 < 0 || span1 < 0 || span2 < 0) return VN_ENOTIMPL;
 
     vn_gpu_ch_ctx_t h_ctx;
-    vn_status vs = ch_ctx_make(cs, cb, ps, box, tile, clip_tile_faces, &h_ctx);
-    if (vs != VN_OK) return vs;
+    vn__exact_geom h_eg;
+    vn_gpu_ex_fast_t h_egf;
+    memset(&h_egf, 0, sizeof h_egf);
+    int has_eg = 0;
+    int32_t pat_k = 0;
+    double *h_pat = (cs->bank.enclosure == VN_ENCL_PATTERN && cs->bank.pattern_k > 0 && cs->bank.pattern_k <= 4096)
+                        ? (double *)malloc((size_t)(3 * cs->bank.pattern_k) * sizeof(double))
+                        : NULL;
+    if (cs->bank.enclosure == VN_ENCL_PATTERN && cs->bank.pattern_k > 0 && cs->bank.pattern_k <= 4096 && !h_pat)
+        return VN_ENOMEM;
+    vn_status vs = ch_ctx_make(cs, cb, ps, box, tile, clip_tile_faces, &h_ctx, &h_eg, &has_eg, h_pat, &pat_k);
+    if (vs != VN_OK) { free(h_pat); return vs; }
+    if (has_eg) {
+        h_egf.ex_n = h_eg.ex_n;
+        h_egf.ex_nz = h_eg.ex_nz;
+        h_egf.ex_nhp = h_eg.ex_nhp;
+        int ok = (h_eg.h[0] < 1e5 && h_eg.h[1] < 1e5 && h_eg.h[2] < 1e5) ? 1 : 0;
+        for (int d = 0; d < 3; d++) h_egf.h[d] = (float)h_eg.h[d];
+        float h1p = h_egf.h[1] + 2.0f, h2p = h_egf.h[2] + 2.0f;
+        float eb_emax = 1e-4f * (h_egf.h[0] + 1.0f);
+        for (int i = 0; i < h_eg.ex_n; i++) {
+            h_egf.eb1[i] = (float)h_eg.eb1[i];
+            h_egf.eb2[i] = (float)h_eg.eb2[i];
+            h_egf.ew[i]  = (float)h_eg.ew[i];
+            if (!isfinite(h_egf.eb1[i]) || !isfinite(h_egf.eb2[i]) || !isfinite(h_egf.ew[i]) ||
+                fabsf(h_egf.eb1[i]) > 1e6f || fabsf(h_egf.eb2[i]) > 1e6f || fabsf(h_egf.ew[i]) > 1e6f) ok = 0;
+            float e = 1e-4f * (fabsf(h_egf.eb1[i]) * h1p + fabsf(h_egf.eb2[i]) * h2p + fabsf(h_egf.ew[i]) + 1.0f);
+            if (e > eb_emax) eb_emax = e;
+        }
+        h_egf.eb_err_max = eb_emax;
+        for (int i = 0; i < h_eg.ex_nz; i++) {
+            h_egf.ez1[i] = (float)h_eg.ez1[i];
+            h_egf.ez2[i] = (float)h_eg.ez2[i];
+            h_egf.ezh[i] = (float)h_eg.ezh[i];
+            if (!isfinite(h_egf.ez1[i]) || !isfinite(h_egf.ez2[i]) || !isfinite(h_egf.ezh[i]) ||
+                fabsf(h_egf.ez1[i]) > 1e6f || fabsf(h_egf.ez2[i]) > 1e6f || fabsf(h_egf.ezh[i]) > 1e6f) ok = 0;
+            h_egf.ez_err[i] = 1e-4f * (fabsf(h_egf.ez1[i]) * h1p + fabsf(h_egf.ez2[i]) * h2p + fabsf(h_egf.ezh[i]) + 1.0f);
+        }
+        float hp_emax = 1e-4f * (h_egf.h[1] + 1.0f);
+        for (int i = 0; i < h_eg.ex_nhp; i++) {
+            double n1 = h_eg.hp1[i];
+            if (n1 > 1e-12 || n1 < -1e-12) {
+                h_egf.hp_type[i] = (n1 > 0.0) ? (int8_t)1 : (int8_t)-1;
+                double a = h_eg.hpg[i] / n1, b = h_eg.hp2[i] / n1;
+                h_egf.hp_a[i] = (float)a;
+                h_egf.hp_b[i] = (float)b;
+                if (!isfinite(h_egf.hp_a[i]) || !isfinite(h_egf.hp_b[i]) ||
+                    fabsf(h_egf.hp_a[i]) > 1e6f || fabsf(h_egf.hp_b[i]) > 1e6f) ok = 0;
+                float e = 1e-4f * (fabsf(h_egf.hp_a[i]) + fabsf(h_egf.hp_b[i]) * h2p + 1.0f);
+                h_egf.hp_err[i] = e;
+                if (e > hp_emax) hp_emax = e;
+            } else {
+                h_egf.hp_type[i] = 0;
+                h_egf.hp_a[i] = (float)h_eg.hpg[i];
+                h_egf.hp_b[i] = (float)h_eg.hp2[i];
+                if (!isfinite(h_egf.hp_a[i]) || !isfinite(h_egf.hp_b[i]) ||
+                    fabsf(h_egf.hp_a[i]) > 1e6f || fabsf(h_egf.hp_b[i]) > 1e6f) ok = 0;
+                h_egf.hp_err[i] = 1e-4f * (fabsf(h_egf.hp_a[i]) + fabsf(h_egf.hp_b[i]) * h2p + 1.0f);
+            }
+        }
+        h_egf.hp_err_max = hp_emax;
+        h_egf.use_fast = ok;
+    }
 
     st_out->np = P->t.n;
     st_out->m_max = cs->bank.m_max;
@@ -1818,7 +2341,9 @@ extern "C" vn_status vn_gpu_children_stage_prepare(const vn_stage_spec *cs, cons
     st_out->bits[0] = ch_bits_for_span(span0);
     st_out->bits[1] = ch_bits_for_span(span1);
     st_out->bits[2] = ch_bits_for_span(span2);
-    st_out->use_u64_key = (st_out->bits[0] + st_out->bits[1] + st_out->bits[2] <= 64) ? 1 : 0;
+    /* Pattern children are unclipped so they may extend outside [cb->lo, cb->hi): force batch-local mm6 bounds. */
+    st_out->use_u64_key = (h_ctx.encl == VN_ENCL_PATTERN) ? 0
+                          : ((st_out->bits[0] + st_out->bits[1] + st_out->bits[2] <= 64) ? 1 : 0);
     st_out->clip_tile_faces = h_ctx.clip_tile_faces;
     st_out->bank_fdd_zero = (cb->origin[2] == 0.0 && cb->gen[2][0] == 0.0 &&
                              cb->gen[2][1] == 0.0 && cb->gen[2][2] == 0.0) ? 1 : 0;
@@ -1826,36 +2351,55 @@ extern "C" vn_status vn_gpu_children_stage_prepare(const vn_stage_spec *cs, cons
     st_out->bank_fd_val = st_out->bank_fd_const ? cb->origin[1] : 0.0;
     st_out->shift_id = cb->shift_id;
 
-    if (P->t.n == 0) return VN_OK;
+    if (P->t.n == 0) { free(h_pat); return VN_OK; }
 
     vs = vn_gpu_ensure_init();
-    if (vs != VN_OK) return vs;
+    if (vs != VN_OK) { free(h_pat); return vs; }
     cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
 
-    /* Slot 8: stage-persistent ctx + all parents' lam[0..2] + flags (uploaded ONCE per stage!). */
+    /* Slot 8: stage-persistent ctx + optional exact_geom/egf/pattern + all parents' lam[0..2] + flags (uploaded ONCE!). */
     size_t np_s = (size_t)P->t.n;
+    size_t eg_bytes  = has_eg ? sizeof(vn__exact_geom) : 0u;
+    size_t egf_bytes = has_eg ? sizeof(vn_gpu_ex_fast_t) : 0u;
+    size_t pat_bytes = (pat_k > 0) ? (size_t)(3 * pat_k) * sizeof(double) : 0u;
     size_t off_ctx = 0;
-    size_t off_l0  = VN_ROUND_UP(off_ctx + sizeof(vn_gpu_ch_ctx_t), 64);
+    size_t off_eg  = VN_ROUND_UP(off_ctx + sizeof(vn_gpu_ch_ctx_t), 64);
+    size_t off_egf = VN_ROUND_UP(off_eg + eg_bytes, 64);
+    size_t off_pat = VN_ROUND_UP(off_egf + egf_bytes, 64);
+    size_t off_l0  = VN_ROUND_UP(off_pat + pat_bytes, 64);
     size_t off_l1  = VN_ROUND_UP(off_l0 + np_s * sizeof(double), 64);
     size_t off_l2  = VN_ROUND_UP(off_l1 + np_s * sizeof(double), 64);
     size_t off_flg = VN_ROUND_UP(off_l2 + np_s * sizeof(double), 64);
     size_t tot8    = off_flg + (P->flags ? np_s * sizeof(uint32_t) : 64u) + 64u;
     uint8_t *d_ws8 = NULL;
     vs = vn_gpu_scratch_get(8, tot8, (void **)&d_ws8);
-    if (vs != VN_OK) return vs;
+    if (vs != VN_OK) { free(h_pat); return vs; }
 
-    vn_gpu_ch_ctx_t *d_ctx = (vn_gpu_ch_ctx_t *)(d_ws8 + off_ctx);
+    vn_gpu_ch_ctx_t  *d_ctx = (vn_gpu_ch_ctx_t *)(d_ws8 + off_ctx);
+    vn__exact_geom   *d_eg  = has_eg ? (vn__exact_geom *)(d_ws8 + off_eg) : NULL;
+    vn_gpu_ex_fast_t *d_egf = has_eg ? (vn_gpu_ex_fast_t *)(d_ws8 + off_egf) : NULL;
+    double           *d_pat = (pat_k > 0) ? (double *)(d_ws8 + off_pat) : NULL;
     double   *d_pl0 = (double *)(d_ws8 + off_l0);
     double   *d_pl1 = (double *)(d_ws8 + off_l1);
     double   *d_pl2 = (double *)(d_ws8 + off_l2);
     uint32_t *d_pfl = P->flags ? (uint32_t *)(d_ws8 + off_flg) : NULL;
+    h_ctx.d_eg = d_eg;
+    h_ctx.d_egf = d_egf;
+    h_ctx.d_pat = d_pat;
 
     const int use_pin_cg = (vn_gpu_vram_budget() >= (12ULL << 30)) ? 1 : 0;
     cudaMemcpyAsync(d_ctx, &h_ctx, sizeof h_ctx, cudaMemcpyHostToDevice, stream);
+    if (d_eg)  cudaMemcpyAsync(d_eg, &h_eg, eg_bytes, cudaMemcpyHostToDevice, stream);
+    if (d_egf) cudaMemcpyAsync(d_egf, &h_egf, egf_bytes, cudaMemcpyHostToDevice, stream);
+    if (d_pat) cudaMemcpyAsync(d_pat, h_pat, pat_bytes, cudaMemcpyHostToDevice, stream);
     cg_h2d_fast(d_pl0, P->t.lam[0], np_s * sizeof(double), stream, use_pin_cg);
     cg_h2d_fast(d_pl1, P->t.lam[1], np_s * sizeof(double), stream, use_pin_cg);
     cg_h2d_fast(d_pl2, P->t.lam[2], np_s * sizeof(double), stream, use_pin_cg);
     if (d_pfl) cg_h2d_fast(d_pfl, P->flags, np_s * sizeof(uint32_t), stream, use_pin_cg);
+    if (h_pat) {
+        cudaStreamSynchronize(stream);
+        free(h_pat);
+    }
 
     st_out->d_ctx = (void *)d_ctx;
     st_out->d_pl0 = d_pl0;

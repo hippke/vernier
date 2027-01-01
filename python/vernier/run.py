@@ -24,6 +24,7 @@ from . import __version__, cert as certmod, lowlevel, plan as planmod, prices, r
 
 CAND_FIELDS = ("tile", "f", "fd", "fdd", "stat", "chain", "cluster", "flags", "cluster_size", "shift_id")
 EXEC_UNCERTIFIED = 1
+EXEC_NO_CHECKPOINT = 2
 
 
 class RunResult:
@@ -59,12 +60,12 @@ def data_content_sha256(desc):
     return h.hexdigest()
 
 
-def _worker_init(job):
+def _worker_init(job, cplan=None):
     ll = lowlevel.load(job["lib"])
     if job["mock"]:
         ll.mock(True, job.get("crash_tile", -1))
     _W["ll"] = ll
-    _W["plan"] = lowlevel.Plan(ll, job["plan_bytes"])
+    _W["plan"] = cplan if cplan is not None else lowlevel.Plan(ll, job["plan_bytes"])
     _W["data"] = lowlevel.Data(ll, job["data"]) if job["data"] is not None else None
     _W["job"] = job
 
@@ -91,20 +92,27 @@ def _load_json(x):
         return json.load(f)
 
 
+_HOST_CPU_CACHE = None
+
+
 def host_info(threads, processes):
-    cpu, flags = platform.processor() or platform.machine(), []
-    try:
-        with open("/proc/cpuinfo") as f:
-            for line in f:
-                if line.startswith("model name") and cpu in ("", platform.machine(), platform.processor()):
-                    cpu = line.split(":", 1)[1].strip()
-                if line.startswith("flags"):
-                    have = set(line.split(":", 1)[1].split())
-                    flags = [x for x in ("sse4_2", "avx", "avx2", "fma", "avx512f") if x in have]
-                    break
-    except OSError:
-        pass
-    return {"cpu": cpu or "unknown", "flags": flags, "threads": int(threads), "processes": int(processes)}
+    global _HOST_CPU_CACHE
+    if _HOST_CPU_CACHE is None:
+        cpu, flags = platform.processor() or platform.machine(), []
+        try:
+            with open("/proc/cpuinfo") as f:
+                for line in f:
+                    if line.startswith("model name") and cpu in ("", platform.machine(), platform.processor()):
+                        cpu = line.split(":", 1)[1].strip()
+                    if line.startswith("flags"):
+                        have = set(line.split(":", 1)[1].split())
+                        flags = [x for x in ("sse4_2", "avx", "avx2", "fma", "avx512f") if x in have]
+                        break
+        except OSError:
+            pass
+        _HOST_CPU_CACHE = (cpu or "unknown", tuple(flags))
+    cpu, flags = _HOST_CPU_CACHE
+    return {"cpu": cpu, "flags": list(flags), "threads": int(threads), "processes": int(processes)}
 
 
 def machine_info(session_state=None):
@@ -141,37 +149,76 @@ def _sum_counted(dicts):
     return out
 
 
+CELL_DUP = 1 << 8   # per-tile cell union (run level, not set by the executor): row kept from a template reported by several cells
+
+
+def _final_rows(cand):
+    """Indices of the rows the I5 check covers: final-stage candidates (cap-declared cluster heads of earlier stages
+    live in the padded tile box without final-stage clipping, so two tiles may both declare one template)."""
+    n = len(cand["f"])
+    keep = np.ones(n, bool)
+    if "flags" in cand:
+        decl = (np.asarray(cand["flags"]).astype(np.uint32) & np.uint32(1)) != 0
+        if "chain" in cand and np.asarray(cand["chain"]).ndim == 2 and np.asarray(cand["chain"]).shape[1] > 0:
+            decl &= ~np.isfinite(np.asarray(cand["chain"])[:, -1])
+        keep &= ~decl
+    return np.flatnonzero(keep)
+
+
+def template_groups(cand, rows, ftol=1e-9, fdtol=1e-18, fddtol=1e-27):
+    """Group ids of `rows` by template: rows whose (f, fd, fdd) agree within tolerances far below any grid step
+    (the same lattice point; neighbouring cells compute it from different centre tracks, so fd / fdd differ in the
+    last bits, e.g. 3e-25 Hz/s vs an fd step of 1.8e-14). Hierarchical gap clustering f -> fd -> fdd, so groups of
+    any size and rows of other templates with equal f / fd in between are handled (adjacent-pair tests are not)."""
+    n = len(rows)
+    gid = np.zeros(n, np.int64)
+    for key, tol in (("f", ftol), ("fd", fdtol), ("fdd", fddtol)):
+        v = np.asarray(cand[key], np.float64)[rows]
+        order = np.lexsort((v, gid))
+        vs, gs = v[order], gid[order]
+        new = np.ones(n, bool)
+        if n > 1:
+            new[1:] = (gs[1:] != gs[:-1]) | (np.diff(vs) > tol)
+        gid = np.empty(n, np.int64)
+        gid[order] = np.cumsum(new) - 1
+    return gid
+
+
 def duplicate_candidates(cand, ftol=1e-9, fdtol=1e-18, fddtol=1e-27):
-    """Pairs of candidates of different tiles at the same template (decision I5: must be none, final-stage children
-    are clipped with tile faces). Templates are compared on (f, fd, fdd) within tolerances far below any grid step."""
+    """Pairs (a, b) of candidates of different tiles at the same template (decision I5: must be none, final-stage
+    children are clipped with tile faces); for each template reported by several tiles, the first row with every
+    other row of another tile. Templates are compared on (f, fd, fdd) within tolerances far below any grid step."""
     n = len(cand["f"])
     if n < 2:
         return []
     tile = np.asarray(cand["tile"])
     if tile.min() == tile.max():
         return []
-    f, fd, fdd = (np.asarray(cand[k]) for k in ("f", "fd", "fdd"))
-    order = np.lexsort((fdd, fd, f))
-    if "flags" in cand:
-        # Cap-declared cluster heads of earlier stages live in the padded tile box (no final-stage
-        # clipping), so two tiles may both declare the same template; only final-stage candidates must be unique
-        decl = (np.asarray(cand["flags"]).astype(np.uint32) & np.uint32(1)) != 0
-        if "chain" in cand and np.asarray(cand["chain"]).ndim == 2 and np.asarray(cand["chain"]).shape[1] > 0:
-            decl &= ~np.isfinite(np.asarray(cand["chain"])[:, -1])
-        order = order[~decl[order]]
-        if len(order) < 2:
-            return []
-    a, b = order[:-1], order[1:]
-    idx = np.flatnonzero((tile[a] != tile[b]) & (np.abs(f[a] - f[b]) <= ftol))
-    if len(idx) == 0:
+    rows = _final_rows(cand)
+    if len(rows) < 2:
         return []
-    ia, ib = a[idx], b[idx]
-    m = (np.abs(fd[ia] - fd[ib]) <= fdtol) & (np.abs(fdd[ia] - fdd[ib]) <= fddtol)
-    return [(int(ia[i]), int(ib[i])) for i in np.flatnonzero(m)]
+    gid = template_groups(cand, rows, ftol, fdtol, fddtol)
+    order = np.lexsort((rows, gid))
+    out = []
+    g_s, r_s = gid[order], rows[order]
+    starts = np.flatnonzero(np.r_[True, g_s[1:] != g_s[:-1]])
+    ends = np.r_[starts[1:], len(order)]
+    for a, b in zip(starts, ends):
+        if b - a < 2:
+            continue
+        mem = r_s[a:b]
+        out += [(int(mem[0]), int(m)) for m in mem[1:] if tile[m] != tile[mem[0]]]
+    return out
 
 
-def merge_candidates(results):
-    """Concatenate tile candidates in tile order; duplicates across tiles are an error (decision I5)."""
+def merge_candidates(results, cell_group=None, stats=None):
+    """Concatenate tile candidates in tile order; duplicates across tiles are an error (decision I5), except at the
+    fd / fdd cell faces of a per-tile box: `cell_group` maps tile id -> its f tile for plans whose f tiles
+    are cut into several cells. The cells' padded bank regions overlap by the covering pad at every stage (that keeps
+    every source's rule chain inside its own cell), so a template near a cell face is evaluated by each cell whose
+    padded region holds it; the merge keeps the union: per template the row with the highest statistic (ties: the
+    lowest tile id), flagged CELL_DUP, and drops the other copies. `stats` (a dict, optional) receives
+    "cell_face_duplicates" = the number of dropped copies."""
     results = sorted(results, key=lambda r: r["tile"])
     out = {}
     for name in CAND_FIELDS:
@@ -181,12 +228,57 @@ def merge_candidates(results):
             out[name] = np.concatenate(parts) if parts else np.zeros((0, K), np.float32)
         else:
             out[name] = np.concatenate(parts) if parts else np.zeros(0)
+    n_cell = 0
     dups = duplicate_candidates(out)
+    if dups and cell_group:
+        tile = np.asarray(out["tile"])
+        rows = _final_rows(out)
+        gid = template_groups(out, rows)
+        drop, bad = [], []
+        bygroup = {}
+        for k, r in zip(gid.tolist(), rows.tolist()):
+            bygroup.setdefault(k, []).append(r)
+        for mem in bygroup.values():
+            if len(mem) < 2 or len({int(tile[m]) for m in mem}) < 2:
+                continue
+            ft = {cell_group.get(int(tile[m])) for m in mem}
+            if None in ft or len(ft) != 1:
+                bad.append((mem[0], mem[1]))
+                continue
+            stat = np.asarray(out["stat"])[mem]
+            best = mem[int(np.lexsort((tile[mem], -stat))[0])]
+            drop += [m for m in mem if m != best]
+            out["flags"][best] = np.asarray(out["flags"][best]).astype(out["flags"].dtype) | CELL_DUP
+        if not bad:
+            keep = np.ones(len(tile), bool)
+            keep[drop] = False
+            out = {k: v[keep] for k, v in out.items()}
+            n_cell = len(drop)
+            dups = []
+        else:
+            dups = bad
     if dups:
         a, b = dups[0]
         raise RuntimeError(f"merge: {len(dups)} candidate(s) reported by two tiles (first: tiles {int(out['tile'][a])} "
                            f"and {int(out['tile'][b])} at f = {out['f'][a]!r}); final-stage clipping failed (I5)")
+    if stats is not None:
+        stats["cell_face_duplicates"] = n_cell
     return out
+
+
+def cell_groups(plan, cplan, tile_ids):
+    """{tile: f-tile key} for a per-tile box whose f tiles are cut into several fd / fdd cells
+    (the cells of one f tile share its f range exactly); None for every other plan. Rectangle boxes clip their final
+    stage with all tile faces, so a duplicate there stays an I5 error."""
+    if plan["box"].get("rect_at_fmax") != "per_tile" or len(tile_ids) < 2:
+        return None
+    keys = {}
+    for t in tile_ids:
+        g = cplan.tile(t)
+        keys[int(t)] = (float(g["f"][0]), float(g["f"][1]))
+    if len(set(keys.values())) == len(keys):
+        return None
+    return keys
 
 
 def conformance_summary(results, plan, cert=None):
@@ -277,10 +369,57 @@ def cost_summary(results, plan, table=None, wall_s=0.0, peak_rss=0, cert=None):
     return out
 
 
+def normalise_inject(inject, tref, base_content=None):
+    """(normalised injections at the plan reference time tref, W2 content hash) of a list of injection dicts.
+    Signal-model extension keys (fddd, dphi) enter the normalised dicts and the hash only when used, so cubic injections
+    keep their hash (checkpoints, default run directory names) unchanged."""
+    import hashlib, math
+    norm_inject = []
+    for x in inject:
+        f0 = float(x.get("f", x.get("f0", x.get("Freq", 0.0))))
+        fd = float(x.get("fd", x.get("f1dot", 0.0)))
+        fdd = float(x.get("fdd", x.get("f2dot", 0.0)))
+        phi0 = float(x["phi0"])
+        fddd = float(x.get("fddd", x.get("f3dot", 0.0)))
+        itref = x.get("ref_time_gps", x.get("refTime", tref))
+        dt_ref = tref - float(itref)
+        if dt_ref != 0.0:
+            cyc = f0 * dt_ref + 0.5 * fd * dt_ref * dt_ref + (fdd * dt_ref ** 3) / 6.0
+            if fddd != 0.0:
+                cyc += fddd * dt_ref ** 4 / 24.0
+            phi0 = math.fmod(phi0 + 2.0 * math.pi * (cyc - math.floor(cyc)), 2.0 * math.pi)
+            f0 = f0 + fd * dt_ref + 0.5 * fdd * dt_ref * dt_ref + fddd * dt_ref ** 3 / 6.0
+            fd = fd + fdd * dt_ref + 0.5 * fddd * dt_ref * dt_ref
+            fdd = fdd + fddd * dt_ref
+        ni = {"f": f0, "fd": fd, "fdd": fdd, "h0": float(x["h0"]),
+              "cosi": float(x["cosi"]), "psi": float(x["psi"]), "phi0": phi0}
+        if fddd != 0.0:   # signal-model extension keys only when used: cubic injections keep their hash
+            ni["fddd"] = fddd
+        if x.get("dphi") is not None and len(x["dphi"]) > 0:
+            tab = np.ascontiguousarray(x["dphi"], dtype=np.float64)
+            if not float(x["dphi_dt"]) > 0.0:
+                raise ValueError("run: inject dphi_dt must be > 0")
+            ni["dphi"] = tab
+            ni["dphi_t0"] = float(x["dphi_t0_gps"]) - tref
+            ni["dphi_dt"] = float(x["dphi_dt"])
+        norm_inject.append(ni)
+    h = hashlib.sha256(b"vernier-w2-inject/1\n")
+    if base_content:
+        h.update(base_content.encode())
+    hj = []
+    for ni in norm_inject:
+        if "dphi" in ni:
+            ni = dict(ni, dphi=hashlib.sha256(ni["dphi"].tobytes()).hexdigest())
+        hj.append(ni)
+    h.update(json.dumps(hj, sort_keys=True, separators=(",", ":")).encode())
+    content = h.hexdigest()
+    return norm_inject, content
+
+
 # ---- the run -----------------------------------------------------------------------------------------------------
 def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_dir=None, uncertified=False,
         tiles=None, arena_bytes=0, price_table=None, lib=None, mock=False, _crash_tile=-1, session_state=None,
-        prep_cache_dir=None, inject=None, backend=0):
+        prep_cache_dir=None, inject=None, backend=0, persist=True):
     """Execute a plan and write out_dir/{candidates.npz, run.report.json, tiles/}.
 
     plan, certificate, price_table: dicts or paths. data: a vernier-data/1 description (path or dict, docs/
@@ -290,9 +429,18 @@ def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_di
     tiles: subset of tile ids (default all). mock: use the executor's synthetic primitives (tests only).
     prep_cache_dir: W2 band-series cache directory shared across runs/injections of the same noise realisation.
     inject: optional list of source-frame SSB CW injections ({f/Freq, fd/f1dot, fdd/f2dot, h0, cosi, psi, phi0}).
+        Test/injection-only signal-model extensions (opt-in, the search model stays cubic): fddd/f3dot [Hz/s^3]
+        and a tabulated extra GW phase dphi [rad] on GPS times dphi_t0_gps + i dphi_dt (SSB time; linear
+        interpolation, clamped). Without them the injection, its hash and the run are unchanged.
     """
     t_start = time.monotonic()
-    plan = planmod.validate(_load_json(plan))
+    plan = _load_json(plan)
+    if uncertified or certificate is None:
+        # An atlas row's raw design template is not its certified plan (a certified run is refused by the plan
+        # hash anyway); measured-only runs of a template are refused too, unless VERNIER_ALLOW_ATLAS_TEMPLATE=1
+        from .planner_atlas import refuse_atlas_template
+        refuse_atlas_template(plan, "run")
+    plan = planmod.validate(plan)
     cert = _load_json(certificate)
     table = prices.check_table(_load_json(price_table)) if price_table is not None else None
     if cert is None and not uncertified:
@@ -313,37 +461,20 @@ def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_di
     processes = int(processes or 1)
     pbytes = planmod.canonical_bytes(plan)
     psha = planmod.sha256(plan)
-    base_content = data_content_sha256(data) if data is not None else None
+    base_content = data_content_sha256(data) if (data is not None and (persist or inject or prep_cache_dir is not None)) else None
     content = base_content
     norm_inject = None
     if inject:
-        import hashlib, math
-        tref = float(plan["box"]["ref_time_gps"])
-        norm_inject = []
-        for x in inject:
-            f0 = float(x.get("f", x.get("f0", x.get("Freq", 0.0))))
-            fd = float(x.get("fd", x.get("f1dot", 0.0)))
-            fdd = float(x.get("fdd", x.get("f2dot", 0.0)))
-            phi0 = float(x["phi0"])
-            itref = x.get("ref_time_gps", x.get("refTime", tref))
-            dt_ref = tref - float(itref)
-            if dt_ref != 0.0:
-                cyc = f0 * dt_ref + 0.5 * fd * dt_ref * dt_ref + (fdd * dt_ref ** 3) / 6.0
-                phi0 = math.fmod(phi0 + 2.0 * math.pi * (cyc - math.floor(cyc)), 2.0 * math.pi)
-                f0 = f0 + fd * dt_ref + 0.5 * fdd * dt_ref * dt_ref
-                fd = fd + fdd * dt_ref
-            norm_inject.append({"f": f0, "fd": fd, "fdd": fdd, "h0": float(x["h0"]),
-                                "cosi": float(x["cosi"]), "psi": float(x["psi"]), "phi0": phi0})
-        h = hashlib.sha256(b"vernier-w2-inject/1\n")
-        if base_content:
-            h.update(base_content.encode())
-        h.update(json.dumps(norm_inject, sort_keys=True, separators=(",", ":")).encode())
-        content = h.hexdigest()
+        norm_inject, content = normalise_inject(inject, float(plan["box"]["ref_time_gps"]), base_content)
     if prep_cache_dir is not None:
         Path(prep_cache_dir).mkdir(parents=True, exist_ok=True)
-    out_dir = Path(out_dir or (f"vernier_run_{psha[:12]}_{content[:12]}" if content else f"vernier_run_{psha[:12]}"))
-    ckpt = out_dir / "tiles"
-    ckpt.mkdir(parents=True, exist_ok=True)
+    if persist:
+        out_dir = Path(out_dir or (f"vernier_run_{psha[:12]}_{content[:12]}" if content else f"vernier_run_{psha[:12]}"))
+        ckpt = out_dir / "tiles"
+        ckpt.mkdir(parents=True, exist_ok=True)
+    else:
+        out_dir = Path(out_dir) if out_dir is not None else Path("")
+        ckpt = None
     ll = lowlevel.load(lib)
     if cert is not None and not uncertified:
         if (cert.get("meta") or {}).get("exec_global_surv_dedup") and not ll.exec_global_surv_dedup():
@@ -358,20 +489,24 @@ def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_di
     tile_ids = list(range(n_tiles)) if tiles is None else sorted({int(t) for t in tiles})
     if any(t < 0 or t >= n_tiles for t in tile_ids):
         raise ValueError(f"run: tile ids must be in [0, {n_tiles})")
+    flags = EXEC_UNCERTIFIED if (uncertified or cert is None) else 0
+    if not persist:
+        flags |= EXEC_NO_CHECKPOINT
     job = {"lib": str(ll.path), "mock": bool(mock), "crash_tile": int(_crash_tile), "plan_bytes": pbytes,
            "data": data, "nthreads": nthreads, "arena_bytes": int(arena_bytes or 0),
-           "flags": EXEC_UNCERTIFIED if (uncertified or cert is None) else 0,
+           "flags": flags,
            "cert_plan": cert["plan_sha256"] if cert else None,
            "cert_data": cert["data_layout_sha256"] if cert else None,
-           "cert_K": [int(float(x)) for x in cert["q14"]["bank"]] if cert else None,
-           "ckpt": str(ckpt), "content": content, "base_content": base_content,
+           # int64 for C (bounds above 2^62 cannot be reached by any run; q14 instance bounds reach 1e25)
+           "cert_K": [min(int(float(x)), 1 << 62) for x in cert["q14"]["bank"]] if cert else None,
+           "ckpt": str(ckpt) if ckpt is not None else None, "content": content, "base_content": base_content,
            "prep_cache_dir": str(prep_cache_dir) if prep_cache_dir is not None else None,
            "inject": norm_inject, "backend": backend}
     eff_proc = min(processes, max(1, len(tile_ids)))
     if eff_proc == 1:
         prev = ll.mock(True, _crash_tile) if mock else None
         try:
-            _worker_init(job)
+            _worker_init(job, cplan=cplan)
             use_pool = (len(tile_ids) > 1 and nthreads > 1 and not (mock and _crash_tile >= 0)
                         and hasattr(ll.lib, "vn_x_execute_tiles")
                         and str(backend).lower() not in ("3", "gpu", "cuda"))  # GPU tiles run via whole-tile executor below
@@ -420,8 +555,11 @@ def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_di
         with ProcessPoolExecutor(max_workers=eff_proc, mp_context=ctx, initializer=_worker_init,
                                  initargs=(job,)) as ex:
             results = list(ex.map(_run_tile, tile_ids))
-    candidates = merge_candidates(results)
-    np.savez(out_dir / "candidates.npz", **candidates)
+    mstats = {}
+    candidates = merge_candidates(results, cell_groups(plan, cplan, tile_ids), mstats)
+    n_cell_dups = int(mstats.get("cell_face_duplicates", 0))
+    if persist:
+        np.savez(out_dir / "candidates.npz", **candidates)
     wall = time.monotonic() - t_start
     peak_rss = max([r["maxrss"] for r in results] + [resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024])
     conf = conformance_summary(results, plan, cert)
@@ -438,10 +576,12 @@ def run(plan, data=None, certificate=None, nthreads=None, processes=None, out_di
                   "build": {**ll.build_info(), "cffi_mode": ll.mode, "library": str(ll.path)}},
         host=host_info(nthreads, processes), seed=plan["rng"]["seed"], conformance=conf, cost=cost,
         candidates={"path": "candidates.npz", "n": int(len(candidates["f"])),
-                    "clusters_declared": conf["per_stage"][-1]["clusters_declared"]},
+                    "clusters_declared": conf["per_stage"][-1]["clusters_declared"],
+                    "cell_face_duplicates": n_cell_dups},
         tiles={"n": n_tiles, "done": len(results), "resumed": sum(r["resumed"] for r in results)},
         data={"layout_sha256": dsha, "line_mask_sha256": plan["data"].get("line_mask_sha256")},
-        uncertifiable=planmod.uncertifiable_reasons(plan), machine=machine)
-    with open(out_dir / "run.report.json", "w") as f:
-        json.dump(rep, f, indent=1)
+        uncertifiable=planmod.uncertifiable_reasons(plan), machine=machine, validate_schema=persist)
+    if persist:
+        with open(out_dir / "run.report.json", "w") as f:
+            json.dump(rep, f, indent=1)
     return RunResult(rep, candidates, out_dir, results)

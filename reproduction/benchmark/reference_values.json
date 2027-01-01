@@ -1,0 +1,114 @@
+{
+ "description": "Values to compare against: the speed-ups written by the Fig. 1 script and the numbers printed in the paper (operation factors against the certified designs of the shipped atlas)",
+ "figure_speedups": {
+  "Einstein@Home GCT + 4": {
+   "D90": 107.1925228686476,
+   "core_h": 65266399.478765085,
+   "vernier_core_h": 62515.65113137205,
+   "speedup": 1044.0009549226727
+  },
+  "Einstein@Home GCT, 15-d": {
+   "D90": 120.65621372866396,
+   "core_h": 650502817.5152888,
+   "vernier_core_h": 280957.71012673166,
+   "speedup": 2315.3050942145933
+  },
+  "Weave (LVK O4a": {
+   "D90": 94.93747451349095,
+   "core_h": 10001972.62824304,
+   "vernier_core_h": 14292.747408066614,
+   "speedup": 699.7935626147059
+  },
+  "Weave, Vela Jr": {
+   "D90": 101.48420614977175,
+   "core_h": 22229077.3701065,
+   "vernier_core_h": 31460.623370918962,
+   "speedup": 706.5682427212881
+  },
+  "Viterbi (public code)": {
+   "D90": 9.085044010362793,
+   "core_h": 15.371450103566518,
+   "vernier_core_h": 0.0007003703591303348,
+   "speedup": 21947.602298094946
+  },
+  "FrequencyHough (public code, CPU)": {
+   "D90": 45.061992359591386,
+   "core_h": 14711.414015453909,
+   "vernier_core_h": 3.825447866316226,
+   "speedup": 3845.6710245591435
+  },
+  "PyStoch": {
+   "D90": 5.434863035321901,
+   "core_h": 12.06515129084225,
+   "vernier_core_h": 0.00027641662005906424,
+   "speedup": 43648.42927413044
+  }
+ },
+ "paper_benchmark_table": {
+  "PyStoch": {
+   "D90": 5.4,
+   "pipeline_h": 12.1,
+   "vernier_cpu": "1.0 s",
+   "op_ratio": 1200,
+   "speedup": 44000.0
+  },
+  "Viterbi (public code)": {
+   "D90": 9.1,
+   "pipeline_h": 15.4,
+   "vernier_cpu": "2.5 s",
+   "op_ratio": 4600,
+   "speedup": 22000.0
+  },
+  "FrequencyHough (public code, CPU)": {
+   "D90": 45.1,
+   "pipeline_h": 14700.0,
+   "vernier_cpu": "3.8 h",
+   "op_ratio": 56,
+   "speedup": 3800
+  },
+  "Weave (LVK O4a": {
+   "D90": 94.9,
+   "pipeline_h": 10000000.0,
+   "vernier_cpu": "1.43e4 h",
+   "op_ratio": 6.2,
+   "speedup": 700
+  },
+  "Einstein@Home GCT + 4": {
+   "D90": 107.2,
+   "pipeline_h": 65300000.0,
+   "vernier_cpu": "6.25e4 h",
+   "op_ratio": 4.4,
+   "speedup": 1000
+  }
+ },
+ "paper_text_op_factors": {
+  "Weave": 6.2,
+  "Einstein@Home": 4.4,
+  "Einstein@Home without line-robust statistic": 0.97,
+  "public FrequencyHough": 56,
+  "reference Viterbi implementation": 250,
+  "public Viterbi pipeline": 4600,
+  "PyStoch": 1200
+ },
+ "paper_text_remaining_factor": {
+  "Weave, Einstein@Home, FrequencyHough, PyStoch": [
+   35,
+   240
+  ],
+  "public Viterbi": 4.7
+ },
+ "paper_text_kaggle_speedups": {
+  "Koda": [
+   20,
+   140
+  ],
+  "PreferredWave": [
+   41,
+   140
+  ],
+  "MC Digital": [
+   12,
+   21
+  ]
+ }
+}

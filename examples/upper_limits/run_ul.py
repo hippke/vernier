@@ -22,7 +22,7 @@ def run_subband_upper_limits(
     duty: float = 0.75,
     sqrt_sn: float = 5.0e-24,
     budget: str = "2 core-s",
-    depths: tuple[float, ...] = (10.0, 13.0, 16.0, 19.0, 23.0, 28.0),
+    depths: tuple[float, ...] = (18.0, 23.0, 29.0, 34.0, 41.0, 50.0),
     n_per_depth: int = 32,
     batch_size: int = 4,
     nboot: int = 500,

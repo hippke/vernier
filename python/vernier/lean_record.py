@@ -7,9 +7,13 @@ E0 #distinct final survivors), cap Markov terms E0 #surv_k / cap_k). Their `q14`
 counts (it is not changed). `planner_record` writes, next to it, the hypotheses and numbers of the Lean instance
 (`vernier.lean_emit`), computed with the same arb machinery:
 
-  bank   NB_k: distinct stage-k lattice points the search can evaluate, for every shift (stage 0: exact count; stage
-         k >= 1: min(reach count, padded-box count); planner_shapes.stage_instance_counts with global_distinct=True;
-         NB_K is the final-bank bound L_fin of the final size term)
+  bank   NB_k: stage-k templates the search can evaluate, for every shift (stage 0: exact count; stage k >= 1:
+         min(reach count, padded-box count); planner_shapes.stage_instance_counts with global_distinct=True; NB_K is
+         the final-bank bound L_fin of the final size term). Per-tile designs with fd / fdd cells: the
+         templates are (cell, lattice point) instances, since neighbouring cells evaluate the points of their pad
+         overlap each and the run merge keeps the union of the final copies; NB_k = padded-box count + the extra copies
+         in the cells' overlap strips (planner_shapes.per_tile_cell_overlap_extra). The Lean instance is unchanged:
+         its search model's bank is that instance set (hypothesis hNB).
   tails  q_k: arb upper bound of Q_dof(x_k (1 - guard)) (cert.arb_chi2_sf at cert.x_eff)
   child  m_k: children per parent (bank.m_max of stage k + 1, enforced by the executor)
   surv   per stage the bound on E0[#surv_k | shift] the instance re-derives: 'tail' NB_k q_k, 'eval' m_{k-1} Sv_{k-1},
@@ -40,7 +44,9 @@ def _count(v):
     hi = _cert.arb_hi(v) if hasattr(v, "mid") else float(v)
     if not (math.isfinite(hi) and hi >= 0):
         raise ValueError(f"count bound {hi}")
-    return str(int(math.floor(hi)))
+    # A float upper bound can sit ~1e-15 below the exact rational bound (NB_1); round up with a
+    # relative slack so an exact integer bound is never floored below itself
+    return str(int(math.floor(math.nextafter(hi * (1.0 + 1e-12), math.inf))))
 
 
 def planner_record(plan_doc, table, est=None, dedup=None):
@@ -52,6 +58,9 @@ def planner_record(plan_doc, table, est=None, dedup=None):
     from . import twins_survivor as _tsurv
 
     stages = plan_doc["stages"]
+    if any(sp.get("term_weight") for sp in plan_doc.get("spectra", [])):
+        raise NotImplementedError("weighted plan (term_weight): no Lean record (weighted-chi2 tails are certified in arb, "
+                                  "vernier.weighted_chi2; the Lean instance knows chi2 tails only)")
     for st in stages:
         if (st.get("combine") or {}).get("kind") == "MAXPLUS_TRACK":
             raise NotImplementedError("MAXPLUS_TRACK stage (delta tracks): no Lean record for planner certificates")
@@ -172,7 +181,7 @@ def size_terms_exact(rec, alpha):
 
 def atlas_row_certificate(row, ram_gb=59.0, price_set="paper-V2", alpha=0.01, p_det=0.9):
     """The planner certificate of an atlas row at the reference box (the certificate stored in the row's field
-    `cert`): AtlasShapeAdapter.evaluate on planner_shapes.REF_BOX / REF_DATA_LAYOUT with tile fitting to `ram_gb`,
+    `cert`): AtlasShapeAdapter.evaluate on planner_shapes.ATLAS_BOX / REF_DATA_LAYOUT with tile fitting to `ram_gb`,
     then AtlasShapeAdapter.certify, as `vernier plan` does for an atlas seed. Raises ValueError when the planner
     refuses to certify the row."""
     from . import planner_adapters as _pa
@@ -181,10 +190,10 @@ def atlas_row_certificate(row, ram_gb=59.0, price_set="paper-V2", alpha=0.01, p_
     row = {k: v for k, v in row.items() if k != "cert"}
     tab = _prices.resolve_table(price_set)
     ad = _pa.AtlasShapeAdapter(row["shape"])
-    ev = ad.evaluate({"atlas_row": row}, 1e40, _s.REF_BOX, _s.REF_DATA_LAYOUT, tab, objective="b_incl", alpha=alpha,
+    ev = ad.evaluate({"atlas_row": row}, 1e40, _s.ATLAS_BOX, _s.REF_DATA_LAYOUT, tab, objective="b_incl", alpha=alpha,
                      p_det=p_det, max_ram_bytes=int(ram_gb * (1 << 30)))
     if not ev or not ev.get("feas"):
         raise ValueError("planner evaluate: not feasible at the reference box")
-    _, _, cd = ad.certify({"atlas_row": row}, ev["plan"], _s.REF_BOX, _s.REF_DATA_LAYOUT, tab, objective="b_incl",
+    _, _, cd = ad.certify({"atlas_row": row}, ev["plan"], _s.ATLAS_BOX, _s.REF_DATA_LAYOUT, tab, objective="b_incl",
                           alpha=alpha, p_det=p_det)
     return cd

@@ -5,3 +5,15 @@ import GwReach.Design
 import GwReach.Planner
 import GwReach.R8Shifts
 import GwReach.R8Full
+import GwReach.StripShift
+import GwReach.BlockTab
+import GwReach.Lmax
+import GwReach.FracMerge
+import GwReach.SchurShear
+import GwReach.CondUnion
+import GwReach.SegcombBlocks
+import GwReach.OffbinSeg
+import GwReach.G2Mixture
+import GwReach.OffbinSegMix
+import GwReach.CrossAnt
+import GwReach.IncohAnt

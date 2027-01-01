@@ -29,8 +29,11 @@
 typedef struct {
     double t_mid;
     double u_s;
+    double col_fd_u;
     int64_t k0;
     int64_t half_minus_u_fp; /* round((0.5 - u_s) * 2^32) for fp64-free 32.32 fixed-point bin stepping */
+    float2 col_u_ph;         /* (cos(pi*col_fd_u*col_dfd*m2), sin(pi*col_fd_u*col_dfd*m2)) */
+    float col_fd_u_f;        /* fp32 mirror of col_fd_u for guarded fp32 uniform_1d column lookup */
     float A, B, C;
     int32_t active;
 } vn_gpu_seg_meta_t;
@@ -38,8 +41,10 @@ typedef struct {
 typedef struct {
     int32_t n_col;
     int32_t uniform_1d;
+    int32_t has_col_shift;
     double fd0;
     double inv_dfd;
+    double col_dfd;
     double inv_scale_fd;
     double inv_scale_fdd;
     const double *col_fd;
@@ -75,6 +80,44 @@ __device__ __forceinline__ int32_t dev_col_find(const vn_gpu_col_lk_t *lk, doubl
     return best;
 }
 
+__device__ __forceinline__ int32_t dev_col_find_seg(const vn_gpu_col_lk_t *lk, double col_fd_u,
+                                                    double fd_loc, double fdd) {
+    if (lk->n_col <= 1 || !lk->col_fd) return 0;
+    if (!lk->has_col_shift) return dev_col_find(lk, fd_loc, fdd);
+    if (lk->uniform_1d) {
+        int32_t ci = (int32_t)floor((fd_loc - lk->fd0) * lk->inv_dfd - col_fd_u + 0.5);
+        if (ci < 0) ci = 0;
+        if (ci >= lk->n_col) ci = lk->n_col - 1;
+        return ci;
+    }
+    return dev_col_find(lk, fd_loc - col_fd_u * lk->col_dfd, fdd);
+}
+
+/* Exact-guarded fp32 uniform_1d column lookup (falls back to exact fp64 near half-integer boundaries). */
+__device__ __forceinline__ int32_t dev_col_find_fast_lin(const vn_gpu_col_lk_t *lk, int use_fp_col,
+                                                         float c0_f, float dc_f, int32_t j_off,
+                                                         float col_fd_u_f, double col_fd_u,
+                                                         double fd, double fdd, double t_mid) {
+    if (use_fp_col) {
+        float vc = fmaf((float)j_off, dc_f, c0_f) - col_fd_u_f + 0.5f;
+        float fl_l = floorf(vc - 5.0e-4f), fl_h = floorf(vc + 5.0e-4f);
+        if (fl_l == fl_h) {
+            int32_t ci = (int32_t)fl_l;
+            if (ci < 0) ci = 0;
+            if (ci >= lk->n_col) ci = lk->n_col - 1;
+            return ci;
+        }
+    }
+    return dev_col_find_seg(lk, col_fd_u, fd + fdd * t_mid, fdd);
+}
+
+__device__ __forceinline__ float2 dev_col_phasor_seg(const vn_gpu_col_lk_t *lk, int32_t ci, float2 col_u_ph) {
+    float2 cp = __ldg(lk->col_phasor + ci);
+    if (!lk->has_col_shift) return cp;
+    return make_float2(fmaf(cp.x, col_u_ph.x, -cp.y * col_u_ph.y),
+                       fmaf(cp.x, col_u_ph.y,  cp.y * col_u_ph.x));
+}
+
 __device__ __forceinline__ float4 dev_load_fab(const float4 *__restrict__ sp_data4, size_t det_stride4,
                                                size_t seg_stride4, size_t col_stride4, int32_t n_det_out,
                                                int32_t s, int32_t ci, int64_t b) {
@@ -96,17 +139,97 @@ __device__ __forceinline__ double dev_assemble_2f(double far, double fai, double
     return 2.0 * (B * (far * far + fai * fai) + A * (fbr * fbr + fbi * fbi) - 2.0 * C * (far * fbr + fai * fbi)) / D;
 }
 
+/* Block 2F from fp32-ACCUMULATED norms (A, B, C). The CPU sums the fp64 per-segment norms and drops a block with
+ * D = AB - C^2 <= 1e-12 AB (assemble_2f). A rank-1 block (e.g. a block left with one active single-detector segment:
+ * D/AB ~ 1e-14 in fp64) shows D ~ 1e-7 AB of pure fp32 rounding here; re-testing those rounded inputs in fp64 against
+ * 1e-12 (the former fallback) passed and added a spurious positive "2F" to every template, noise included (+0.6 % mean
+ * stage statistic on a gapped braking-wedge design). fp32 sums cannot resolve D below SC_DEGEN_REL AB, so such a block
+ * is degenerate on the GPU as on the CPU (0). Only near-rank-1 blocks with 1e-12 < D/AB <= SC_DEGEN_REL (none in the
+ * final designs) are treated differently from the CPU. */
+#define SC_DEGEN_REL 1.0e-5
 __device__ __forceinline__ float dev_assemble_2f_f32(float far, float fai, float fbr, float fbi,
                                                      float A, float B, float C) {
     float D = fmaf(A, B, -C * C);
-    if (D > 1.0e-5f * (A * B + 1.0e-30f)) {
+    if (D > (float)SC_DEGEN_REL * (A * B + 1.0e-30f)) {
         float pA = fmaf(far, far, fai * fai);
         float pB = fmaf(fbr, fbr, fbi * fbi);
         float pC = fmaf(far, fbr, fai * fbi);
         return 2.0f * fmaf(B, pA, fmaf(A, pB, -2.0f * C * pC)) / D;
     }
-    return (float)dev_assemble_2f((double)far, (double)fai, (double)fbr, (double)fbi,
-                                  (double)A, (double)B, (double)C);
+    return 0.0f;
+}
+
+/* fp64 assembly of fp32-accumulated norms (same degeneracy rule as dev_assemble_2f_f32). */
+__device__ __forceinline__ double dev_assemble_2f_f32in(float far, float fai, float fbr, float fbi,
+                                                        float A, float B, float C) {
+    double Ad = (double)A, Bd = (double)B, Cd = (double)C;
+    double D = Ad * Bd - Cd * Cd;
+    if (D <= SC_DEGEN_REL * (Ad * Bd + 1.0e-300)) return 0.0;
+    double r = far, i = fai, br = fbr, bi = fbi;
+    return 2.0 * (Bd * (r * r + i * i) + Ad * (br * br + bi * bi) - 2.0 * Cd * (r * br + i * bi)) / D;
+}
+
+/* combine.stat == 1 (lmax2): per-block whitening w = sqrt(2) M^{-1/2} (Fa, Fb) and 2x2 Hermitian W = sum w w^H */
+__device__ __forceinline__ int dev_lmax_whiten_f32(float A, float B, float C, float &p, float &q, float &r) {
+    float D = fmaf(A, B, -C * C);
+    if (D <= (float)SC_DEGEN_REL * (A * B + 1.0e-30f)) {
+        p = q = r = 0.0f;
+        return 0;
+    }
+    float sd = sqrtf(D);
+    float t = sqrtf(A + B + 2.0f * sd);
+    float k = 1.4142135623730950488f / (t * sd);
+    p = (B + sd) * k;
+    q = (A + sd) * k;
+    r = -C * k;
+    return 1;
+}
+
+__device__ __forceinline__ void dev_lmax_acc_pqr(float &W11, float &W22, float &Wre, float &Wim,
+                                                 float far, float fai, float fbr, float fbi,
+                                                 float p, float q, float r) {
+    float w1r = fmaf(p, far, r * fbr);
+    float w1i = fmaf(p, fai, r * fbi);
+    float w2r = fmaf(r, far, q * fbr);
+    float w2i = fmaf(r, fai, q * fbi);
+    W11 = fmaf(w1r, w1r, fmaf(w1i, w1i, W11));
+    W22 = fmaf(w2r, w2r, fmaf(w2i, w2i, W22));
+    Wre = fmaf(w1r, w2r, fmaf(w1i, w2i, Wre));
+    Wim = fmaf(w1i, w2r, fmaf(-w1r, w2i, Wim));
+}
+
+__device__ __forceinline__ void dev_lmax_acc_abc(float &W11, float &W22, float &Wre, float &Wim,
+                                                 float far, float fai, float fbr, float fbi,
+                                                 float A, float B, float C) {
+    float p, q, r;
+    if (dev_lmax_whiten_f32(A, B, C, p, q, r)) {
+        dev_lmax_acc_pqr(W11, W22, Wre, Wim, far, fai, fbr, fbi, p, q, r);
+    }
+}
+
+__device__ __forceinline__ float dev_lmax_final_f32(float W11, float W22, float Wre, float Wim) {
+    float h = 0.5f * (W11 - W22);
+    return 0.5f * (W11 + W22) + sqrtf(fmaf(h, h, fmaf(Wre, Wre, Wim * Wim)));
+}
+
+__device__ __forceinline__ void dev_lmax_emit(int32_t n_chunks, int64_t orig_q,
+                                              float W11, float W22, float Wre, float Wim,
+                                              float *__restrict__ stat_out, float4 *__restrict__ w4_out) {
+    if (n_chunks == 1) {
+        stat_out[orig_q] = dev_lmax_final_f32(W11, W22, Wre, Wim);
+    } else {
+        atomicAdd(&w4_out[orig_q].x, W11);
+        atomicAdd(&w4_out[orig_q].y, W22);
+        atomicAdd(&w4_out[orig_q].z, Wre);
+        atomicAdd(&w4_out[orig_q].w, Wim);
+    }
+}
+
+__global__ void k_segcomb_lmax_finalize(const float4 *__restrict__ w4, int64_t n_tpl, float *__restrict__ stat_out) {
+    const int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
+    if (q >= n_tpl) return;
+    float4 w = w4[q];
+    stat_out[q] = dev_lmax_final_f32(w.x, w.y, w.z, w.w);
 }
 
 __device__ __forceinline__ float dev_sinc_f(float x) {
@@ -153,7 +276,7 @@ __device__ __forceinline__ void dev_eval_seg_range_nearest(
         const int32_t reanch_mask = has_fdd ? 31 : 63;
         int32_t ci_fixed = 0;
         float cp_x = 1.0f, cp_y = 0.0f;
-        const int use_fixed_col = (!single_col && !has_fdd);
+        const int use_fixed_col = (!single_col && !has_fdd && !lk->has_col_shift);
         if (use_fixed_col) {
             ci_fixed = dev_col_find(lk, fd, 0.0);
             float2 cp = __ldg(lk->col_phasor + ci_fixed);
@@ -202,9 +325,9 @@ __device__ __forceinline__ void dev_eval_seg_range_nearest(
                 if ((uint64_t)b < (uint64_t)row_len) {
                     int32_t ci = ci_fixed;
                     float cr = zr, sr = zi;
-                    if (!single_col && has_fdd) {
-                        ci = dev_col_find(lk, fd + fdd * M.t_mid, fdd);
-                        float2 cp = __ldg(lk->col_phasor + ci);
+                    if (!single_col && (has_fdd || lk->has_col_shift)) {
+                        ci = dev_col_find_seg(lk, M.col_fd_u, fd + fdd * M.t_mid, fdd);
+                        float2 cp = dev_col_phasor_seg(lk, ci, M.col_u_ph);
                         cr = zr * cp.x - zi * cp.y;
                         sr = zr * cp.y + zi * cp.x;
                     }
@@ -242,11 +365,12 @@ __device__ __forceinline__ void dev_eval_seg_range_nearest(
             if (!M.active) continue;
             double t = M.t_mid;
             double fds = fd + fdd * t;
-            int32_t ci = single_col ? 0 : dev_col_find(lk, fds, fdd);
+            int32_t ci = single_col ? 0 : dev_col_find_seg(lk, M.col_fd_u, fds, fdd);
             double nu = fma(0.5 * t * t, fdd, fma(t, fd, f));
             int64_t b = (int64_t)floor(nu * inv_df - M.u_s + 0.5) - M.k0 + (int64_t)pad_bins;
             if (b < 0 || b >= row_len) continue;
-            double col_fd = (!single_col && lk->col_fd) ? lk->col_fd[ci] : 0.0;
+            double col_fd = ((!single_col && lk->col_fd) ? lk->col_fd[ci] : 0.0) +
+                            (lk->has_col_shift ? M.col_fd_u * lk->col_dfd : 0.0);
             double cyc = f * t + 0.5 * fd * t * t + (fdd / 6.0) * t * t * t + 0.5 * (fds - col_fd) * m2;
             cyc -= floor(cyc + 0.5);
             float sr, cr;
@@ -741,6 +865,7 @@ void k_segcomb_2d_n_chunked(const float4 *__restrict__ sp_data4, size_t seg_stri
  *  - Exact 32.32 fixed-point quadratic bin stepping (re-anchored every 128 segs if fdd!=0, fp64 fallback at +-4e-6);*
  *  - Monotonic constant-column hoisting (skips dev_col_find + col_phasor multiply whenever ci_beg == ci_end);      *
  *  - Precomputed d_babc[g] zero-division 2F assembly whenever all G segments hit; __shared__ sh_M[64] tiling.      */
+template <int STAT_MODE>
 __global__ __launch_bounds__(128, 6)
 void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t seg_stride4, size_t col_stride4,
                                      int64_t row_len, int32_t pad_bins, double inv_df, double m2,
@@ -749,7 +874,7 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
                                      const float4 *__restrict__ babc, vn_gpu_col_lk_t lk,
                                      const double *__restrict__ lam_f, const double *__restrict__ lam_fd,
                                      const double *__restrict__ lam_fdd, const int32_t *__restrict__ perm_in,
-                                     int64_t n_tpl, float *__restrict__ stat_out) {
+                                     int64_t n_tpl, float *__restrict__ stat_out, float4 *__restrict__ w4_out) {
     __shared__ vn_gpu_seg_meta_t sh_M[64];
     const int tid = (int)threadIdx.x;
     const int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)tid;
@@ -773,8 +898,8 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
     const double t_a = smeta[s_beg].t_mid;
     const double t_end = smeta[s_beg + m_len - 1].t_mid;
     int32_t ci_fixed = 0;
-    int ci_const = 1;
-    if (valid_q && lk.n_col > 1) {
+    int ci_const = lk.has_col_shift ? 0 : 1;
+    if (valid_q && lk.n_col > 1 && !lk.has_col_shift) {
         if (!has_fdd) {
             ci_fixed = dev_col_find(&lk, fd, 0.0);
         } else if (lk.uniform_1d) {
@@ -793,8 +918,19 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
     int64_t k0_anc = smeta[s_beg].k0;
     int64_t x_fp = 0, dx1_fp = 0, dx2_fp = 0;
     int use_fp_bin = 0;
+    int use_fp_col = 0;
+    float c0_f = 0.0f, dc_f = 0.0f;
 
     if (valid_q) {
+        if (!ci_const && lk.n_col > 1 && lk.uniform_1d) {
+            double c0_d = (fd + fdd * t_a - lk.fd0) * lk.inv_dfd;
+            double dc_d = (fdd * h_glob) * lk.inv_dfd;
+            if (fabs(c0_d) < 512.0 && fabs(dc_d * (double)m_len) < 512.0) {
+                use_fp_col = 1;
+                c0_f = (float)c0_d;
+                dc_f = (float)dc_d;
+            }
+        }
         /* Relative phase starting at 0 at s_beg: d1, d2, d3 all scale with h_glob (zero f*t_a precision loss!). */
         double d1 = h_glob * (f + fd * (t_a + 0.5 * h_glob) +
                               fdd * (3.0 * t_a * t_a + 3.0 * t_a * h_glob + h_glob * h_glob) * (1.0 / 6.0) +
@@ -821,6 +957,7 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
 
     const float4 *col_base = sp_data4 + (size_t)ci_fixed * col_stride4;
     float stat_sum = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     float far = 0.0f, fai = 0.0f, fbr = 0.0f, fbi = 0.0f;
     float A = 0.0f, B = 0.0f, C = 0.0f;
     int32_t in_g = 0, hit_g = 0, g_cur = g_beg;
@@ -878,9 +1015,23 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
                         if (ci_const) {
                             z = __ldg(col_base + (size_t)s * seg_stride4 + (size_t)b);
                         } else {
-                            double fd_r = lam_fd[orig_q], fdd_r = lam_fdd[orig_q];
-                            int32_t ci = dev_col_find(&lk, fd_r + fdd_r * M.t_mid, fdd_r);
-                            float2 cp = __ldg(lk.col_phasor + ci);
+                            int32_t ci;
+                            if (use_fp_col) {
+                                float vc = fmaf((float)j, dc_f, c0_f) - M.col_fd_u_f + 0.5f;
+                                float fl_l = floorf(vc - 5.0e-4f), fl_h = floorf(vc + 5.0e-4f);
+                                if (fl_l == fl_h) {
+                                    ci = (int32_t)fl_l;
+                                    if (ci < 0) ci = 0;
+                                    if (ci >= lk.n_col) ci = lk.n_col - 1;
+                                } else {
+                                    double fd_r = lam_fd[orig_q], fdd_r = lam_fdd[orig_q];
+                                    ci = dev_col_find_seg(&lk, M.col_fd_u, fd_r + fdd_r * M.t_mid, fdd_r);
+                                }
+                            } else {
+                                double fd_r = lam_fd[orig_q], fdd_r = lam_fdd[orig_q];
+                                ci = dev_col_find_seg(&lk, M.col_fd_u, fd_r + fdd_r * M.t_mid, fdd_r);
+                            }
+                            float2 cp = dev_col_phasor_seg(&lk, ci, M.col_u_ph);
                             cr = fmaf(zr, cp.x, -zi * cp.y);
                             sr = fmaf(zr, cp.y,  zi * cp.x);
                             z = __ldg(sp_data4 + (size_t)s * seg_stride4 + (size_t)ci * col_stride4 + (size_t)b);
@@ -914,10 +1065,14 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
                 if (in_g == G) {
                     if (all_active && hit_g == G) {
                         float4 coef = __ldg(babc + g_cur);
-                        float pA = fmaf(far, far, fai * fai);
-                        float pB = fmaf(fbr, fbr, fbi * fbi);
-                        float pC = fmaf(far, fbr, fai * fbi);
-                        stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        if constexpr (STAT_MODE == 0) {
+                            float pA = fmaf(far, far, fai * fai);
+                            float pB = fmaf(fbr, fbr, fbi * fbi);
+                            float pC = fmaf(far, fbr, fai * fbi);
+                            stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        } else {
+                            dev_lmax_acc_pqr(W11, W22, Wre, Wim, far, fai, fbr, fbi, coef.x, coef.y, coef.z);
+                        }
                     } else if (hit_g > 0) {
                         if (all_active) {
                             /* Rare partial-boundary block when all_active=1: recover exact A/B/C for hit segments. */
@@ -931,9 +1086,11 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
                                 int64_t bg = (int64_t)floor(nug * inv_df - Mg.u_s + 0.5) - Mg.k0 + (int64_t)pad_bins;
                                 if ((uint64_t)bg < (uint64_t)row_len) { Ag += Mg.A; Bg += Mg.B; Cg += Mg.C; }
                             }
-                            stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, Ag, Bg, Cg);
+                            if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, Ag, Bg, Cg);
+                            else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, Ag, Bg, Cg);
                         } else {
-                            stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                            if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                            else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
                         }
                     }
                     far = fai = fbr = fbi = 0.0f;
@@ -947,13 +1104,18 @@ void k_segcomb_2d_n_chunked_unif_gen(const float4 *__restrict__ sp_data4, size_t
         if (j0 + 64 < m_len) __syncthreads();
     }
     if (valid_q) {
-        if (n_chunks == 1) stat_out[orig_q] = stat_sum;
-        else atomicAdd(&stat_out[orig_q], stat_sum);
+        if constexpr (STAT_MODE == 0) {
+            if (n_chunks == 1) stat_out[orig_q] = stat_sum;
+            else atomicAdd(&stat_out[orig_q], stat_sum);
+        } else {
+            dev_lmax_emit(n_chunks, orig_q, W11, W22, Wre, Wim, stat_out, w4_out);
+        }
     }
 }
 
 /* ---- kernel D-nchunk-unif-g2: 8-blocks/SM (50% occ) uniform-time phasor-recurrence for G=2!
  * Eliminates per-group sincospif (re-anchors every 32 groups) and double FMAs for bin indices (u += du; du += ddu). */
+template <int STAT_MODE>
 __global__ __launch_bounds__(128, 8)
 void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t seg_stride4, size_t col_stride4,
                                     int64_t row_len, int32_t pad_bins, double inv_df, double m2,
@@ -962,10 +1124,13 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
                                     const float4 *__restrict__ babc,
                                     vn_gpu_col_lk_t lk, const double *__restrict__ lam_f,
                                     const double *__restrict__ lam_fd, const double *__restrict__ lam_fdd,
-                                    const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out) {
+                                    const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out,
+                                    float4 *__restrict__ w4_out) {
     constexpr int32_t G = 2;
     constexpr int32_t MAX_GT = 32;
-    __shared__ double sh_us[MAX_GT * G];
+    __shared__ int64_t sh_hmu_fp[MAX_GT * G];
+    __shared__ float sh_cfu_f[MAX_GT * G];
+    __shared__ float2 sh_cuph[MAX_GT * G];
     __shared__ int64_t sh_k0[MAX_GT * G];
     __shared__ uint8_t sh_act[MAX_GT * G];
     __shared__ float4 sh_babc[MAX_GT];
@@ -991,8 +1156,8 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
     const int single_col = (lk.n_col <= 1);
     const int has_fdd = (fdd != 0.0);
     int32_t ci_fixed = 0;
-    int ci_const = 1;
-    if (valid_q && !single_col) {
+    int ci_const = lk.has_col_shift ? 0 : 1;
+    if (valid_q && !single_col && !lk.has_col_shift) {
         if (!has_fdd) {
             ci_fixed = dev_col_find(&lk, fd, 0.0);
         } else if (lk.uniform_1d) {
@@ -1016,13 +1181,16 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
     }
 
     float stat_sum = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t gt = g_beg; gt < g_end; gt += MAX_GT) {
         const int32_t n_gt = ((g_end - gt) < MAX_GT) ? (g_end - gt) : MAX_GT;
         const int32_t n_seg_t = n_gt * G;
         if (tid < n_seg_t) {
             int32_t sb_t = s_start + gt * G + tid;
             const vn_gpu_seg_meta_t M = smeta[sb_t];
-            sh_us[tid] = M.u_s;
+            sh_hmu_fp[tid] = M.half_minus_u_fp;
+            sh_cfu_f[tid] = M.col_fd_u_f;
+            sh_cuph[tid] = M.col_u_ph;
             sh_k0[tid] = M.k0;
             sh_act[tid] = (uint8_t)M.active;
         }
@@ -1032,8 +1200,28 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
         __syncthreads();
         if (valid_q) {
             const double t_a = smeta[s_start + gt * G].t_mid;
-            double u = fma(t_a, fma(t_a, hfdd_inv, fd_inv), f_inv);
-            double du = h_glob * fma(t_a + 0.5 * h_glob, fdd_inv, fd_inv);
+            const int64_t k0_anc = sh_k0[0];
+            double x0_rel = fma(t_a, fma(t_a, hfdd_inv, fd_inv), f_inv) - (double)k0_anc;
+            double dx1 = h_glob * fma(t_a + 0.5 * h_glob, fdd_inv, fd_inv);
+            const int use_fp_bin = (fabs(x0_rel) < 1.0e8 && fabs(dx1) < 1.0e7 && fabs(ddu) < 1.0e5) ? 1 : 0;
+            int64_t x_fp = use_fp_bin ? (int64_t)llround(x0_rel * 4294967296.0) : 0;
+            int64_t dx1_fp = use_fp_bin ? (int64_t)llround(dx1 * 4294967296.0) : 0;
+            const int64_t dx2_fp = (use_fp_bin && has_fdd) ? (int64_t)llround(ddu * 4294967296.0) : 0;
+            double u = use_fp_bin ? 0.0 : (x0_rel + (double)k0_anc);
+            double du = use_fp_bin ? 0.0 : dx1;
+
+            int use_fp_col = 0;
+            float c0_f = 0.0f, dc_f = 0.0f;
+            if (!ci_const && lk.n_col > 1 && lk.uniform_1d) {
+                double c0_d = (fd + fdd * t_a - lk.fd0) * lk.inv_dfd;
+                double dc_d = (fdd * h_glob) * lk.inv_dfd;
+                if (fabs(c0_d) < 512.0 && fabs(dc_d * (double)n_seg_t) < 512.0) {
+                    use_fp_col = 1;
+                    c0_f = (float)c0_d;
+                    dc_f = (float)dc_d;
+                }
+            }
+
             double dph0 = h_glob * (f + fd * (t_a + 0.5 * h_glob) +
                           fdd * ((3.0 * t_a * t_a + 3.0 * t_a * h_glob + h_glob * h_glob) * (1.0 / 6.0) + 0.5 * m2));
             dph0 -= floor(dph0 + 0.5);
@@ -1048,10 +1236,32 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
             for (int32_t gl = 0; gl < n_gt; gl++) {
                 const int32_t base_sh = gl * 2;
                 const int32_t sb = s_start + (gt + gl) * 2;
-                int64_t b0 = (int64_t)floor(u - sh_us[base_sh] + 0.5) - sh_k0[base_sh] + (int64_t)pad_bins;
-                u += du; du += ddu;
-                int64_t b1 = (int64_t)floor(u - sh_us[base_sh + 1] + 0.5) - sh_k0[base_sh + 1] + (int64_t)pad_bins;
-                u += du; du += ddu;
+                int64_t b0, b1;
+                if (use_fp_bin) {
+                    int64_t v0 = x_fp + sh_hmu_fp[base_sh];
+                    if (((uint32_t)(v0 + 16384LL)) < 32768u) {
+                        const vn_gpu_seg_meta_t M0 = smeta[sb];
+                        double t0 = M0.t_mid;
+                        b0 = (int64_t)floor(fma(t0, fma(t0, hfdd_inv, fd_inv), f_inv) - M0.u_s + 0.5) - M0.k0 + (int64_t)pad_bins;
+                    } else {
+                        b0 = (v0 >> 32) + (k0_anc - sh_k0[base_sh]) + (int64_t)pad_bins;
+                    }
+                    x_fp += dx1_fp; if (has_fdd) dx1_fp += dx2_fp;
+                    int64_t v1 = x_fp + sh_hmu_fp[base_sh + 1];
+                    if (((uint32_t)(v1 + 16384LL)) < 32768u) {
+                        const vn_gpu_seg_meta_t M1 = smeta[sb + 1];
+                        double t1 = M1.t_mid;
+                        b1 = (int64_t)floor(fma(t1, fma(t1, hfdd_inv, fd_inv), f_inv) - M1.u_s + 0.5) - M1.k0 + (int64_t)pad_bins;
+                    } else {
+                        b1 = (v1 >> 32) + (k0_anc - sh_k0[base_sh + 1]) + (int64_t)pad_bins;
+                    }
+                    x_fp += dx1_fp; if (has_fdd) dx1_fp += dx2_fp;
+                } else {
+                    b0 = (int64_t)floor(u - smeta[sb].u_s + 0.5) - sh_k0[base_sh] + (int64_t)pad_bins;
+                    u += du; du += ddu;
+                    b1 = (int64_t)floor(u - smeta[sb + 1].u_s + 0.5) - sh_k0[base_sh + 1] + (int64_t)pad_bins;
+                    u += du; du += ddu;
+                }
 
                 const int ok0 = sh_act[base_sh] && ((uint64_t)b0 < (uint64_t)row_len);
                 const int ok1 = sh_act[base_sh + 1] && ((uint64_t)b1 < (uint64_t)row_len);
@@ -1062,14 +1272,15 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
                         z0 = __ldg(col_base + (size_t)sb * seg_stride4 + (size_t)b0);
                         z1 = __ldg(col_base + (size_t)(sb + 1) * seg_stride4 + (size_t)b1);
                     } else {
-                        double t0 = t_a + (double)(2 * gl) * h_glob;
-                        int32_t ci0 = dev_col_find(&lk, fd + fdd * t0, fdd);
-                        int32_t ci1 = dev_col_find(&lk, fd + fdd * (t0 + h_glob), fdd);
+                        int32_t ci0 = dev_col_find_fast_lin(&lk, use_fp_col, c0_f, dc_f, base_sh, sh_cfu_f[base_sh],
+                                                            smeta[sb].col_fd_u, fd, fdd, t_a + (double)base_sh * h_glob);
+                        int32_t ci1 = dev_col_find_fast_lin(&lk, use_fp_col, c0_f, dc_f, base_sh + 1, sh_cfu_f[base_sh + 1],
+                                                            smeta[sb + 1].col_fd_u, fd, fdd, t_a + (double)(base_sh + 1) * h_glob);
                         z0 = __ldg(sp_data4 + (size_t)sb * seg_stride4 + (size_t)ci0 * col_stride4 + (size_t)b0);
                         z1 = __ldg(sp_data4 + (size_t)(sb + 1) * seg_stride4 + (size_t)ci1 * col_stride4 + (size_t)b1);
-                        if (ci1 != ci0) {
-                            float2 cp0 = __ldg(lk.col_phasor + ci0);
-                            float2 cp1 = __ldg(lk.col_phasor + ci1);
+                        if (ci1 != ci0 || lk.has_col_shift) {
+                            float2 cp0 = dev_col_phasor_seg(&lk, ci0, sh_cuph[base_sh]);
+                            float2 cp1 = dev_col_phasor_seg(&lk, ci1, sh_cuph[base_sh + 1]);
                             float rx = cp1.x * cp0.x + cp1.y * cp0.y;
                             float ry = cp1.y * cp0.x - cp1.x * cp0.y;
                             float tr = cr * rx - sr * ry;
@@ -1083,24 +1294,37 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
                     float fbi = fmaf(z1.z, sr, fmaf( z1.w, cr, z0.w));
                     if (all_active) {
                         float4 coef = sh_babc[gl];
-                        float pA = fmaf(far, far, fai * fai);
-                        float pB = fmaf(fbr, fbr, fbi * fbi);
-                        float pC = fmaf(far, fbr, fai * fbi);
-                        stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        if constexpr (STAT_MODE == 0) {
+                            float pA = fmaf(far, far, fai * fai);
+                            float pB = fmaf(fbr, fbr, fbi * fbi);
+                            float pC = fmaf(far, fbr, fai * fbi);
+                            stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        } else {
+                            dev_lmax_acc_pqr(W11, W22, Wre, Wim, far, fai, fbr, fbi, coef.x, coef.y, coef.z);
+                        }
                     } else {
                         const vn_gpu_seg_meta_t M0 = smeta[sb], M1 = smeta[sb + 1];
-                        stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
+                        if constexpr (STAT_MODE == 0)
+                            stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
+                        else
+                            dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
                     }
                 } else if (ok0) {
-                    int32_t ci0 = ci_const ? ci_fixed : dev_col_find(&lk, fd + fdd * (t_a + (double)(2 * gl) * h_glob), fdd);
+                    int32_t ci0 = ci_const ? ci_fixed : dev_col_find_fast_lin(&lk, use_fp_col, c0_f, dc_f, base_sh,
+                                                                              sh_cfu_f[base_sh], smeta[sb].col_fd_u,
+                                                                              fd, fdd, t_a + (double)base_sh * h_glob);
                     float4 z0 = __ldg(sp_data4 + (size_t)sb * seg_stride4 + (size_t)ci0 * col_stride4 + (size_t)b0);
                     const vn_gpu_seg_meta_t M0 = smeta[sb];
-                    stat_sum += dev_assemble_2f_f32(z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
+                    if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
+                    else dev_lmax_acc_abc(W11, W22, Wre, Wim, z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
                 } else if (ok1) {
-                    int32_t ci1 = ci_const ? ci_fixed : dev_col_find(&lk, fd + fdd * (t_a + (double)(2 * gl + 1) * h_glob), fdd);
+                    int32_t ci1 = ci_const ? ci_fixed : dev_col_find_fast_lin(&lk, use_fp_col, c0_f, dc_f, base_sh + 1,
+                                                                              sh_cfu_f[base_sh + 1], smeta[sb + 1].col_fd_u,
+                                                                              fd, fdd, t_a + (double)(base_sh + 1) * h_glob);
                     float4 z1 = __ldg(sp_data4 + (size_t)(sb + 1) * seg_stride4 + (size_t)ci1 * col_stride4 + (size_t)b1);
                     const vn_gpu_seg_meta_t M1 = smeta[sb + 1];
-                    stat_sum += dev_assemble_2f_f32(z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
+                    if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
+                    else dev_lmax_acc_abc(W11, W22, Wre, Wim, z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
                 }
                 float tr = fmaf(wr, w1r, -wi * w1i);
                 wi = fmaf(wr, w1i, wi * w1r);
@@ -1115,14 +1339,18 @@ void k_segcomb_2d_n_chunked_unif_g2(const float4 *__restrict__ sp_data4, size_t 
         __syncthreads();
     }
     if (valid_q) {
-        if (n_chunks == 1) stat_out[orig_q] = stat_sum;
-        else atomicAdd(&stat_out[orig_q], stat_sum);
+        if constexpr (STAT_MODE == 0) {
+            if (n_chunks == 1) stat_out[orig_q] = stat_sum;
+            else atomicAdd(&stat_out[orig_q], stat_sum);
+        } else {
+            dev_lmax_emit(n_chunks, orig_q, W11, W22, Wre, Wim, stat_out, w4_out);
+        }
     }
 }
 
 /* ---- kernel D-nchunk-gen-g234: templated by compile-time G_VAL (2, 3, 4), 0-spill 8-blocks/SM (50% occ)!
  * Uses __shared__ smeta + (dt, t_sum, t_quad) + sh_babc; 1-segment-at-a-time for G=3,4 keeps <=64 regs, 0 spills! */
-template <int G_VAL>
+template <int G_VAL, int STAT_MODE>
 __global__ __launch_bounds__(128, 8)
 void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t det_stride4, size_t seg_stride4,
                                      size_t col_stride4, int32_t n_det_out, int64_t row_len, int32_t pad_bins,
@@ -1131,7 +1359,8 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                                      const float4 *__restrict__ babc,
                                      vn_gpu_col_lk_t lk, const double *__restrict__ lam_f,
                                      const double *__restrict__ lam_fd, const double *__restrict__ lam_fdd,
-                                     const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out) {
+                                     const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out,
+                                     float4 *__restrict__ w4_out) {
     constexpr int32_t G = G_VAL;
     __shared__ vn_gpu_seg_meta_t sh_M[128];
     __shared__ double sh_dt[128];
@@ -1158,8 +1387,8 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
     const int single_col = (lk.n_col <= 1);
     const int has_fdd = (fdd != 0.0);
     int32_t ci_fixed = 0;
-    int ci_const = 1;
-    if (valid_q && !single_col) {
+    int ci_const = lk.has_col_shift ? 0 : 1;
+    if (valid_q && !single_col && !lk.has_col_shift) {
         if (!has_fdd) {
             ci_fixed = dev_col_find(&lk, fd, 0.0);
         } else if (lk.uniform_1d) {
@@ -1177,6 +1406,7 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
 
     constexpr int32_t max_g_tile = 128 / G;
     float stat_sum = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t gt = g_beg; gt < g_end; gt += max_g_tile) {
         const int32_t n_gt = ((g_end - gt) < max_g_tile) ? (g_end - gt) : max_g_tile;
         const int32_t n_seg_t = n_gt * G;
@@ -1216,7 +1446,7 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                             if (ci_const && n_det_out == 1) {
                                 z0 = __ldg(col_base + (size_t)sb * seg_stride4 + (size_t)b0);
                             } else {
-                                if (!ci_const) ci0 = dev_col_find(&lk, fd + fdd * t0, fdd);
+                                if (!ci_const) ci0 = dev_col_find_seg(&lk, M0.col_fd_u, fd + fdd * t0, fdd);
                                 z0 = dev_load_fab(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, sb, ci0, b0);
                             }
                             ok0 = 1;
@@ -1230,7 +1460,7 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                             if (ci_const && n_det_out == 1) {
                                 z1 = __ldg(col_base + (size_t)(sb + 1) * seg_stride4 + (size_t)b1);
                             } else {
-                                if (!ci_const) ci1 = dev_col_find(&lk, fd + fdd * t1, fdd);
+                                if (!ci_const) ci1 = dev_col_find_seg(&lk, M1.col_fd_u, fd + fdd * t1, fdd);
                                 z1 = dev_load_fab(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, sb + 1, ci1, b1);
                             }
                             ok1 = 1;
@@ -1241,9 +1471,9 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                         dph -= floor(dph + 0.5);
                         float sr, cr;
                         sincospif(-2.0f * (float)dph, &sr, &cr);
-                        if (!ci_const && ci1 != ci0) {
-                            float2 cp0 = __ldg(lk.col_phasor + ci0);
-                            float2 cp1 = __ldg(lk.col_phasor + ci1);
+                        if (!ci_const && (ci1 != ci0 || lk.has_col_shift)) {
+                            float2 cp0 = dev_col_phasor_seg(&lk, ci0, M0.col_u_ph);
+                            float2 cp1 = dev_col_phasor_seg(&lk, ci1, M1.col_u_ph);
                             float rx = cp1.x * cp0.x + cp1.y * cp0.y;
                             float ry = cp1.y * cp0.x - cp1.x * cp0.y;
                             float tr = cr * rx - sr * ry;
@@ -1256,17 +1486,26 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                         float fbi = fmaf(z1.z, sr, fmaf( z1.w, cr, z0.w));
                         if (all_active) {
                             float4 coef = sh_babc[gl];
-                            float pA = fmaf(far, far, fai * fai);
-                            float pB = fmaf(fbr, fbr, fbi * fbi);
-                            float pC = fmaf(far, fbr, fai * fbi);
-                            stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                            if constexpr (STAT_MODE == 0) {
+                                float pA = fmaf(far, far, fai * fai);
+                                float pB = fmaf(fbr, fbr, fbi * fbi);
+                                float pC = fmaf(far, fbr, fai * fbi);
+                                stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                            } else {
+                                dev_lmax_acc_pqr(W11, W22, Wre, Wim, far, fai, fbr, fbi, coef.x, coef.y, coef.z);
+                            }
                         } else {
-                            stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
+                            if constexpr (STAT_MODE == 0)
+                                stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
+                            else
+                                dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, M0.A + M1.A, M0.B + M1.B, M0.C + M1.C);
                         }
                     } else if (ok0) {
-                        stat_sum += dev_assemble_2f_f32(z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
+                        if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
+                        else dev_lmax_acc_abc(W11, W22, Wre, Wim, z0.x, z0.y, z0.z, z0.w, M0.A, M0.B, M0.C);
                     } else if (ok1) {
-                        stat_sum += dev_assemble_2f_f32(z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
+                        if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
+                        else dev_lmax_acc_abc(W11, W22, Wre, Wim, z1.x, z1.y, z1.z, z1.w, M1.A, M1.B, M1.C);
                     }
                 }
             } else {
@@ -1287,10 +1526,10 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                                 z = __ldg(col_base + (size_t)sb * seg_stride4 + (size_t)b0);
                                 far = z.x; fai = z.y; fbr = z.z; fbi = z.w;
                             } else {
-                                int32_t ci = ci_const ? ci_fixed : dev_col_find(&lk, fd + fdd * t0, fdd);
+                                int32_t ci = ci_const ? ci_fixed : dev_col_find_seg(&lk, M0.col_fd_u, fd + fdd * t0, fdd);
                                 z = dev_load_fab(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, sb, ci, b0);
                                 if (!ci_const) {
-                                    float2 cp = __ldg(lk.col_phasor + ci);
+                                    float2 cp = dev_col_phasor_seg(&lk, ci, M0.col_u_ph);
                                     far = fmaf(z.x, cp.x, -z.y * cp.y);
                                     fai = fmaf(z.x, cp.y,  z.y * cp.x);
                                     fbr = fmaf(z.z, cp.x, -z.w * cp.y);
@@ -1316,7 +1555,7 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                         if (ci_const && n_det_out == 1) {
                             z = __ldg(col_base + (size_t)(sb + j) * seg_stride4 + (size_t)b);
                         } else {
-                            if (!ci_const) ci = dev_col_find(&lk, fd + fdd * t, fdd);
+                            if (!ci_const) ci = dev_col_find_seg(&lk, M.col_fd_u, fd + fdd * t, fdd);
                             z = dev_load_fab(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, sb + j, ci, b);
                         }
                         double dph = sh_dt[base_sh + j] * (f + fd * sh_tsum[base_sh + j] + fdd * sh_tquad[base_sh + j]);
@@ -1324,7 +1563,7 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                         float sr, cr;
                         sincospif(-2.0f * (float)dph, &sr, &cr);
                         if (!ci_const) {
-                            float2 cp = __ldg(lk.col_phasor + ci);
+                            float2 cp = dev_col_phasor_seg(&lk, ci, M.col_u_ph);
                             float tr = cr * cp.x - sr * cp.y;
                             sr = cr * cp.y + sr * cp.x;
                             cr = tr;
@@ -1338,10 +1577,14 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                     }
                     if (all_active && hits == G) {
                         float4 coef = sh_babc[gl];
-                        float pA = fmaf(far, far, fai * fai);
-                        float pB = fmaf(fbr, fbr, fbi * fbi);
-                        float pC = fmaf(far, fbr, fai * fbi);
-                        stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        if constexpr (STAT_MODE == 0) {
+                            float pA = fmaf(far, far, fai * fai);
+                            float pB = fmaf(fbr, fbr, fbi * fbi);
+                            float pC = fmaf(far, fbr, fai * fbi);
+                            stat_sum += fmaf(coef.x, pA, fmaf(coef.y, pB, coef.z * pC));
+                        } else {
+                            dev_lmax_acc_pqr(W11, W22, Wre, Wim, far, fai, fbr, fbi, coef.x, coef.y, coef.z);
+                        }
                     } else if (hits > 0) {
                         if (all_active) {
                             for (int32_t j = 0; j < G; j++) {
@@ -1351,7 +1594,8 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
                                 if ((uint64_t)b < (uint64_t)row_len) { A += M.A; B += M.B; C += M.C; }
                             }
                         }
-                        stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                        if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
                     }
                 }
             }
@@ -1359,14 +1603,19 @@ void k_segcomb_2d_n_chunked_gen_g234(const float4 *__restrict__ sp_data4, size_t
         __syncthreads();
     }
     if (valid_q) {
-        if (n_chunks == 1) stat_out[orig_q] = stat_sum;
-        else atomicAdd(&stat_out[orig_q], stat_sum);
+        if constexpr (STAT_MODE == 0) {
+            if (n_chunks == 1) stat_out[orig_q] = stat_sum;
+            else atomicAdd(&stat_out[orig_q], stat_sum);
+        } else {
+            dev_lmax_emit(n_chunks, orig_q, W11, W22, Wre, Wim, stat_out, w4_out);
+        }
     }
 }
 
 /* ---- kernel D-nchunk-gen: general (gapped or fdd != 0 or multi-det) N-chunked kernel, ZERO d_part buffer!
  * Uses __shared__ tiled smeta + precomputed (dt, t_sum, t_quad) for all G <= 64 (covers smb-b2400 N=1,G=36 and
  * N=9,G=6/8 as well as smb-b2000 stage 2!) with zero global smeta reloads and hoisted single-col lookup. --------- */
+template <int STAT_MODE>
 __global__ __launch_bounds__(128, 6)
 void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_stride4, size_t seg_stride4,
                                 size_t col_stride4, int32_t n_det_out, int64_t row_len, int32_t pad_bins,
@@ -1374,7 +1623,8 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                                 const vn_gpu_seg_meta_t *__restrict__ smeta, const vn_gpu_blk_info_t *__restrict__ binfo,
                                 vn_gpu_col_lk_t lk, const double *__restrict__ lam_f,
                                 const double *__restrict__ lam_fd, const double *__restrict__ lam_fdd,
-                                const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out) {
+                                const int32_t *__restrict__ perm_in, int64_t n_tpl, float *__restrict__ stat_out,
+                                float4 *__restrict__ w4_out) {
     const int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     const int32_t ch = (int32_t)blockIdx.y;
     if (ch >= n_chunks) return;
@@ -1401,12 +1651,14 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
         const double f_inv = f * inv_df;
         const double fd_inv = fd * inv_df;
         const double hfdd_inv = 0.5 * fdd * inv_df;
+        const int ci_const = (single_col || (!has_fdd && !lk.has_col_shift)) ? 1 : 0;
         int32_t ci_fixed = 0;
-        if (valid_q && !single_col && !has_fdd) {
+        if (valid_q && !single_col && ci_const) {
             ci_fixed = dev_col_find(&lk, fd, 0.0);
         }
         const int32_t blks_per_tile = (64 / G);
         float stat_sum = 0.0f;
+        float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
         for (int32_t gb = g_beg; gb < g_end; gb += blks_per_tile) {
             int32_t nb_cur = (g_end - gb < blks_per_tile) ? (g_end - gb) : blks_per_tile;
             int32_t n_seg_cur = nb_cur * G;
@@ -1424,7 +1676,7 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                     double dt = t1 - t0;
                     sh_dt[tid] = dt;
                     sh_tsum[tid] = 0.5 * (t1 + t0);
-                    sh_tquad[tid] = (t1 * t1 + t1 * t0 + t0 * t0) * (1.0 / 6.0);
+                    sh_tquad[tid] = (t1 * t1 + t1 * t0 + t0 * t0) * (1.0 / 6.0) + 0.5 * m2;
                 }
             }
             __syncthreads();
@@ -1441,7 +1693,7 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                         double b_f = fma(t, fma(t, hfdd_inv, fd_inv), f_inv);
                         int64_t b = (int64_t)floor(b_f - M.u_s + 0.5) - M.k0 + (int64_t)pad_bins;
                         if ((uint64_t)b >= (uint64_t)row_len) continue;
-                        int32_t ci = single_col ? 0 : (has_fdd ? dev_col_find(&lk, fd + fdd * t, fdd) : ci_fixed);
+                        int32_t ci = ci_const ? ci_fixed : dev_col_find_seg(&lk, M.col_fd_u, fd + fdd * t, fdd);
                         float4 z = dev_load_fab(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, sb + j, ci, b);
                         float cr = 1.0f, sr = 0.0f;
                         if (j > 0) {
@@ -1449,8 +1701,8 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                             dph -= floor(dph + 0.5);
                             sincospif(-2.0f * (float)dph, &sr, &cr);
                         }
-                        if (!single_col && has_fdd) {
-                            float2 cp = __ldg(lk.col_phasor + ci);
+                        if (!ci_const) {
+                            float2 cp = dev_col_phasor_seg(&lk, ci, M.col_u_ph);
                             float tr = cr * cp.x - sr * cp.y;
                             sr = cr * cp.y + sr * cp.x;
                             cr = tr;
@@ -1461,20 +1713,26 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                         fbi = fmaf(z.z, sr, fmaf( z.w, cr, fbi));
                         A += M.A; B += M.B; C += M.C;
                     }
-                    stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                    if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+                    else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
                 }
             }
             __syncthreads();
         }
         if (valid_q) {
-            if (n_chunks == 1) stat_out[orig_q] = stat_sum;
-            else atomicAdd(&stat_out[orig_q], stat_sum);
+            if constexpr (STAT_MODE == 0) {
+                if (n_chunks == 1) stat_out[orig_q] = stat_sum;
+                else atomicAdd(&stat_out[orig_q], stat_sum);
+            } else {
+                dev_lmax_emit(n_chunks, orig_q, W11, W22, Wre, Wim, stat_out, w4_out);
+            }
         }
         return;
     }
 
     if (!valid_q) return;
     float stat_sum = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t g = g_beg; g < g_end; g++) {
         int32_t sb = s_start + g * G;
         int32_t se = sb + G;
@@ -1484,10 +1742,15 @@ void k_segcomb_2d_n_chunked_gen(const float4 *__restrict__ sp_data4, size_t det_
                                    row_len, pad_bins, inv_df, m2, smeta, &lk,
                                    sb, se, binfo[g].uniform, binfo[g].h,
                                    f, fd, fdd, far, fai, fbr, fbi, A, B, C);
-        stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+        if constexpr (STAT_MODE == 0) stat_sum += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
     }
-    if (n_chunks == 1) stat_out[orig_q] = stat_sum;
-    else atomicAdd(&stat_out[orig_q], stat_sum);
+    if constexpr (STAT_MODE == 0) {
+        if (n_chunks == 1) stat_out[orig_q] = stat_sum;
+        else atomicAdd(&stat_out[orig_q], stat_sum);
+    } else {
+        dev_lmax_emit(n_chunks, orig_q, W11, W22, Wre, Wim, stat_out, w4_out);
+    }
 }
 
 /* ---- kernel D-1d-cont: 1 thread per template across ALL N*G contiguous uniform segments!
@@ -1896,12 +2159,13 @@ __global__ void k_segcomb_2d_g(const float4 *__restrict__ sp_data4, size_t det_s
 }
 
 __global__ void k_segcomb_reduce_chunks(const float *__restrict__ part7, int32_t N, int32_t n_chunks,
-                                        const int32_t *__restrict__ perm_in, int64_t n_tpl,
+                                        const int32_t *__restrict__ perm_in, int64_t n_tpl, int stat_mode,
                                         float *__restrict__ stat) {
     int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (q >= n_tpl) return;
     size_t plane = (size_t)N * (size_t)n_chunks * (size_t)n_tpl;
     float S = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t g = 0; g < N; g++) {
         float far = 0.0f, fai = 0.0f, fbr = 0.0f, fbi = 0.0f, A = 0.0f, B = 0.0f, C = 0.0f;
         for (int32_t ch = 0; ch < n_chunks; ch++) {
@@ -1914,10 +2178,11 @@ __global__ void k_segcomb_reduce_chunks(const float *__restrict__ part7, int32_t
             B   += part7[5 * plane + idx];
             C   += part7[6 * plane + idx];
         }
-        S += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+        if (stat_mode == 0) S += dev_assemble_2f_f32(far, fai, fbr, fbi, A, B, C);
+        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
     }
     int64_t dst_q = perm_in ? (int64_t)perm_in[q] : q;
-    stat[dst_q] = S;
+    stat[dst_q] = (stat_mode == 0) ? S : dev_lmax_final_f32(W11, W22, Wre, Wim);
 }
 
 /* ---- kernel A: 1 thread per template (large template lists, n_tpl >= 4096) -------------------------------------- */
@@ -1928,12 +2193,13 @@ __global__ void k_segcomb_1t(const float4 *__restrict__ sp_data4, size_t det_str
                              vn_gpu_col_lk_t lk,
                              const double *__restrict__ lam_f, const double *__restrict__ lam_fd,
                              const double *__restrict__ lam_fdd, const int32_t *__restrict__ perm,
-                             int64_t n_tpl, float *__restrict__ stat) {
+                             int64_t n_tpl, int stat_mode, float *__restrict__ stat) {
     int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (q >= n_tpl) return;
     int64_t orig = perm ? (int64_t)perm[q] : q;
     double f = lam_f[orig], fd = lam_fd[orig], fdd = lam_fdd[orig];
     double S = 0.0;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t g = 0; g < N; g++) {
         int32_t s0 = s_start + g * G;
         float far = 0.0f, fai = 0.0f, fbr = 0.0f, fbi = 0.0f;
@@ -1942,9 +2208,10 @@ __global__ void k_segcomb_1t(const float4 *__restrict__ sp_data4, size_t det_str
         dev_eval_seg_range_nearest(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, row_len, pad_bins,
                                    inv_df, m2, smeta, &lk, s0, s0 + G, use_rec, binfo[g].h,
                                    f, fd, fdd, far, fai, fbr, fbi, A, B, C);
-        S += dev_assemble_2f((double)far, (double)fai, (double)fbr, (double)fbi, (double)A, (double)B, (double)C);
+        if (stat_mode == 0) S += dev_assemble_2f_f32in(far, fai, fbr, fbi, A, B, C);
+        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
     }
-    stat[orig] = (float)S;
+    stat[orig] = (stat_mode == 0) ? (float)S : dev_lmax_final_f32(W11, W22, Wre, Wim);
 }
 
 /* ---- kernel B: sub-warp cooperative over G (GRP = 8 or 16 threads/template for large G, e.g. b1e16/b1e18) ------- */
@@ -1955,7 +2222,8 @@ __global__ void k_segcomb_coop_g(const float4 *__restrict__ sp_data4, size_t det
                                  const vn_gpu_seg_meta_t *__restrict__ smeta,
                                  const vn_gpu_blk_info_t *__restrict__ binfo, vn_gpu_col_lk_t lk,
                                  const double *__restrict__ lam_f, const double *__restrict__ lam_fd,
-                                 const double *__restrict__ lam_fdd, int64_t n_tpl, float *__restrict__ stat) {
+                                 const double *__restrict__ lam_fdd, int64_t n_tpl, int stat_mode,
+                                 float *__restrict__ stat) {
     int64_t tid = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     int64_t q = tid / GRP;
     int lane = (int)(tid & (GRP - 1));
@@ -1963,6 +2231,7 @@ __global__ void k_segcomb_coop_g(const float4 *__restrict__ sp_data4, size_t det
 
     double f = lam_f[q], fd = lam_fd[q], fdd = lam_fdd[q];
     double S = 0.0;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     int32_t chunk = (G + GRP - 1) / GRP;
     int32_t loc_beg = lane * chunk;
     int32_t loc_end = loc_beg + chunk;
@@ -1991,10 +2260,11 @@ __global__ void k_segcomb_coop_g(const float4 *__restrict__ sp_data4, size_t det
             C   += __shfl_down_sync(0xffffffffu, C,   off, GRP);
         }
         if (lane == 0) {
-            S += dev_assemble_2f((double)far, (double)fai, (double)fbr, (double)fbi, (double)A, (double)B, (double)C);
+            if (stat_mode == 0) S += dev_assemble_2f_f32in(far, fai, fbr, fbi, A, B, C);
+            else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
         }
     }
-    if (lane == 0) stat[q] = (float)S;
+    if (lane == 0) stat[q] = (stat_mode == 0) ? (float)S : dev_lmax_final_f32(W11, W22, Wre, Wim);
 }
 
 /* ---- kernel C: sub-warp cooperative over N (GRP = 8 threads/template for large N, small G) ---------------------- */
@@ -2005,7 +2275,8 @@ __global__ void k_segcomb_coop_n(const float4 *__restrict__ sp_data4, size_t det
                                  const vn_gpu_seg_meta_t *__restrict__ smeta,
                                  const vn_gpu_blk_info_t *__restrict__ binfo, vn_gpu_col_lk_t lk,
                                  const double *__restrict__ lam_f, const double *__restrict__ lam_fd,
-                                 const double *__restrict__ lam_fdd, int64_t n_tpl, float *__restrict__ stat) {
+                                 const double *__restrict__ lam_fdd, int64_t n_tpl, int stat_mode,
+                                 float *__restrict__ stat) {
     int64_t tid = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     int64_t q = tid / GRP;
     int lane = (int)(tid & (GRP - 1));
@@ -2013,6 +2284,7 @@ __global__ void k_segcomb_coop_n(const float4 *__restrict__ sp_data4, size_t det
 
     double f = lam_f[q], fd = lam_fd[q], fdd = lam_fdd[q];
     float S_loc = 0.0f;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
     for (int32_t g = lane; g < N; g += GRP) {
         int32_t s0 = s_start + g * G;
         float far = 0.0f, fai = 0.0f, fbr = 0.0f, fbi = 0.0f;
@@ -2021,14 +2293,25 @@ __global__ void k_segcomb_coop_n(const float4 *__restrict__ sp_data4, size_t det
         dev_eval_seg_range_nearest(sp_data4, det_stride4, seg_stride4, col_stride4, n_det_out, row_len, pad_bins,
                                    inv_df, m2, smeta, &lk, s0, s0 + G, use_rec, binfo[g].h,
                                    f, fd, fdd, far, fai, fbr, fbi, A, B, C);
-        S_loc += (float)dev_assemble_2f((double)far, (double)fai, (double)fbr, (double)fbi,
-                                        (double)A, (double)B, (double)C);
+        if (stat_mode == 0) S_loc += (float)dev_assemble_2f_f32in(far, fai, fbr, fbi, A, B, C);
+        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
     }
-    #pragma unroll
-    for (int off = GRP >> 1; off > 0; off >>= 1) {
-        S_loc += __shfl_down_sync(0xffffffffu, S_loc, off, GRP);
+    if (stat_mode == 0) {
+        #pragma unroll
+        for (int off = GRP >> 1; off > 0; off >>= 1) {
+            S_loc += __shfl_down_sync(0xffffffffu, S_loc, off, GRP);
+        }
+        if (lane == 0) stat[q] = S_loc;
+    } else {
+        #pragma unroll
+        for (int off = GRP >> 1; off > 0; off >>= 1) {
+            W11 += __shfl_down_sync(0xffffffffu, W11, off, GRP);
+            W22 += __shfl_down_sync(0xffffffffu, W22, off, GRP);
+            Wre += __shfl_down_sync(0xffffffffu, Wre, off, GRP);
+            Wim += __shfl_down_sync(0xffffffffu, Wim, off, GRP);
+        }
+        if (lane == 0) stat[q] = dev_lmax_final_f32(W11, W22, Wre, Wim);
     }
-    if (lane == 0) stat[q] = S_loc;
 }
 
 /* ---- kernel D: VN_VAR_SEG_D4 (4-tap matched Dirichlet filter, P == 1) ------------------------------------------- */
@@ -2038,12 +2321,14 @@ __global__ void k_segcomb_d4(const float4 *__restrict__ sp_data4, size_t det_str
                              const vn_gpu_seg_meta_t *__restrict__ smeta, const vn_gpu_blk_info_t *__restrict__ binfo,
                              vn_gpu_col_lk_t lk,
                              const double *__restrict__ lam_f, const double *__restrict__ lam_fd,
-                             const double *__restrict__ lam_fdd, int64_t n_tpl, float *__restrict__ stat) {
+                             const double *__restrict__ lam_fdd, int64_t n_tpl, int stat_mode,
+                             float *__restrict__ stat) {
     int64_t q = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (q >= n_tpl) return;
     double f = lam_f[q], fd = lam_fd[q], fdd = lam_fdd[q];
     const int single_col = (lk.n_col <= 1);
     double S = 0.0;
+    float W11 = 0.0f, W22 = 0.0f, Wre = 0.0f, Wim = 0.0f;
 
     for (int32_t g = 0; g < N; g++) {
         int32_t s0 = s_start + g * G;
@@ -2058,22 +2343,23 @@ __global__ void k_segcomb_d4(const float4 *__restrict__ sp_data4, size_t det_str
             const vn_gpu_seg_meta_t M = smeta[s];
             double t = M.t_mid;
             double fds = fd + fdd * t;
-            int32_t ci = single_col ? 0 : dev_col_find(&lk, fds, fdd);
+            int32_t ci = single_col ? 0 : dev_col_find_seg(&lk, M.col_fd_u, fds, fdd);
 
             float cr, sr;
             if (use_rec) {
                 if (((s - s0) & 31) == 0) {
                     dev_reanchor(f, fd, fdd, m2, t, h, zr, zi, w1r, w1i, w2r, w2i, w3r, w3i);
                 }
-                if (!single_col) {
-                    float2 cp = __ldg(lk.col_phasor + ci);
+                if (!single_col || lk.has_col_shift) {
+                    float2 cp = dev_col_phasor_seg(&lk, ci, M.col_u_ph);
                     cr = zr * cp.x - zi * cp.y;
                     sr = zr * cp.y + zi * cp.x;
                 } else {
                     cr = zr; sr = zi;
                 }
             } else {
-                double col_fd = (!single_col && lk.col_fd) ? lk.col_fd[ci] : 0.0;
+                double col_fd = ((!single_col && lk.col_fd) ? lk.col_fd[ci] : 0.0) +
+                                (lk.has_col_shift ? M.col_fd_u * lk.col_dfd : 0.0);
                 double cyc = f * t + 0.5 * fd * t * t + (fdd / 6.0) * t * t * t + 0.5 * (fds - col_fd) * m2;
                 cyc -= floor(cyc + 0.5);
                 sincospif(-2.0f * (float)cyc, &sr, &cr);
@@ -2123,9 +2409,10 @@ __global__ void k_segcomb_d4(const float4 *__restrict__ sp_data4, size_t det_str
                 tr = w2r * w3r - w2i * w3i; w2i = w2r * w3i + w2i * w3r; w2r = tr;
             }
         }
-        S += dev_assemble_2f((double)far, (double)fai, (double)fbr, (double)fbi, (double)A, (double)B, (double)C);
+        if (stat_mode == 0) S += dev_assemble_2f_f32in(far, fai, fbr, fbi, A, B, C);
+        else dev_lmax_acc_abc(W11, W22, Wre, Wim, far, fai, fbr, fbi, A, B, C);
     }
-    stat[q] = (float)S;
+    stat[q] = (stat_mode == 0) ? (float)S : dev_lmax_final_f32(W11, W22, Wre, Wim);
 }
 
 /* ---- host helper: check uniform t_mid inside [s0, s1) ----------------------------------------------------------- */
@@ -2159,6 +2446,7 @@ static size_t g_sc_meta_cap = 0;
 static vn_gpu_seg_meta_t *g_sc_d_smeta = NULL;
 static vn_gpu_blk_info_t *g_sc_d_binfo = NULL;
 static float4 *g_sc_d_babc = NULL;
+static float4 *g_sc_d_blmax = NULL;
 static vn_gpu_col_lk_t g_sc_lk_cached = {0};
 
 /* ---- 3-stream async pipeline state (H2D on stream_xfer, compute on stream_compute, D2H on g_sc_stream_d2h) ----- */
@@ -2232,6 +2520,9 @@ static uint64_t sc_meta_sig(const vn_segspectra *sp, int32_t N, int32_t G) {
     if (sp->abc) h = sc_fnv_mix(h, sp->abc, (size_t)sp->n_seg * 3 * sizeof(double));
     if (sp->col_fd) h = sc_fnv_mix(h, sp->col_fd, (size_t)sp->n_col * sizeof(double));
     if (sp->col_fdd) h = sc_fnv_mix(h, sp->col_fdd, (size_t)sp->n_col * sizeof(double));
+    h = sc_fnv_mix(h, &sp->col_dfd, sizeof(sp->col_dfd));
+    if (sp->col_fd_u) h = sc_fnv_mix(h, sp->col_fd_u, (size_t)sp->n_seg * sizeof(double));
+    else h = sc_fnv_mix(h, NULL, 0);
     return h;
 }
 
@@ -2254,7 +2545,8 @@ extern "C" void vn_gpu_coh_segcomb_invalidate_cache(void) {
 /* ---- shared metadata cache & device-resident COH_SEGCOMB launch (slots 5, 6 only; leaves slots 8, 9 free) ------- */
 static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, cudaStream_t stream,
                                 int32_t *M_act_out, vn_gpu_seg_meta_t **d_smeta_out,
-                                vn_gpu_blk_info_t **d_binfo_out, float4 **d_babc_out, vn_gpu_col_lk_t *lk_out) {
+                                vn_gpu_blk_info_t **d_binfo_out, float4 **d_babc_out, float4 **d_blmax_out,
+                                vn_gpu_col_lk_t *lk_out) {
     const int64_t M_tot = (int64_t)N * (int64_t)G;
     const int32_t s_start = (sp->n_seg - (int32_t)M_tot) / 2;
     const double m2 = sp->T_seg * sp->T_seg / 12.0;
@@ -2269,6 +2561,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
         *d_smeta_out = g_sc_d_smeta;
         *d_binfo_out = g_sc_d_binfo;
         *d_babc_out = g_sc_d_babc;
+        *d_blmax_out = g_sc_d_blmax;
         *lk_out = g_sc_lk_cached;
         return VN_OK;
     }
@@ -2277,18 +2570,29 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     vn_gpu_seg_meta_t *h_smeta = (vn_gpu_seg_meta_t *)malloc((size_t)sp->n_seg * sizeof(vn_gpu_seg_meta_t));
     vn_gpu_blk_info_t *h_binfo = (vn_gpu_blk_info_t *)malloc((size_t)N * sizeof(vn_gpu_blk_info_t));
     float4 *h_babc = (float4 *)malloc((size_t)N * sizeof(float4));
+    float4 *h_blmax = (float4 *)malloc((size_t)N * sizeof(float4));
     float2 *h_col_ph = (float2 *)malloc((size_t)sp->n_col * sizeof(float2));
-    if (!h_smeta || !h_binfo || !h_babc || !h_col_ph) {
-        free(h_smeta); free(h_binfo); free(h_babc); free(h_col_ph);
+    if (!h_smeta || !h_binfo || !h_babc || !h_blmax || !h_col_ph) {
+        free(h_smeta); free(h_binfo); free(h_babc); free(h_blmax); free(h_col_ph);
         return VN_ENOMEM;
     }
 
     for (int32_t s = 0; s < sp->n_seg; s++) {
         double us = sp->subbin_u ? sp->subbin_u[s] : 0.0;
+        double cfu = sp->col_fd_u ? sp->col_fd_u[s] : 0.0;
         h_smeta[s].t_mid = sp->t_mid[s];
         h_smeta[s].u_s = us;
+        h_smeta[s].col_fd_u = cfu;
+        h_smeta[s].col_fd_u_f = (float)cfu;
         h_smeta[s].k0 = sp->k0 ? sp->k0[s] : 0;
         h_smeta[s].half_minus_u_fp = (int64_t)llround((0.5 - us) * 4294967296.0);
+        if (sp->col_fd_u) {
+            double phu = 0.5 * cfu * sp->col_dfd * m2;
+            phu -= floor(phu + 0.5);
+            h_smeta[s].col_u_ph = make_float2((float)cos(2.0 * M_PI * phu), (float)sin(2.0 * M_PI * phu));
+        } else {
+            h_smeta[s].col_u_ph = make_float2(1.0f, 0.0f);
+        }
         h_smeta[s].A = (float)sp->abc[(size_t)s * 3 + 0];
         h_smeta[s].B = (float)sp->abc[(size_t)s * 3 + 1];
         h_smeta[s].C = (float)sp->abc[(size_t)s * 3 + 2];
@@ -2316,14 +2620,21 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
         if (Dg > 1.0e-12 * (Ag * Bg + 1.0e-300)) {
             h_babc[g] = make_float4((float)(2.0 * Bg / Dg), (float)(2.0 * Ag / Dg),
                                     (float)(-4.0 * Cg / Dg), 0.0f);
+            double sd = sqrt(Dg);
+            double tt = sqrt(Ag + Bg + 2.0 * sd);
+            double kk = 1.4142135623730950488 / (tt * sd);
+            h_blmax[g] = make_float4((float)((Bg + sd) * kk), (float)((Ag + sd) * kk), (float)(-Cg * kk), 1.0f);
         } else {
             h_babc[g] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+            h_blmax[g] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
         }
     }
 
     vn_gpu_col_lk_t lk;
     memset(&lk, 0, sizeof lk);
     lk.n_col = sp->n_col;
+    lk.has_col_shift = (sp->col_fd_u != NULL) ? 1 : 0;
+    lk.col_dfd = sp->col_dfd;
     for (int32_t c = 0; c < sp->n_col; c++) {
         double cfd = sp->col_fd ? sp->col_fd[c] : 0.0;
         double ph = 0.5 * cfd * m2;
@@ -2394,7 +2705,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     size_t col_ph_bytes = (size_t)sp->n_col * sizeof(float2);
     size_t col_fd_bytes = (sp->n_col > 1 && sp->col_fd) ? (size_t)sp->n_col * sizeof(double) : 0;
     size_t col_fdd_bytes = (sp->n_col > 1 && sp->col_fdd) ? (size_t)sp->n_col * sizeof(double) : 0;
-    size_t meta_total = smeta_bytes + binfo_bytes + babc_bytes + col_ph_bytes + col_fd_bytes + col_fdd_bytes + 256;
+    size_t meta_total = smeta_bytes + binfo_bytes + 2u * babc_bytes + col_ph_bytes + col_fd_bytes + col_fdd_bytes + 256;
 
     vn_status st = VN_OK;
     if (meta_total > g_sc_meta_cap || !g_sc_meta_dev) {
@@ -2405,7 +2716,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
             g_sc_meta_cap = 0;
         }
         if ((st = vn_gpu_alloc(meta_total, &g_sc_meta_dev)) != VN_OK) {
-            free(h_smeta); free(h_binfo); free(h_babc); free(h_col_ph);
+            free(h_smeta); free(h_binfo); free(h_babc); free(h_blmax); free(h_col_ph);
             return st;
         }
         g_sc_meta_cap = meta_total;
@@ -2414,6 +2725,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     vn_gpu_seg_meta_t *d_smeta = (vn_gpu_seg_meta_t *)mp; mp += ((smeta_bytes + 15) & ~15u);
     vn_gpu_blk_info_t *d_binfo = (vn_gpu_blk_info_t *)mp; mp += ((binfo_bytes + 15) & ~15u);
     float4 *d_babc = (float4 *)mp; mp += ((babc_bytes + 15) & ~15u);
+    float4 *d_blmax = (float4 *)mp; mp += ((babc_bytes + 15) & ~15u);
     float2 *d_col_ph = (float2 *)mp; mp += ((col_ph_bytes + 15) & ~15u);
     double *d_col_fd = NULL, *d_col_fdd = NULL;
     if (col_fd_bytes) { d_col_fd = (double *)mp; mp += ((col_fd_bytes + 15) & ~15u); }
@@ -2422,6 +2734,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     cudaMemcpyAsync(d_smeta, h_smeta, smeta_bytes, cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(d_binfo, h_binfo, binfo_bytes, cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(d_babc, h_babc, babc_bytes, cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(d_blmax, h_blmax, babc_bytes, cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(d_col_ph, h_col_ph, col_ph_bytes, cudaMemcpyHostToDevice, stream);
     if (d_col_fd) cudaMemcpyAsync(d_col_fd, sp->col_fd, col_fd_bytes, cudaMemcpyHostToDevice, stream);
     if (d_col_fdd) cudaMemcpyAsync(d_col_fdd, sp->col_fdd, col_fdd_bytes, cudaMemcpyHostToDevice, stream);
@@ -2430,7 +2743,7 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     lk.col_phasor = d_col_ph;
 
     cudaStreamSynchronize(stream);
-    free(h_smeta); free(h_binfo); free(h_babc); free(h_col_ph);
+    free(h_smeta); free(h_binfo); free(h_babc); free(h_blmax); free(h_col_ph);
 
     g_sc_meta_key_sp = sp->data;
     g_sc_meta_nseg = sp->n_seg;
@@ -2452,12 +2765,14 @@ static vn_status sc_ensure_meta(const vn_segspectra *sp, int32_t N, int32_t G, c
     g_sc_d_smeta = d_smeta;
     g_sc_d_binfo = d_binfo;
     g_sc_d_babc = d_babc;
+    g_sc_d_blmax = d_blmax;
     g_sc_lk_cached = lk;
 
     *M_act_out = M_act;
     *d_smeta_out = d_smeta;
     *d_binfo_out = d_binfo;
     *d_babc_out = d_babc;
+    *d_blmax_out = d_blmax;
     *lk_out = lk;
     return VN_OK;
 }
@@ -2482,11 +2797,14 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
     const size_t tpl_al = ((size_t)n_tpl * sizeof(double) + 63u) & ~63u;
     const size_t stat_bytes = (size_t)n_tpl * sizeof(float);
 
+    const int stat_mode = (spec->stat != 0) ? 1 : 0;
     const int all_fd_zero = (all_fdd_zero && all_fd_eq && fd_const == 0.0) ? 1 : 0;
     vn_combiner_variant var = spec->variant;
-    if (var == VN_VAR_AUTO) var = (sp->P == 1) ? VN_VAR_SEG_D4 : VN_VAR_SEG_REC;
-    const int use_fd0_fast = (var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fd_zero &&
-                              g_sc_global_uniform && g_sc_all_active && g_sc_all_k0_eq && g_sc_all_u_zero) ? 1 : 0;
+    if (var == VN_VAR_AUTO) var = stat_mode ? VN_VAR_SEG_REC : ((sp->P == 1) ? VN_VAR_SEG_D4 : VN_VAR_SEG_REC);
+    if (stat_mode && (spec->stat != 1 || var != VN_VAR_SEG_REC || spec->bt_P > 0)) return VN_ENOTIMPL;
+    const int use_fd0_fast = (stat_mode == 0 && var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fd_zero &&
+                              !lk.has_col_shift && g_sc_global_uniform && g_sc_all_active && g_sc_all_k0_eq &&
+                              g_sc_all_u_zero) ? 1 : 0;
     const double *eff_fd = all_fd_eq ? NULL : d_fd;
 
     /* Helper lambda: optional 1-block frequency/bin sort (<= 8192 templates) in slot 6. */
@@ -2577,7 +2895,7 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
         k_segcomb_d4<<<grd, blk, 0, stream>>>(
             (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-            d_f, d_fd, d_fdd, n_tpl, d_stat);
+            d_f, d_fd, d_fdd, n_tpl, stat_mode, d_stat);
     } else if (use_fd0_fast && n_tpl >= 64) {
         const unsigned blk2 = 128;
         unsigned gx = (unsigned)((n_tpl + blk2 - 1) / blk2);
@@ -2658,7 +2976,7 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
                 s_start, N, G, g_sc_t0, g_sc_global_h, g_sc_cp_fd0.x, g_sc_cp_fd0.y, has_col0,
                 d_babc, use_f, d_perm, n_tpl, d_stat);
         }
-    } else if (sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform &&
+    } else if (stat_mode == 0 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform && !lk.has_col_shift &&
                n_tpl >= min_1d_tpl && M_tot <= 512) {
         const unsigned blk1 = 128;
         unsigned grd1 = (unsigned)((n_tpl + blk1 - 1) / blk1);
@@ -2666,7 +2984,7 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
             (const float4 *)d_sp, seg_stride4, col_stride4,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, g_sc_global_h,
             d_smeta, lk, d_f, eff_fd, fd_const, n_tpl, d_stat);
-    } else if (N >= 8 && n_tpl >= 64 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform) {
+    } else if (stat_mode == 0 && N >= 8 && n_tpl >= 64 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform && !lk.has_col_shift) {
         const unsigned blk2 = 128;
         unsigned gx = (unsigned)((n_tpl + blk2 - 1) / blk2);
         int32_t target_y = (int32_t)((target_8 + gx - 1u) / gx);
@@ -2706,40 +3024,95 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
         if (n_chunks < 1) n_chunks = 1;
         int32_t *d_perm = NULL;
         maybe_sort_large_perm(d_perm);
-        if (n_chunks > 1) cudaMemsetAsync(d_stat, 0, stat_bytes, stream);
+        float4 *d_w4 = NULL;
+        if (stat_mode != 0 && n_chunks > 1) {
+            size_t w4_bytes = (size_t)n_tpl * sizeof(float4);
+            void *dw = NULL;
+            if (w4_bytes <= part_cap && vn_gpu_scratch_get(5, w4_bytes, &dw) == VN_OK) {
+                d_w4 = (float4 *)dw;
+                cudaMemsetAsync(d_w4, 0, w4_bytes, stream);
+            } else {
+                n_chunks = 1;
+            }
+        } else if (stat_mode == 0 && n_chunks > 1) {
+            cudaMemsetAsync(d_stat, 0, stat_bytes, stream);
+        }
         dim3 grd2(gx, (unsigned)n_chunks, 1);
-        if (G == 2) {
-            if (sp->n_det_out == 1 && g_sc_global_uniform) {
-                k_segcomb_2d_n_chunked_unif_g2<<<grd2, blk2, 0, stream>>>(
+        if (G == 2 && sp->n_det_out == 1 && g_sc_global_uniform) {
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_unif_g2<0><<<grd2, blk2, 0, stream>>>(
                     (const float4 *)d_sp, seg_stride4, col_stride4,
                     row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks, g_sc_global_h,
-                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
             } else {
-                k_segcomb_2d_n_chunked_gen_g234<2><<<grd2, blk2, 0, stream>>>(
+                k_segcomb_2d_n_chunked_unif_g2<1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, seg_stride4, col_stride4,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks, g_sc_global_h,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
+            }
+        } else if (sp->n_det_out == 1 && g_sc_global_uniform && G >= 3) {
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_unif_gen<0><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, seg_stride4, col_stride4,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks, g_sc_global_h,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+            } else {
+                k_segcomb_2d_n_chunked_unif_gen<1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, seg_stride4, col_stride4,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks, g_sc_global_h,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
+            }
+        } else if (G == 2) {
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_gen_g234<2, 0><<<grd2, blk2, 0, stream>>>(
                     (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
                     row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
-                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+            } else {
+                k_segcomb_2d_n_chunked_gen_g234<2, 1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
             }
         } else if (G == 3) {
-            k_segcomb_2d_n_chunked_gen_g234<3><<<grd2, blk2, 0, stream>>>(
-                (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
-                row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
-                g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_gen_g234<3, 0><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+            } else {
+                k_segcomb_2d_n_chunked_gen_g234<3, 1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
+            }
         } else if (G == 4) {
-            k_segcomb_2d_n_chunked_gen_g234<4><<<grd2, blk2, 0, stream>>>(
-                (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
-                row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
-                g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
-        } else if (sp->n_det_out == 1 && g_sc_global_uniform && G >= 5) {
-            k_segcomb_2d_n_chunked_unif_gen<<<grd2, blk2, 0, stream>>>(
-                (const float4 *)d_sp, seg_stride4, col_stride4,
-                row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks, g_sc_global_h,
-                g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_gen_g234<4, 0><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+            } else {
+                k_segcomb_2d_n_chunked_gen_g234<4, 1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, n_chunks,
+                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
+            }
         } else {
-            k_segcomb_2d_n_chunked_gen<<<grd2, blk2, 0, stream>>>(
-                (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
-                row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks,
-                d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+            if (stat_mode == 0) {
+                k_segcomb_2d_n_chunked_gen<0><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks,
+                    d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+            } else {
+                k_segcomb_2d_n_chunked_gen<1><<<grd2, blk2, 0, stream>>>(
+                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, n_chunks,
+                    d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, d_w4);
+            }
+        }
+        if (stat_mode != 0 && n_chunks > 1) {
+            k_segcomb_lmax_finalize<<<(unsigned)((n_tpl + blk - 1) / blk), blk, 0, stream>>>(d_w4, n_tpl, d_stat);
         }
     } else if (G >= 32 && n_tpl >= 64) {
         const unsigned blk2 = 128;
@@ -2755,20 +3128,34 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
             if (n_chunks < 1) n_chunks = 1;
         }
         /* Zero-part7 direct path when n_chunks == 1 (e.g. smb-b2400 stage 2 N=1, G=36/144): avoids 112 MB part7 write + reduce! */
-        if (n_chunks == 1 && !(sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform)) {
+        if (n_chunks == 1 && !(stat_mode == 0 && sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform && !lk.has_col_shift)) {
             int32_t *d_perm = NULL;
             maybe_sort_large_perm(d_perm);
             dim3 grd2(gx, 1u, 1u);
             if (sp->n_det_out == 1 && g_sc_global_uniform) {
-                k_segcomb_2d_n_chunked_unif_gen<<<grd2, blk2, 0, stream>>>(
-                    (const float4 *)d_sp, seg_stride4, col_stride4,
-                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1, g_sc_global_h,
-                    g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+                if (stat_mode == 0) {
+                    k_segcomb_2d_n_chunked_unif_gen<0><<<grd2, blk2, 0, stream>>>(
+                        (const float4 *)d_sp, seg_stride4, col_stride4,
+                        row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1, g_sc_global_h,
+                        g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+                } else {
+                    k_segcomb_2d_n_chunked_unif_gen<1><<<grd2, blk2, 0, stream>>>(
+                        (const float4 *)d_sp, seg_stride4, col_stride4,
+                        row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1, g_sc_global_h,
+                        g_sc_all_active, d_smeta, d_babc, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+                }
             } else {
-                k_segcomb_2d_n_chunked_gen<<<grd2, blk2, 0, stream>>>(
-                    (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
-                    row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1,
-                    d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+                if (stat_mode == 0) {
+                    k_segcomb_2d_n_chunked_gen<0><<<grd2, blk2, 0, stream>>>(
+                        (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                        row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1,
+                        d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+                } else {
+                    k_segcomb_2d_n_chunked_gen<1><<<grd2, blk2, 0, stream>>>(
+                        (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
+                        row_len, sp->pad_bins, inv_df, m2, s_start, N, G, 1,
+                        d_smeta, d_binfo, lk, d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat, NULL);
+                }
             }
         } else {
         size_t part_bytes = (size_t)N * (size_t)n_chunks * (size_t)n_tpl * 7u * sizeof(float);
@@ -2777,7 +3164,7 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
             vn_gpu_scratch_get(5, part_bytes, &d_part) == VN_OK) {
             dim3 grd2(gx, (unsigned)(N * n_chunks), 1);
             int32_t *d_perm = NULL;
-            if (sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform && (G / n_chunks) >= 4) {
+            if (stat_mode == 0 && sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform && !lk.has_col_shift && (G / n_chunks) >= 4) {
                 const double *use_f = d_f;
                 const double *use_fd = eff_fd;
                 maybe_sort_templates(use_f, use_fd, d_perm, 0, 0);
@@ -2793,17 +3180,17 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
                     d_f, d_fd, d_fdd, d_perm, n_tpl, (float *)d_part);
             }
             k_segcomb_reduce_chunks<<<(unsigned)((n_tpl + blk - 1) / blk), blk, 0, stream>>>(
-                (const float *)d_part, N, n_chunks, d_perm, n_tpl, d_stat);
+                (const float *)d_part, N, n_chunks, d_perm, n_tpl, stat_mode, d_stat);
         } else {
             unsigned grd = (unsigned)((n_tpl * 16 + blk - 1) / blk);
             k_segcomb_coop_g<16><<<grd, blk, 0, stream>>>(
                 (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
                 row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-                d_f, d_fd, d_fdd, n_tpl, d_stat);
+                d_f, d_fd, d_fdd, n_tpl, stat_mode, d_stat);
         }
         }
-    } else if (G >= 2 && G < 32 && N >= 4 && n_tpl >= 64 &&
-               sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform) {
+    } else if (stat_mode == 0 && G >= 2 && G < 32 && N >= 4 && n_tpl >= 64 &&
+               sp->n_det_out == 1 && all_fdd_zero && g_sc_all_uniform && !lk.has_col_shift) {
         const unsigned blk2 = 128;
         unsigned gx = (unsigned)((n_tpl + blk2 - 1) / blk2);
         cudaMemsetAsync(d_stat, 0, stat_bytes, stream);
@@ -2817,19 +3204,19 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
         k_segcomb_coop_g<32><<<grd, blk, 0, stream>>>(
             (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-            d_f, d_fd, d_fdd, n_tpl, d_stat);
+            d_f, d_fd, d_fdd, n_tpl, stat_mode, d_stat);
     } else if (n_tpl < 8192 && G >= 64) {
         unsigned grd = (unsigned)((n_tpl * 16 + blk - 1) / blk);
         k_segcomb_coop_g<16><<<grd, blk, 0, stream>>>(
             (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-            d_f, d_fd, d_fdd, n_tpl, d_stat);
+            d_f, d_fd, d_fdd, n_tpl, stat_mode, d_stat);
     } else if (n_tpl < 8192 && N >= 8) {
         unsigned grd = (unsigned)((n_tpl * 16 + blk - 1) / blk);
         k_segcomb_coop_n<16><<<grd, blk, 0, stream>>>(
             (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-            d_f, d_fd, d_fdd, n_tpl, d_stat);
+            d_f, d_fd, d_fdd, n_tpl, stat_mode, d_stat);
     } else {
         int32_t *d_perm = NULL;
         maybe_sort_large_perm(d_perm);
@@ -2837,7 +3224,7 @@ static vn_status sc_launch_dev(const vn_combine_spec *spec, const vn_segspectra 
         k_segcomb_1t<<<grd, blk, 0, stream>>>(
             (const float4 *)d_sp, det_stride4, seg_stride4, col_stride4, sp->n_det_out,
             row_len, sp->pad_bins, inv_df, m2, s_start, N, G, d_smeta, d_binfo, lk,
-            d_f, d_fd, d_fdd, d_perm, n_tpl, d_stat);
+            d_f, d_fd, d_fdd, d_perm, n_tpl, stat_mode, d_stat);
     }
 
     {
@@ -2876,11 +3263,12 @@ extern "C" vn_status vn_gpu_coh_segcomb_list_dev_ex(const vn_combine_spec *spec,
     int32_t M_act = 0;
     vn_gpu_seg_meta_t *d_smeta = NULL;
     vn_gpu_blk_info_t *d_binfo = NULL;
-    float4 *d_babc = NULL;
+    float4 *d_babc = NULL, *d_blmax = NULL;
     vn_gpu_col_lk_t lk;
-    if ((st = sc_ensure_meta(sp, N, G, stream, &M_act, &d_smeta, &d_binfo, &d_babc, &lk)) != VN_OK) return st;
+    if ((st = sc_ensure_meta(sp, N, G, stream, &M_act, &d_smeta, &d_binfo, &d_babc, &d_blmax, &lk)) != VN_OK) return st;
 
-    return sc_launch_dev(spec, sp, d_sp, M_act, d_smeta, d_binfo, d_babc, lk,
+    const float4 *d_bcoef = (spec->stat != 0) ? d_blmax : d_babc;
+    return sc_launch_dev(spec, sp, d_sp, M_act, d_smeta, d_binfo, d_bcoef, lk,
                          d_f, d_fd, d_fdd, n_tpl, all_fdd_zero, all_fd_eq, fd_const,
                          already_sorted, d_stat, cnt, stream);
 }
@@ -2897,6 +3285,7 @@ extern "C" vn_status vn_gpu_coh_segcomb_list_dev(const vn_combine_spec *spec, co
 extern "C" vn_status vn_gpu_coh_segcomb_list(const vn_combine_spec *spec, const vn_segspectra *sp,
                                              const vn_templates *tpl, float *stat, vn_counters *cnt) {
     if (!spec || !sp || !tpl || (!stat && tpl->n > 0)) return VN_EINVAL;
+    if (spec->bt_P > 0) return VN_ENOTIMPL; /* shared block table: CPU only (host fallback) */
     const int32_t N = spec->N;
     const int32_t G = (spec->G > 0) ? spec->G : 1;
     const int64_t M_tot = (int64_t)N * (int64_t)G;
@@ -2924,9 +3313,9 @@ extern "C" vn_status vn_gpu_coh_segcomb_list(const vn_combine_spec *spec, const 
     int32_t M_act = 0;
     vn_gpu_seg_meta_t *d_smeta = NULL;
     vn_gpu_blk_info_t *d_binfo = NULL;
-    float4 *d_babc = NULL;
+    float4 *d_babc = NULL, *d_blmax = NULL;
     vn_gpu_col_lk_t lk;
-    if ((st = sc_ensure_meta(sp, N, G, stream, &M_act, &d_smeta, &d_binfo, &d_babc, &lk)) != VN_OK) return st;
+    if ((st = sc_ensure_meta(sp, N, G, stream, &M_act, &d_smeta, &d_binfo, &d_babc, &d_blmax, &lk)) != VN_OK) return st;
 
     /* 3. Inspect template fd/fdd uniformity & allocate scratch/pinned staging. */
     size_t tpl_d_bytes = (size_t)tpl->n * sizeof(double);
@@ -2951,17 +3340,20 @@ extern "C" vn_status vn_gpu_coh_segcomb_list(const vn_combine_spec *spec, const 
     }
     const int all_fd_zero = (all_fdd_zero && all_fd_eq && fd_const == 0.0) ? 1 : 0;
 
+    const int stat_mode = (spec->stat != 0) ? 1 : 0;
     vn_combiner_variant var = spec->variant;
-    if (var == VN_VAR_AUTO) var = (sp->P == 1) ? VN_VAR_SEG_D4 : VN_VAR_SEG_REC;
-
-    const int use_fd0_fast = (var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fd_zero &&
-                              g_sc_global_uniform && g_sc_all_active && g_sc_all_k0_eq && g_sc_all_u_zero) ? 1 : 0;
+    if (var == VN_VAR_AUTO) var = stat_mode ? VN_VAR_SEG_REC : ((sp->P == 1) ? VN_VAR_SEG_D4 : VN_VAR_SEG_REC);
+    if (stat_mode && (spec->stat != 1 || var != VN_VAR_SEG_REC || spec->bt_P > 0)) return VN_ENOTIMPL;
+    const int use_fd0_fast = (stat_mode == 0 && var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fd_zero &&
+                              !lk.has_col_shift && g_sc_global_uniform && g_sc_all_active && g_sc_all_k0_eq &&
+                              g_sc_all_u_zero) ? 1 : 0;
     const int sm_cnt_h = vn_gpu_sm_count();
     const int64_t min_1d_tpl_h = (int64_t)((sm_cnt_h > 0 ? sm_cnt_h : 30) * 128);
     const int guaranteed_nofdd_kernel =
-        ((use_fd0_fast && tpl->n >= 64) ||
-         (var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform &&
-          ((tpl->n >= min_1d_tpl_h && M_tot <= 512) || (N >= 8 && tpl->n >= 64)))) ? 1 : 0;
+        (stat_mode == 0 &&
+         ((use_fd0_fast && tpl->n >= 64) ||
+          (var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform && !lk.has_col_shift &&
+           ((tpl->n >= min_1d_tpl_h && M_tot <= 512) || (N >= 8 && tpl->n >= 64))))) ? 1 : 0;
     const int need_fd_h2d = (!guaranteed_nofdd_kernel || !all_fd_eq) ? 1 : 0;
     const int need_fdd_h2d = (!guaranteed_nofdd_kernel) ? 1 : 0;
     const size_t h2d_planes = 1u + (size_t)need_fd_h2d + (size_t)need_fdd_h2d;
@@ -2982,7 +3374,7 @@ extern "C" vn_status vn_gpu_coh_segcomb_list(const vn_combine_spec *spec, const 
     float *pin_stat = pin_buf ? (float *)(pin_buf + h2d_bytes) : NULL;
 
     /* Fast path A: 3-stream full-duplex async pipeline (per-chunk memcpy+H2D || Compute || D2H+memcpy)! */
-    if (var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform &&
+    if (stat_mode == 0 && var != VN_VAR_SEG_D4 && sp->n_det_out == 1 && all_fdd_zero && g_sc_global_uniform && !lk.has_col_shift &&
         tpl->n >= 4096 && M_tot <= 512 && pin_buf && sc_ensure_pipe()) {
         const int n_pipe = (tpl->n >= 8192) ? 4 : 2;
         cudaStream_t stream_xfer = (cudaStream_t)vn_gpu_stream_xfer();
@@ -3057,7 +3449,8 @@ extern "C" vn_status vn_gpu_coh_segcomb_list(const vn_combine_spec *spec, const 
         if (need_fdd_h2d) cudaMemcpyAsync(d_fdd, h_fdd, tpl_d_bytes, cudaMemcpyHostToDevice, stream);
     }
 
-    st = sc_launch_dev(spec, sp, d_sp, M_act, d_smeta, d_binfo, d_babc, lk,
+    const float4 *d_bcoef = (stat_mode != 0) ? d_blmax : d_babc;
+    st = sc_launch_dev(spec, sp, d_sp, M_act, d_smeta, d_binfo, d_bcoef, lk,
                        d_f, d_fd, d_fdd, tpl->n, all_fdd_zero, all_fd_eq, fd_const,
                        0, (float *)d_stat, cnt, stream);
     if (st != VN_OK) return st;

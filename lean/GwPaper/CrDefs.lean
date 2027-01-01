@@ -8,7 +8,7 @@ import GwQ1.MaxTest
 
 Paper, Sect. 4.1, Table 1 (rows "Correlated, supremum 141.71" and
 "Correlated, upper 142.37"), abstract, conclusions.
-Sources: U5 PROOFS Sect. 1 (model M_IQ), U6 (overlap integrals,
+Sources: the U5 correlated-field notes, Sect. 1 (model M_IQ), U6 (overlap integrals,
 local gain), U7/U11 (Kac-Rice with the Schur term, threshold 130.7285), U9 (population-mixture second moment).
 
 ## Model (M_IQ, the paper's "correlated template field")
@@ -199,7 +199,7 @@ def sqrtDetG : ℝ := π ^ 3 * Tspan ^ 6 / Real.sqrt 13608000
 /-- Metric volume of `Kbox`: `√det g · 5 (f₁³ - f₀³) / (3 τ³)` (≈ 4.1177e22). -/
 def volgK : ℝ := sqrtDetG * (5 * (fHi ^ 3 - fLo ^ 3) / (3 * tauSD ^ 3))
 
-/-- Slack factors `κ_m` of the overlap-integral targets (table of the Cm repair, 2026-12-23,
+/-- Slack factors `κ_m` of the overlap-integral targets (table of the Cm repair,
 the design notes of part Cm): per-m values for `10 ≤ m ≤ 20`, chosen so that the
 provable outside-core integrals `∫_{cdOut} |G|^{20} ≤ 20`, `∫_{cdOut} |G|^{32} ≤ 1` (`CdDefs.cdX10`, `cdX16`) fit;
 `2` for the other `m < 16` and `6/5` for the other `m ≥ 16`. Every value is at least the earlier table

@@ -10,7 +10,7 @@ import GwPaper.CcTail
 /-!
 # Cc: radial chaos (Laguerre-Mehler) bound for the pair covariance (frozen interface)
 
-Source: U5 PROOFS Lemma I2, Lemma I4.
+Source: the U5 correlated-field notes, Lemma I2, Lemma I4.
 For `U, U'` jointly Gaussian, each `N(0, I₄)`, with cross-covariance `Rcov g` (`‖g‖ ≤ 1`) and radial `h`:
 `Cov(h(|U|²), h(|U'|²)) = Σ_{m≥1} c_m |g|^{2m}`, `c_m = (E[h L_m^{(1)}(|U|²/2)])²/(m+1)`; used as the upper bound
 with orders `1..M` and the Parseval tail.

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: equal cells of the uniform rectangle
 
 Sub-part Tg (group Ct), package `TgRectCells`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Theorem S (16 x 16 equal cells of the uniform offset rectangle), N2 Theorem CS-FDMT ((a, b) uniform on the signed rectangle), N3 Lemma MTF-1.
+Source: the R8 segment-law notes, Theorem S (16 x 16 equal cells of the uniform offset rectangle), N2 Theorem CS-FDMT ((a, b) uniform on the signed rectangle), N3 Lemma MTF-1.
 
 ## Statement
 Under the uniform law on `[-d₁/2, d₁/2) × [-d₂/2, d₂/2)` each of the `n₁ n₂` equal sub-rectangles has mass `1/(n₁n₂)`.

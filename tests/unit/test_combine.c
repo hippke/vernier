@@ -2722,7 +2722,7 @@ static void test_validation(void) {
 }
 
 /* ============================================================================
- * 7. FFTGRID-1 exactness & edge-case tests (child_batch Path A/B & full_bank)
+ * 7. FFT-grid exactness & edge-case tests (child_batch Path A/B & full_bank)
  * ============================================================================ */
 static void test_fftgrid_child_batch_edges(void) {
     vn_arena *a = NULL;

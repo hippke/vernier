@@ -65,7 +65,7 @@ def test_translated_ladder_does_not_deliver_the_row_depth(atlas):
 
 def test_planner_adapter_marks_them_infeasible(atlas):
     ad = A.AtlasShapeAdapter("sc_bcc")
-    ev = ad.evaluate({"atlas_row": atlas["unify-0550"]}, 1e30, S.REF_BOX, S.REF_DATA_LAYOUT,
+    ev = ad.evaluate({"atlas_row": atlas["unify-0550"]}, 1e30, S.ATLAS_BOX, S.REF_DATA_LAYOUT,
                      A._prices.resolve_table("paper-M2"), objective="b_incl")
     assert ev is not None and not ev["feas"]
 
@@ -74,7 +74,7 @@ def _fresh_fitted(row, ram=14e9):
     import copy
     r = copy.deepcopy(row)
     r.pop("plan", None)                       # fresh translation (n4_to_plan), not the prebuilt atlas plan
-    p, *_ = A.AtlasShapeAdapter("sc_bcc")._plan_from_row(r, S.REF_BOX, S.REF_DATA_LAYOUT, "paper-M2", "core_s", 1e8)
+    p, *_ = A.AtlasShapeAdapter("sc_bcc")._plan_from_row(r, S.ATLAS_BOX, S.REF_DATA_LAYOUT, "paper-M2", "core_s", 1e8)
     S.fit_tile_to_ram(p, ram)
     return p
 

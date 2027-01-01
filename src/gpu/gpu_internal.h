@@ -38,6 +38,8 @@ void vn_gpu_tile_end(void);
 size_t vn_gpu_vram_used(void);
 size_t vn_gpu_vram_peak(void);
 size_t vn_gpu_vram_budget(void);
+/* cuFFT slab cap on >= 12 GiB cards (default 64 MiB); VERNIER_GPU_SLAB_MB overrides it (A/B knob). */
+size_t vn_gpu_slab_cap_high(void);
 int vn_gpu_sm_count(void);
 
 /* Active backend / impl selection (process-wide atomic; GPU access is serialized on one card). */
@@ -138,6 +140,7 @@ typedef struct vn_gpu_spec_geom {
     const int64_t *j0;
     const int64_t *j1;
     const double *u_fft;
+    double col_dfd;          /* fd width of one drift column (vn_spec_geom.col_dfd) */
 } vn_gpu_spec_geom;
 
 /* Lever 1: fstat_seg spectra on CUDA (cuFFT). */
@@ -163,6 +166,9 @@ void vn_gpu_incoh_direct_invalidate_cache(void);
 /* Lever 4: barycentring pass resampler (WLS) on CUDA. */
 vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
                                  const vn_tile_geom *tile, vn_arena *arena, vn_bandseries *out, vn_counters *cnt);
+vn_status vn_gpu_prep_bandseries_opts(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                      const vn_tile_geom *tile, int has_t0, double t0_gps, int has_n,
+                                      int64_t n_samp, vn_arena *arena, vn_bandseries *out, vn_counters *cnt);
 void vn_gpu_prep_invalidate_cache(void);
 
 /* Lever 5: additional spectra providers (fft_seg, dib, h4, sc_a) and combiners on CUDA. */
@@ -188,6 +194,7 @@ vn_status vn_gpu_compact_threshold(const float *stat, const uint32_t *flags, int
                                    int32_t *idx_out, int64_t *n_pass_out, int64_t *n_keep_out);
 vn_status vn_gpu_topk_hist(const float *stat, int64_t n, int64_t K, int32_t *idx_out);
 vn_status vn_gpu_survivors_sort(vn_survivors *s, vn_arena *scratch);
+vn_status vn_gpu_survivors_sort_dedup(vn_survivors *s, vn_arena *scratch); /* also in gpu_exec.h */
 vn_status vn_gpu_select_apply(const vn_select_spec *spec, vn_survivors *s, vn_arena *arena,
                               vn_select_stats *st, vn_counters *cnt);
 
@@ -269,6 +276,10 @@ vn_status vn_gpu_incoh_direct_list_dev(const vn_combine_spec *spec, const vn_seg
                                        const double *d_f, const double *d_fd, const double *d_fdd,
                                        int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
                                        float *d_stat, vn_counters *cnt);
+vn_status vn_gpu_incoh_direct_list_dev_ex(const vn_combine_spec *spec, const vn_segspectra *sp,
+                                          const double *d_f, const double *d_fd, const double *d_fdd,
+                                          int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
+                                          int already_sorted, float *d_stat, vn_counters *cnt);
 vn_status vn_gpu_coh_segcomb_list_dev(const vn_combine_spec *spec, const vn_segspectra *sp,
                                       const double *d_f, const double *d_fd, const double *d_fdd,
                                       int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,

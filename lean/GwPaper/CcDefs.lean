@@ -4,7 +4,7 @@ import GwPaper.CrDefs
 /-!
 # Cc: shared definitions of the radial Laguerre-Mehler chaos bound (no sorry)
 
-Source: U5 PROOFS Lemma I2, Lemma I4.
+Source: the U5 correlated-field notes, Lemma I2, Lemma I4.
 
 Notation used in every Cc file: `w(x) = x e^{-x}` on `(0, ∞)` (the Gamma(2) density; `x = 2F/2`), `L_m = lagL m`
 (generalised Laguerre `L_m^{(1)}`, `∫ L_m L_n w = δ_{mn} (m+1)`), `H(x) = h(2x)` (the radial function in the

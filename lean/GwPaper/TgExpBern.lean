@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: the scalar Bernstein inequality for exp
 
 Sub-part Tg (group Ct), package `TgExpBern`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S6 (one-sided Bernstein inequality); standard proof (Boucheron-Lugosi-Massart, Thm 2.10).
+Source: the R8 segment-law notes, Lemma S6 (one-sided Bernstein inequality); standard proof (Boucheron-Lugosi-Massart, Thm 2.10).
 
 ## Statement
 `e^y ≤ 1 + y + y²/(2(1 - c/3))` for `y ≤ c`, `0 ≤ c < 3`.

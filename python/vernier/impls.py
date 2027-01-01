@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel implementation registry, Python mirror of src/core/impl.c (ABI 3, PANEL request P1; GPU workstream G).
+"""Kernel implementation registry, Python mirror of src/core/impl.c (ABI 3).
 
 A plan may name an implementation of a (kernel, variant) by `impl`: `stages[].combine.impl` (kernel = combiner kind,
 variant = combine.variant or "auto"), `spectra[].impl` (kernel "spectra", variant = spectra kind) and
@@ -25,6 +25,8 @@ REGISTRY = (
     ("spectra", "h4", "ref", "cpu", 1),         # SPECTRA MR-4: direct window energies (old default)
     ("spectra", "coh_span", "ref", "cpu", 1),   # SPECTRA MR-4: scalar coh_span (old default)
     ("pass", "wls", "ref", "cpu", 1),           # PASS MR-PASS-2: unfused WLS resampler (old default)
+    ("INCOH_DIRECT", "bcc", "ref", "cpu", 1),   # the older sc_bcc stage-0 kernels (old default)
+    ("INCOH_DIRECT", "bcc", "s0k", "cpu", 2),   # s0k: uint16 screen + shared pair / quad sums (EXACT; = default)
     ("spectra", "fstat_seg", "cuda_fstat_seg", "cuda", 10),
     ("COH_SEGCOMB", "rec", "cuda_segcomb", "cuda", 10),
     ("COH_SEGCOMB", "sincos", "cuda_segcomb", "cuda", 10),
@@ -125,3 +127,23 @@ def plan_impls(plan):
         if "impl" in c:
             out.append((f"stages/{i}/combine", c.get("kind"), c.get("variant", "auto"), c["impl"]))
     return out
+
+
+def s0k_stage_q0(stage):
+    """q0 when this stage runs the s0k stage-0 kernel: by default the full-bank INCOH_DIRECT bcc stage at integer
+    stride q0 = 1 with N >= 16; with impl "s0k" also q0 = 2, 3 (N > 4). 0 otherwise (impl "ref", other kernels; the
+    run-time VERNIER_S0K=0 / =1 is not seen here)."""
+    c = stage.get("combine") or {}
+    b = stage.get("bank") or {}
+    if c.get("kind") != "INCOH_DIRECT" or b.get("kind") == "children" or c.get("variant") != "bcc":
+        return 0
+    impl = c.get("impl", DEFAULT)
+    if impl not in (None, DEFAULT, "s0k"):
+        return 0
+    q0 = int(b.get("f_stride_q0") or 0)
+    n = int(stage.get("N", 0))
+    if q0 == 1 and n >= 16:
+        return 1
+    if impl == "s0k" and q0 in (2, 3) and n > 4:
+        return q0
+    return 0

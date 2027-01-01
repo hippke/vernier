@@ -6,7 +6,7 @@ import GwPaper.MxKernelA
 
 **Statements.** `∫₀¹∫₀¹ (2s-1)(2t-1) k(s,t) ds dt = 13/1260`, and hence
 `c1Expr = 1/12 - 1/20 - 3 · 13/1260 = 1/420`.
-**The source notes (UNIFY2 THEORY §7.5) state c₁ = 1/396; the correct value is 1/420** (exact sympy
+**The source notes (the max-plus ladder notes, §7.5) state c₁ = 1/396; the correct value is 1/420** (exact sympy
 integration and a Monte Carlo check:
 MC 0.0023828 vs 1/420 = 0.0023810).
 

@@ -223,7 +223,7 @@ static vn_status coh_span_ref(const vn_spectra_spec *spec, const vn_bandseries *
             double fddc = out->col_fdd[c];
             double u_fft = g->u_fft[s];
 
-            coh_demod_fill_ref(xa_r, xa_i, xb_r, xb_i, len, Nf, t_start, bs->dt, fdc, fddc, u_fft,
+            coh_demod_fill_ref(xa_r, xa_i, xb_r, xb_i, len, Nf, t_start - out->t_mid[s], bs->dt, fdc, fddc, u_fft,
                                (float *)in_a, (float *)in_b, ch_r, ch_i);
             if (fdc != 0.0 || fddc != 0.0 || u_fft != 0.0) total_demod += (uint64_t)len;
 
@@ -365,7 +365,9 @@ static vn_status coh_span_lazy_ref(const vn_spectra_spec *spec, const vn_bandser
                 double far = 0.0, fai = 0.0, fbr = 0.0, fbi = 0.0;
                 for (int64_t j = 0; j < len; j++) {
                     double t = t_start + (double)j * bs->dt;
-                    double cyc = -(nu + (0.5 * fdc + (fddc / 6.0) * t) * t) * t;
+                    /* column chirp around the segment midpoint (docs/UNITS.md: col_fd at t_mid[s]) */
+                    double tau = t - out->t_mid[s];
+                    double cyc = -nu * t - (0.5 * fdc + (fddc / 6.0) * tau) * tau * tau;
                     cyc -= floor(cyc);
                     double ang = VN_TWO_PI * cyc;
                     double cr = cos(ang), ci = sin(ang);
@@ -987,7 +989,7 @@ static vn_status coh_span_fast(const vn_spectra_spec *spec, const vn_bandseries 
             if (fdc == 0.0 && fddc == 0.0 && u_fft == 0.0) {
                 ya_r = xa_r; ya_i = xa_i; yb_r = xb_r; yb_i = xb_i;
             } else {
-                coh_demod_split_fp64(xa_r, xa_i, xb_r, xb_i, len, Nf, t_start, bs->dt, fdc, fddc, u_fft,
+                coh_demod_split_fp64(xa_r, xa_i, xb_r, xb_i, len, Nf, t_start - out->t_mid[s], bs->dt, fdc, fddc, u_fft,
                                      ya_buf_r, ya_buf_i, yb_buf_r, yb_buf_i);
                 ya_r = ya_buf_r; ya_i = ya_buf_i; yb_r = yb_buf_r; yb_i = yb_buf_i;
                 total_demod += (uint64_t)len;
@@ -1190,7 +1192,7 @@ static vn_status coh_span_lazy_fast(const vn_spectra_spec *spec, const vn_bandse
                         yb_buf_i = (float *)malloc(sizeof(float) * (size_t)max_len);
                         if (!ya_buf_r || !ya_buf_i || !yb_buf_r || !yb_buf_i) { oom = 1; continue; }
                     }
-                    coh_demod_split_fp64(xa_r, xa_i, xb_r, xb_i, len, 0, t_start, bs->dt, fdc, fddc, 0.0,
+                    coh_demod_split_fp64(xa_r, xa_i, xb_r, xb_i, len, 0, t_start - out->t_mid[s], bs->dt, fdc, fddc, 0.0,
                                          ya_buf_r, ya_buf_i, yb_buf_r, yb_buf_i);
                     ya_r = ya_buf_r; ya_i = ya_buf_i; yb_r = yb_buf_r; yb_i = yb_buf_i;
                 }

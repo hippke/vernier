@@ -128,8 +128,9 @@ def lift_tile_caps(plan, value=1_000_000_000_000):
 
 
 def lift_cluster_caps(plan, value=1_000_000_000):
-    """Lift select.cap.per_cluster (planner default 512). exec.c only counts declared clusters; it does not emit them
-    as flagged candidates, so a loud signal whose cluster overflows is not lost.
+    """Lift select.cap.per_cluster (planner default 512). Before declare-follow a declared cluster was only
+    reported (flagged candidate), never followed to the final stage; lifting the caps keeps injection studies on the
+    plan's final statistic.
     Used for injection studies of the plan's search without that implementation gap. Returns [(k, old)]."""
     out = []
     for st in plan["stages"]:

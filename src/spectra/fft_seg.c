@@ -411,6 +411,7 @@ static vn_status fft_seg_ref(const vn_spectra_spec *spec, const vn_bandseries *b
                         n_valid = len;
                     }
                     if (n_valid < vn_x_min_valid_samples(spec, g->n_seg_samp)) continue;   /* min_valid_frac mask */
+                    if (!vn_x_term_kept(spec, s, d, n_det)) continue;                     /* term keep mask */
                     any_det = 1;
 
                     const float *re = vn_bs_re(bs, d, 0) + a;
@@ -419,7 +420,11 @@ static vn_status fft_seg_ref(const vn_spectra_spec *spec, const vn_bandseries *b
                     fftwf_execute_dft(plan, in, fftout0);
                     total_ffts += 1;
 
-                    const float scale = (float)(2.0 / (double)n_valid);
+                    float scale = (float)(2.0 / (double)n_valid);
+                    {   /* per-term weight (1 = off: unchanged) */
+                        const float wt = vn_x_term_weight(spec, s, d, n_det);
+                        if (wt != 1.0f) scale *= wt;
+                    }
                     int64_t k_start = out->k0[s] - (int64_t)g->pad_bins;
                     const float *xf = (const float *)fftout0;
 
@@ -1965,7 +1970,9 @@ static vn_status fft_seg_fast(const vn_spectra_spec *spec, const vn_bandseries *
                 if (use_r4_2det) {
                     int64_t nv0 = vn_bs_count_valid(bs, 0, a, len);
                     int64_t nv1 = vn_bs_count_valid(bs, 1, a, len);
-                    if (nv0 >= pw_need && nv1 >= pw_need) {
+                    if (nv0 >= pw_need && nv1 >= pw_need && vn_x_term_kept(spec, s, 0, n_det) &&
+                        vn_x_term_kept(spec, s, 1, n_det) && vn_x_term_weight(spec, s, 0, n_det) == 1.0f &&
+                        vn_x_term_weight(spec, s, 1, n_det) == 1.0f) {
                         any_det = 1;
                         pack_ramp_r4_split_fast(vn_bs_re(bs, 0, 0) + a, vn_bs_im(bs, 0, 0) + a,
                                                 len, r4.Q, r4.Q_ld, Nf, g->u_fft[s], (float *)in0);
@@ -1982,7 +1989,9 @@ static vn_status fft_seg_fast(const vn_spectra_spec *spec, const vn_bandseries *
                 if (use_f4_2det) {
                     int64_t nv0 = vn_bs_count_valid(bs, 0, a, len);
                     int64_t nv1 = vn_bs_count_valid(bs, 1, a, len);
-                    if (nv0 >= pw_need && nv1 >= pw_need) {
+                    if (nv0 >= pw_need && nv1 >= pw_need && vn_x_term_kept(spec, s, 0, n_det) &&
+                        vn_x_term_kept(spec, s, 1, n_det) && vn_x_term_weight(spec, s, 0, n_det) == 1.0f &&
+                        vn_x_term_weight(spec, s, 1, n_det) == 1.0f) {
                         any_det = 1;
                         const int do_nt_w = (fft_len >= 1048576);
                         if (f4.R <= 4096 && (!phase64 || g->u_fft[s] == 0.0)) {
@@ -2008,12 +2017,17 @@ static vn_status fft_seg_fast(const vn_spectra_spec *spec, const vn_bandseries *
                 for (int32_t d = 0; d < n_det; d++) {
                     int64_t n_valid = vn_bs_count_valid(bs, d, a, len);
                     if (n_valid < pw_need) continue;   /* min_valid_frac mask (1 = any valid sample) */
+                    if (!vn_x_term_kept(spec, s, d, n_det)) continue;   /* term keep mask */
                     int overwrite = !any_det;
                     any_det = 1;
 
                     const float *re = vn_bs_re(bs, d, 0) + a;
                     const float *im = vn_bs_im(bs, d, 0) + a;
-                    const float scale = (float)(2.0 / (double)n_valid);
+                    float scale = (float)(2.0 / (double)n_valid);
+                    {   /* per-term weight (1 = off: unchanged) */
+                        const float wt = vn_x_term_weight(spec, s, d, n_det);
+                        if (wt != 1.0f) scale *= wt;
+                    }
 
                     if (can_contig_p2) {
                         if (use_r4_fused) {

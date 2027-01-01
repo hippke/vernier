@@ -1,0 +1,107 @@
+{
+ "schema": "vernier-depth-calibration/1",
+ "version": "measrank-1",
+ "created": "2026-12-22",
+ "model": "D90_pred = D_cert * exp(a_family + b * ln(D_clamped)), D_clamped = D_cert clipped to the family's calibrated D_cert range",
+ "b": -0.055684,
+ "sigma_ln_resid": 0.0315,
+ "chi2_dof": [
+  49.5,
+  49
+ ],
+ "fit": "weighted least squares of ln(D90/D_cert) on family intercepts + common slope in ln D_cert; weights 1/sqrt(sigma_ln(D90)^2 + 0.02^2)",
+ "data": "55 injection-measured designs (final-stage D90, 100-300 injections each, Gaussian noise with the O3 gap pattern, alpha = 0.01, p_det = 0.9); D_cert = exact certified depth of the plan",
+ "families": {
+  "N2": {
+   "shapes": [
+    "fdmt_subcoh_zoom"
+   ],
+   "a": 0.371542,
+   "n": 22,
+   "D_range": [
+    3.24,
+    29.54
+   ],
+   "ratio_median": 1.2547,
+   "ratio_range": [
+    1.1377,
+    1.3993
+   ],
+   "resid_sd": 0.0379
+  },
+  "N3": {
+   "shapes": [
+    "mtf"
+   ],
+   "a": 0.297302,
+   "n": 13,
+   "D_range": [
+    27.1,
+    45.68
+   ],
+   "ratio_median": 1.1028,
+   "ratio_range": [
+    1.0459,
+    1.1765
+   ],
+   "resid_sd": 0.0252
+  },
+  "N4": {
+   "shapes": [
+    "sc_bcc"
+   ],
+   "a": 0.309457,
+   "n": 13,
+   "D_range": [
+    53.64,
+    133.89
+   ],
+   "ratio_median": 1.0558,
+   "ratio_range": [
+    1.0039,
+    1.1218
+   ],
+   "resid_sd": 0.0259
+  },
+  "azf": {
+   "shapes": [
+    "azf_zoom"
+   ],
+   "a": 0.181603,
+   "n": 3,
+   "D_range": [
+    1.03,
+    2.48
+   ],
+   "ratio_median": 1.1754,
+   "ratio_range": [
+    1.1422,
+    1.1957
+   ],
+   "resid_sd": 0.0294
+  },
+  "ss": {
+   "shapes": [
+    "ss_chain"
+   ],
+   "a": 0.258124,
+   "n": 4,
+   "D_range": [
+    19.02,
+    30.2
+   ],
+   "ratio_median": 1.0724,
+   "ratio_range": [
+    1.0611,
+    1.1301
+   ],
+   "resid_sd": 0.0274
+  }
+ },
+ "uncalibrated_shapes": [
+  "h",
+  "coherent_prefix",
+  "delta_tracked"
+ ],
+ "notes": "Shapes without a measured ratio are ranked at their certified depth (ratio 1, the certificate's lower bound) and raise MeasuredDepthWarning."
+}

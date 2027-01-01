@@ -23,7 +23,7 @@ def status(conformance, used_calibration=False):
 
 
 def build_run_report(plan_sha256, cert_sha256, software, host, seed, conformance, cost, candidates, tiles=None,
-                     data=None, calibration_sha256=None, uncertifiable=(), machine=None):
+                     data=None, calibration_sha256=None, uncertifiable=(), machine=None, validate_schema=True):
     """Assemble and validate a vernier-run-report/1 document. status follows status(): 'certified' only with a
     certificate, all four conformance items true, no calibration and a certifiable plan."""
     st = status(conformance, calibration_sha256 is not None)
@@ -39,11 +39,12 @@ def build_run_report(plan_sha256, cert_sha256, software, host, seed, conformance
         rep["tiles"] = tiles
     if machine is not None:
         rep["machine"] = machine
-    return validate(rep)
+    # plain validate(rep) on the default path keeps the one-argument call (tests monkeypatch validate)
+    return validate(rep) if validate_schema else validate(rep, check_schema=False)
 
 
-def validate(report):
-    errs = schema_errors(report, "vernier-run-report/1")
+def validate(report, check_schema=True):
+    errs = schema_errors(report, "vernier-run-report/1") if check_schema else []
     if not errs:
         want = status(report["conformance"], report.get("calibration_sha256") is not None)
         if report["status"] == "certified" and want != "certified":

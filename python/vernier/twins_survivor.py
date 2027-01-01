@@ -50,6 +50,71 @@ _GL6_W = 0.5 * _GL6_W
 _GL32_X, _GL32_W = np.polynomial.legendre.leggauss(24)
 
 
+def _is_lmax2(st):
+    """COH_SEGCOMB stage with combine.stat = 'lmax2' (statistic not chi2: exact tail in lmax_law)."""
+    c = st.get("combine") or {}
+    return c.get("kind") == "COH_SEGCOMB" and c.get("stat", "2f") == "lmax2"
+
+
+def _nonchi2(st):
+    """Stages without the chi2 pair / chain / split laws: wander (MAXPLUS_TRACK), lmax2, and the Q14-only stages of a
+    weighted plan (q14_view: weighted / adapted stages carry their certified per-tile tail '_q14_only')."""
+    return ((st.get("combine") or {}).get("kind") == "MAXPLUS_TRACK" or _is_lmax2(st)
+            or st.get("_q14_only") is not None)
+
+
+def q14_view(plan):
+    """Weighted plans: the plan as the survivor / size engine sees it.  Plans without term_weight are returned unchanged.
+    In a weighted plan every weighted stage (provider with term_weight) and every stage with a per-tile threshold
+    (adapt_dof or q_t) gets '_q14_only' = an upper bound of its per-template H0 tail on EVERY tile: weighted stages q_t
+    (the executor's per-tile weighted adapt_dof keeps the certified weighted-chi2 tail <= q_t; mark_weights' plan x has
+    tail <= q_t) or, without q_t, the arb weighted tail at x; adapted chi2 stages max(Q_dof(x), q_t).  Such stages get
+    no pair / chain / split credit (their per-tile joint law with other stages is not a chi2 pair law): P(pass j and
+    pass k) <= P(pass k) and the Q14 recursion min(K_k q_k, m_k Sv_{k-1}) are sound for any statistics.  An adapted
+    final stage is marked too (its final-size bound is then the union L_fin Q(x_fin): adapt_plan's union_final q_t is
+    Q_dof(x_fin), the per-tile tail bound)."""
+    if not any(sp.get("term_weight") for sp in plan.get("spectra", [])):
+        return plan
+    from . import weighted_chi2 as _wc
+    from . import gapseg as _gs
+    sps = {sp["id"]: sp for sp in plan["spectra"]}
+    out = dict(plan)
+    stages = []
+    for k, st in enumerate(plan["stages"]):
+        sel = st["select"]
+        sp = sps.get(st.get("spectra"))
+        weighted = bool(sp and sp.get("term_weight"))
+        adapted = bool(sel.get("adapt_dof") or sel.get("q_t"))
+        if not (weighted or adapted) or "x" not in sel:
+            stages.append(st)
+            continue
+        st2 = dict(st)
+        if weighted:
+            if sel.get("q_t"):
+                q = float(sel["q_t"])
+            else:
+                ws, ds = _gs.weight_levels(plan, k)
+                q = float(_wc.null_sf_upper(float(sel["x"]), ws, ds))
+        else:
+            dof = int(sel.get("dof", 4 * int(st["N"])))
+            q = max(float(_chi2_sf_fast(float(sel["x"]), dof)) * (1.0 + 1e-9), float(sel.get("q_t") or 0.0))
+        st2["_q14_only"] = min(1.0, q)
+        stages.append(st2)
+    out["stages"] = stages
+    return out
+
+
+def stage_q_arb(st, x_eff_arb, dof):
+    """arb upper-bound ball of the stage's H0 tail at the (guarded) threshold: chi2_dof, or S_N for lmax2."""
+    from . import cert as _cert
+    if st.get("_q14_only") is not None:      # q14_view: certified per-tile tail bound
+        return _cert._flint().arb(float(st["_q14_only"]))
+    if _is_lmax2(st):
+        from . import lmax_law as _lm
+        return _lm.arb_sf(x_eff_arb, int(st["N"]))
+    return _cert.arb_chi2_sf(x_eff_arb, dof)
+
+
 def _chi2_sf_fast(x, dof):
     """Fast C-level P(chi2_dof >= x) via scipy.special.chdtrc (identical to stats.chi2.sf)."""
     return special.chdtrc(dof, np.maximum(x, 0.0))
@@ -320,6 +385,7 @@ def _stage_K_decoded(plan, idx, spans):
                 contraction=float(bk.get("contraction", 1.0) or 1.0),
                 f_stride_q0=int(bk.get("f_stride_q0", 0) or 0),
                 f_bin_hz=1.0 / (float(sp["P"]) * float(sp["T_seg"])),
+                orient=bk.get("orient", "100"),
             )
         return max(1.0, spans[0] / sf) * max(1.0, spans[1] / sfd) * max(1.0, spans[2] / sfdd)
     stp = _fast_stage_step(plan, idx)
@@ -369,7 +435,7 @@ def _sample_stage_offsets(plan, k, spans, n_pts=64):
             f2 = ranges[2][rng.integers(0, n2, size=n_pts)]
         xi = rng.uniform(-0.5, 0.5, size=(len(f0), 3))
         win_d = ((f0 + xi[:, 0]) * cstep[0], (f1 + xi[:, 1]) * cstep[1], (f2 + xi[:, 2]) * cstep[2])
-    elif encl == "minkowski_ellipsoid" and bk.get("mu") and pr["bank"].get("mu"):
+    elif encl in ("minkowski_ellipsoid", "exact_cell", "pattern") and bk.get("mu") and pr["bank"].get("mu"):
         p_met = pr["bank"].get("metric") or ("coh" if int(pr["N"]) == 1 else "semi")
         c_met = bk.get("metric") or ("coh" if int(st["N"]) == 1 else "semi")
         gp = _ps._stage_metric_3x3(pr["T"], pr["L"], pr["N"], p_met)
@@ -382,6 +448,16 @@ def _sample_stage_offsets(plan, k, spans, n_pts=64):
             st["T"], st["L"], st["N"], c_met, mu_c,
             c_kappa=float(bk.get("contraction", 1.0) or 1.0),
         )
+        if encl == "pattern":
+            m_win = float(len(bk["pattern"]["offsets"]))
+            mu_c = mu_c * float(bk["pattern"]["t_max"])
+        elif encl == "exact_cell":
+            # pattern enclosure: the exact child count (twin, meta.children_expected); the offsets keep the ellipsoid model
+            m_ex = (plan.get("meta", {}).get("children_expected") or {}).get(str(k))
+            if m_ex:
+                m_win = float(m_ex)
+        if pr["bank"].get("enclosure") == "pattern":
+            mu_p = mu_p * float(pr["bank"]["pattern"]["t_max"])
         Qp, Qc = mu_p * (Uip @ Uip.T), mu_c * (Uic @ Uic.T)
         best_det, best_Q = float("inf"), None
         for u in np.linspace(-5.0, 5.0, 21):
@@ -478,6 +554,24 @@ def _stage_cond_key(plan, k, spans, n_pts):
     )
 
 
+def _keep_equiv_tail(plan, k, d, x):
+    """Keep masks (price model only): (dof, threshold) of a keep-masked stage of a pair on different providers, mapped to
+    the unmasked stage (all terms, same tail q): the masked stage keeps its planned pass fraction, and the measured
+    downstream survivor counts of keep plans stay within +1..+28 % of the base plan's (measured on production runs),
+    while the correlated twin evaluated at the masked dof over-predicts them ~2x (it assumes the masked sum sees every
+    term of the other stage).  Unchanged without a mask."""
+    sp = {s_["id"]: s_ for s_ in plan.get("spectra", [])}.get(plan["stages"][k].get("spectra")) or {}
+    if not sp.get("keep_mask"):
+        return d, x
+    from . import antenna_keep as _ak
+    sk = _ak.stage_keep(plan, k)
+    if sk is None:
+        return d, x
+    d_all = _ak.term_dof(sp) * int(sk[1].size)
+    q = float(special.chdtrc(d, max(x, 0.0)))
+    return d_all, float(stats.chi2.isf(q, d_all))
+
+
 def conditional_stage_survival(plan, k, K_prev=None, K_cur=None, prev_surv=None, n_pts=64, rho2_scale=None):
     """Expected conditional survival for stage k given stage k-1 survivors, under the correlated SVD twin.
 
@@ -493,6 +587,17 @@ def conditional_stage_survival(plan, k, K_prev=None, K_cur=None, prev_surv=None,
     bx = plan["box"]
     spans = [_ps.box_bandwidth(bx), _ps.box_fd_span(bx), _ps.box_fdd_span(bx)]
 
+    # An lmax2 stage (or parent) has no chi2 pair law: Q14 proxy min(K_k q_k, m_k Sv_{k-1}) with the exact tail
+    if _is_lmax2(st) or _is_lmax2(pr):
+        from . import lmax_law as _lm
+        q_k = (_lm.sf(_ts.guarded(float(st["select"]["x"])), int(st["N"])) if _is_lmax2(st)
+               else float(stats.chi2.sf(_ts.guarded(float(st["select"]["x"])), int(st["select"].get("dof", 4 * int(st["N"]))))))
+        m_k = float(st["bank"].get("m_max", 1.0) or 1.0)
+        e_ev = (prev_surv * m_k) if prev_surv is not None else 0.0
+        kq = (K_cur * q_k) if (K_cur is not None and K_cur > 0.0) else float("inf")
+        e_s = min(kq, e_ev) if prev_surv is not None else 0.0
+        return {"p_cond_win": min(1.0, e_s / e_ev) if e_ev > 0 else q_k, "p_cond_vor": q_k, "m_win": m_k, "m_vor": m_k,
+                "mean_rho2": 0.0, "rho2_max": 0.0, "E_surv": e_s, "q_k": q_k}
     # Non-chi2 / wander stages fall back to independence
     if st["combine"]["kind"] == "MAXPLUS_TRACK" or pr["combine"]["kind"] == "MAXPLUS_TRACK":
         q_k = float(st["select"].get("q", st["select"].get("alpha", 0.01) / max(1.0, K_cur or 1.0)))
@@ -522,6 +627,9 @@ def conditional_stage_survival(plan, k, K_prev=None, K_cur=None, prev_surv=None,
         d_c = int(sel_c.get("dof", 4 * int(st["N"])))
         a = _ts.guarded(float(sel_p["x"])) if "x" in sel_p else float(stats.chi2.isf(float(sel_p.get("q", 1e-4)), d_p))
         b = _ts.guarded(float(sel_c["x"])) if "x" in sel_c else float(stats.chi2.isf(float(sel_c.get("q", 1e-6)), d_c))
+        if pr.get("spectra") != st.get("spectra"):      # keep masks (no-op without a mask)
+            d_p, a = _keep_equiv_tail(plan, k - 1, d_p, a)
+            d_c, b = _keep_equiv_tail(plan, k, d_c, b)
         qp = float(special.chdtrc(d_p, max(a, 0.0)))
         qc = float(special.chdtrc(d_c, max(b, 0.0)))
 
@@ -619,7 +727,10 @@ def predict_plan_survivors(plan, K_fulls=None, m_wins=None, n_pts=128):
         K_k = float(K_fulls[k]) if (K_fulls is not None and k < len(K_fulls)) else _stage_K_decoded(plan, k, spans)
         sel = st["select"]
         dof = int(sel.get("dof", 4 * int(st["N"])))
-        if "x" in sel and st["combine"]["kind"] != "MAXPLUS_TRACK":
+        if "x" in sel and _is_lmax2(st):
+            from . import lmax_law as _lm
+            q_k = _lm.sf(_ts.guarded(float(sel["x"])), int(st["N"]))
+        elif "x" in sel and st["combine"]["kind"] != "MAXPLUS_TRACK":
             q_k = float(stats.chi2.sf(_ts.guarded(float(sel["x"])), dof))
         else:
             q_k = float(sel.get("q", sel.get("alpha", 0.01) / max(1.0, K_k)))
@@ -1138,14 +1249,13 @@ def certify_survivor_bounds_arb(plan, K_fulls, m_maxs, x_effs, dofs, q_arbs=None
     arb = fl.arb
     n_stages = len(plan["stages"])
     if q_arbs is None:
-        q_arbs = [_cert.arb_chi2_sf(x_effs[k], dofs[k]) for k in range(n_stages)]
+        q_arbs = [stage_q_arb(plan["stages"][k], x_effs[k], dofs[k]) for k in range(n_stages)]
     K_arbs = [arb(float(K)) for K in K_fulls]
     m_arbs = [arb(1)] + [arb(float(m)) for m in m_maxs[1:]]
 
     out = []
     # Minimal plans (e.g. synthetic test plans) without combine / span metadata: no stage pair structure to exploit,
-    # so the rigorous Q14 recursion Sv_k = min(K_k q_k, m_k Sv_{k-1}) is used for every stage
-    # merge 2026-12-18).
+    # so the rigorous Q14 recursion Sv_k = min(K_k q_k, m_k Sv_{k-1}) is used for every stage.
     if any(not isinstance(st.get("combine"), dict) or "kind" not in st["combine"] or "L" not in st or "T" not in st
            for st in plan["stages"]):
         prev = None
@@ -1169,7 +1279,7 @@ def certify_survivor_bounds_arb(plan, K_fulls, m_maxs, x_effs, dofs, q_arbs=None
     lean_prev = None
     for k in range(n_stages):
         st = plan["stages"][k]
-        is_mp = st["combine"]["kind"] == "MAXPLUS_TRACK"
+        is_mp = _nonchi2(st)   # wander / lmax2 stages: no chi2 pair, chain or split laws (Q14 only)
         kq = K_arbs[k] * q_arbs[k]
         lean = None
         if lean_parts:
@@ -1202,7 +1312,7 @@ def certify_survivor_bounds_arb(plan, K_fulls, m_maxs, x_effs, dofs, q_arbs=None
                 for j in range(k - 1, -1, -1):
                     desc_prod = desc_prod * m_arbs[j + 1]
                     prod_m_map[j] = desc_prod
-                    if plan["stages"][j]["combine"]["kind"] == "MAXPLUS_TRACK":
+                    if _nonchi2(plan["stages"][j]):
                         continue
                     desc_use = desc_prod
                     if desc_pair_fn is not None:
@@ -1211,7 +1321,8 @@ def certify_survivor_bounds_arb(plan, K_fulls, m_maxs, x_effs, dofs, q_arbs=None
                             desc_use = arb(float(d_alt))
                     pair_specs.append((j, desc_use, desc_prod))
                     # Evaluate O(1) Ky Fan chain first so sv_best is tight before expensive pair quadrature
-                    if k - j >= 2 and all(dofs[i] >= dofs[i + 1] for i in range(j, k)):
+                    if (k - j >= 2 and all(dofs[i] >= dofs[i + 1] for i in range(j, k))
+                            and not any(_nonchi2(plan["stages"][i]) for i in range(j, k + 1))):
                         p_kf = arb_kyfan_chain_upper(x_effs[j:k + 1], dofs[j:k + 1])
                         cand_kf = K_arbs[j] * desc_prod * p_kf
                         if _cert.arb_hi(cand_kf) < _cert.arb_hi(sv_best):
@@ -1243,10 +1354,10 @@ def certify_survivor_bounds_arb(plan, K_fulls, m_maxs, x_effs, dofs, q_arbs=None
                 # and 3-stage Ky Fan chains (when non-increasing dofs), both using sound triple counts T_max(j1, j2, k).
                 if k >= 2:
                     for j1 in range(k - 1):
-                        if plan["stages"][j1]["combine"]["kind"] == "MAXPLUS_TRACK":
+                        if _nonchi2(plan["stages"][j1]):
                             continue
                         for j2 in range(j1 + 1, k):
-                            if plan["stages"][j2]["combine"]["kind"] == "MAXPLUS_TRACK":
+                            if _nonchi2(plan["stages"][j2]):
                                 continue
                             t_cnt = K_arbs[j1] * prod_m_map[j1]
                             if triple_count_fn is not None:

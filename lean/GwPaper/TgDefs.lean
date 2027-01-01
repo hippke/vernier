@@ -5,15 +5,15 @@ import GwReach.Shift
 /-!
 # Tg: shared definitions of sub-part Tg (group Ct): model lemmas of the rectangular-grid (fftgrid) stage laws
 
-Sub-part Tg (2026-12-23, the design notes of part Tg) formalises the mathematical facts behind the
+Sub-part Tg (the design notes of part Tg) formalises the mathematical facts behind the
 stage laws of the certified atlas rows whose banks are rectangular frequency grids (`fftgrid`: FFT bins, interbins,
 zoom transforms, Brady FDMT trees), i.e. the R8 "Theorem S" framework that the family certifiers of N2, N3/MTF, SS-chain,
 H, G-ib, R9-FDMT and R15 share, the R9 coherent-block amplitude bound (Lemma C2), the R5 Lemma S4 phase-error amplitude
 bound (AZF Lemma Z2), the Brady dyadic-path identities (R9 Lemma FDMT-1, corrected by the R9 audit notes, m1) and the interval-image
 count of the column-sliced trees (N2 Lemma CS-1).
-Sources: R8 PROOFS (Lemmas S1-S8, Theorem S, sect. 4 interbinning),
-R9 PROOFS (Lemmas Z1, Z2, FDMT-0, FDMT-1, C1, C2), N2 PROOFS (SC-A, CS-1, C2-SC/D4),
-N3 PROOFS (MTF-0..3), the R9 audit notes (m1, m2).
+Sources: the R8 segment-law notes (Lemmas S1-S8, Theorem S, sect. 4 interbinning),
+the R9 FDMT / coherent-block notes (Lemmas Z1, Z2, FDMT-0, FDMT-1, C1, C2), the N2-family notes (SC-A, CS-1, C2-SC/D4),
+the N3/MTF-family notes (MTF-0..3), the R9 audit notes (m1, m2).
 
 All definitions are plain (no `sorry`).
 * `ampW ν w c x y z`: complex amplitude of a segment for the sample law `ν` (the uniform law `segUnif` on
@@ -51,7 +51,7 @@ def segUnif : Measure ℝ := volume.restrict (Icc (-(1 / 2 : ℝ)) (1 / 2))
 /-- One-sided Bernstein tail `exp(-δ²/(2(V + b δ/3)))` (R8 Lemma S6/S6', `twins.law_bernstein`). -/
 def bernTail (δ V b : ℝ) : ℝ := Real.exp (-(δ ^ 2) / (2 * (V + b * δ / 3)))
 
-/-- Brady dyadic digital line (R9 PROOFS sect. 4, Definition; `mc_verify_r9.path_brady`): over `2^(ℓ+1)` segments the
+/-- Brady dyadic digital line (the R9 FDMT / coherent-block notes, sect. 4, Definition; `mc_verify_r9.path_brady`): over `2^(ℓ+1)` segments the
 path of drift index `d` is the path of `d / 2` on the left half and the same plus `d / 2 + d % 2` on the right half. -/
 def bradyPath : ℕ → ℕ → ℕ → ℕ
   | 0, _, _ => 0

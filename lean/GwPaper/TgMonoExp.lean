@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: tail dominance gives dominance of monotone expectations
 
 Sub-part Tg (group Ct), package `TgMonoExp`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 ("Since Q_{4M}(t; .) is nondecreasing ... P(S(rule) >= t | w, v) >= sum_T pmf(T) Q_{4M}(t; lambda_h(c) T/Lv)").
+Source: the R8 segment-law notes, Lemma S7 ("Since Q_{4M}(t; .) is nondecreasing ... P(S(rule) >= t | w, v) >= sum_T pmf(T) Q_{4M}(t; lambda_h(c) T/Lv)").
 
 ## Statement
 For probability measures with `ν(Ici r) ≤ μ(Ici r)` and `ν(Ioi r) ≤ μ(Ioi r)` for all `r`, and `g : ℝ → ℝ≥0∞`

@@ -23,6 +23,14 @@ import pytest
 from vernier import cert as C
 from vernier import retained as R
 
+
+@pytest.fixture(autouse=True)
+def _offbin_audit_mode(monkeypatch):
+    """Off-bin shift law: per-detector fixture plans certify through the twins path only in the audit mode (product law); the
+    default fails closed there (tests/unit/test_offbin.py). This module tests other certificate machinery."""
+    monkeypatch.setenv("VERNIER_OFFBIN", "off")
+
+
 DATA = Path(__file__).resolve().parent / "test_cert_data" / "stored_designs.json"
 DESIGNS = json.loads(DATA.read_text())
 
@@ -41,12 +49,15 @@ _PARAMS = [
 
 
 @pytest.mark.parametrize("i", _PARAMS)
-def test_recertify_stored_design(i, n4_cert_shared):
+def test_recertify_stored_design(i, n4_cert_shared, monkeypatch):
+    # The rounds' stored certificates predate the antenna-capture factor of per-detector power stages:
+    # reproduce them with it switched off; tests/unit/test_am_capture.py checks the corrected (lower) values.
+    monkeypatch.setenv("VERNIER_AM_CAPTURE", "off")
     d = DESIGNS[i]
     if i == _N4_IDX:
         _, c = n4_cert_shared
     else:
-        with R.use(R.LINEAR):        # stored designs are linear/1 (pre-COS2) certificates
+        with R.use(R.LINEAR):        # stored designs are linear/1 (pre-cos^2-law) certificates
             c = C.certify(d["plan"], price_table=d["price_table"])
     e = d["expected"]
     assert C.check_against_plan(c, d["plan"]) == []
@@ -120,3 +131,11 @@ def test_recertify_compact_bernstein_chernoff_plan():
     assert C.check_against_plan(c, plan) == []
     assert float(c["size"]["total"]["hi"]) <= 0.01
     assert c["power"]["D_P"] > 0.0
+
+
+@pytest.fixture(autouse=True)
+def _certaudit_constant_rate_law(monkeypatch):
+    # The fixtures compared here (tests/unit/test_cert_data/stored_designs.json, constant-depth adapter fixtures) are
+    # historic certificates of the constant-rate stage law, not atlas rows: they reproduce under VERNIER_WINDOW_ANTENNA=off.
+    # (The atlas itself was regenerated under C-4 + C-5; regenerating these fixtures is a follow-up.)
+    monkeypatch.setenv("VERNIER_WINDOW_ANTENNA", "off")

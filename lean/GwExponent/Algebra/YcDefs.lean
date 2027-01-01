@@ -4,8 +4,8 @@ import GwExponent.Algebra.YeDefs
 /-!
 # Part Yc: shared definitions (extension estimate for `k = 3, 4, 5`, nonzero net sign)
 
-Designer: Yc (r54_arch, 2026-12-23). Target: `yc_ext_nonbalanced` in `YcMain.lean` (frozen by the Ye architect).
-Source: `EXTENSION.md` sect. B2, with the architect's replacement of the Fourier
+Target: `yc_ext_nonbalanced` in `YcMain.lean` (frozen with group Ye).
+Source: `EXTENSION.md` sect. B2, with the group design's replacement of the Fourier
 cut-off / interpolation route by `L²`/`L⁴` density bounds and Hölder (the design report sect. 1, item 2). All definitions are complete (no `sorry`).
 
 * Scales: `ycNT T = ⌈log₂ T⌉`, `ycEta T = 2^{-20 n_T} ≤ T^{-20}`, translation range `ycJ T`.

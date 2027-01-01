@@ -9,7 +9,7 @@ import GWCeiling.TruncatedSecondMoment
 # Cb: assembly of `cb_upper_of_bounds` (capped second moment on the correlated field)
 
 Statement identical to the frozen `cb_upper_of_bounds` (CbMain closes it by `exact`).
-Source: U5 PROOFS Lemma I1 (L-A), I2-I4; U9 Sect. 1.1-1.2 (population mixture, indicator truncation).
+Source: the U5 correlated-field notes, Lemma I1 (L-A), I2-I4; U9 Sect. 1.1-1.2 (population mixture, indicator truncation).
 
 ## Proof plan
 `haveI := hX.isProb`; `haveI := ca_nullLaw_isProb hX`; `μ := nullLaw P X`.

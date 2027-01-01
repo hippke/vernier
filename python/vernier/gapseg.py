@@ -93,23 +93,18 @@ def _cov(iv, lo, hi, guard):
 
 # ------------------------------------------------------------------------------------------------ per-stage factors
 def stage_segments(plan, k):
-    """[(t_lo, t_hi, [provider segments])] of stage k, EXECUTOR rule: the combiners take the provider segments
-    s_start .. s_start + N G - 1 with s_start = (n_seg - N G) // 2 (incoh_direct.c / incoh_tree.c / coh_segcomb.c)."""
-    st = plan["stages"][k]
-    sp = _provider(plan, st["spectra"])
-    prov = gl._provider_segments(plan, sp)
-    N = int(st["N"])
-    G = max(1, int(round(float(st["T"]) / float(sp["T_seg"]))))
-    if len(prov) == 1:
-        G = 1
-    need = min(len(prov), N * G)
-    s0 = (len(prov) - need) // 2
-    prov = prov[s0:s0 + need]
-    out = []
-    for j in range(0, len(prov), G):
-        grp = prov[j:j + G]
-        out.append((grp[0][0], grp[-1][1], grp))
-    return out[:N]
+    """[(t_lo, t_hi, [provider segments])] of stage k, EXECUTOR rule (gap_law.stage_segments, the one implementation):
+    the combiners take the provider segments s_start .. s_start + N G - 1, s_start = (n_seg - N G) // 2."""
+    return gl.stage_segments(plan, k)
+
+
+def _kept(sp, s, d, n_det):
+    """Executor rule (gapseg.h vn_x_term_kept): term (s, d) is summed unless keep_mask[s n_det + d] == 0."""
+    km = sp.get("keep_mask")
+    if not km:
+        return True
+    i = s if sp.get("antenna", "per_detector") == "f" else s * n_det + d     # 'f': one entry per segment
+    return i < 0 or i >= len(km) or km[i] != 0
 
 
 def _provider(plan, sid):
@@ -139,6 +134,8 @@ def stage_factors(plan, k, layout, guard=gl.EDGE_GUARD_S, frac=None, adapt=None)
         return _stage_factors_exec(plan, k, st, sp, sel, geom, frac, adapt, power)
     ivs = {X: _shifted_intervals(layout, X) for X in dets}
     segs = stage_segments(plan, k)
+    _prov = gl._provider_segments(plan, sp)
+    s_idx = {tuple(v): i for i, v in enumerate(_prov)}
     N = int(st["N"])
     dof_full = int(sel.get("dof", 4 * N))
     dof_seg_full = dof_full / max(1, N)
@@ -157,8 +154,10 @@ def stage_factors(plan, k, layout, guard=gl.EDGE_GUARD_S, frac=None, adapt=None)
         if power:
             # one chi2_2 term per provider segment and detector
             for (a, b) in grp:
-                for X in dets:
+                for di, X in enumerate(dets):
                     n_terms += 1
+                    if not _kept(sp, s_idx[(a, b)], di, len(dets)):
+                        continue          # dropped by keep_mask (not summed, no dof)
                     c_lo, sub = _cov(ivs[X][0], a, b, guard)
                     c_hi, _ = _cov(ivs[X][1], a, b, 0.0)
                     sure = c_lo > 0 and c_lo >= thr + guard
@@ -261,8 +260,10 @@ def _stage_factors_exec(plan, k, st, sp, sel, geom, frac, adapt, power=True):
         ndet = 0
         for X in dets:
             has = False
-            for (j0, j1) in grp:
+            for gi, (j0, j1) in enumerate(grp):
                 n_terms += 1
+                if power and not _kept(sp, s0 + j + gi, dets.index(X), len(dets)):
+                    continue              # dropped by keep_mask (not summed, no dof)
                 nv = int(geom["valid"][X][j0:j1].sum())
                 if nv >= need:
                     has = True
@@ -398,13 +399,12 @@ def provider_segments_exec(sp, geom):
     if n_total < 1:
         raise ValueError("band series shorter than one segment")
     t_part0 = t0 + 0.5 * (T_bs - n_total * T_seg) if T_bs >= n_total * T_seg else t0
-    if kind == "all":
+    if kind == "all" and (count <= 0 or count >= n_total):
         n_seg = count if count > 0 else n_total
         g_idx = list(range(n_seg))
-    elif kind == "central":
+    elif kind in ("all", "central"):       # spectra.c: 'all' with a strict subset is centred like 'central'
         n_seg = count if count > 0 else n_total
-        ranks = sorted(range(n_total), key=lambda g: (abs(t_part0 + (g + 0.5) * T_seg - geom["ref"]), g))
-        g_idx = sorted(ranks[:n_seg])
+        g_idx = gl.central_segments(t_part0, T_seg, geom["ref"], n_total, n_seg)
     else:
         g_idx = list(seg["list"][:count])
     out = []
@@ -433,8 +433,16 @@ def adapt_plan(plan, frac=0.0, stages=None):
             continue
         sel = st["select"]
         dof = int(sel.get("dof", 4 * int(st["N"])))
-        if sel["kind"] == "chi2_tail":
+        if sel.get("q_t"):
+            q_t = float(sel["q_t"])      # the plan's own planned per-tile tail (weighted plans set it)
+        elif sel["kind"] == "chi2_tail":
             q_t = float(sel["q"])
+        elif sp.get("term_weight"):
+            # weighted stage: the planned tail is the certified weighted-chi2 null tail of the plan's x over
+            # the stage's full weight levels (the executor's weighted adapt_dof keeps it on every tile)
+            from . import weighted_chi2 as _wc
+            ws, ds = weight_levels(p, k)
+            q_t = float(_wc.null_sf_upper(float(sel["x"]), ws, ds))
         else:
             q_t = float(stats.chi2.sf(float(sel["x"]), dof))
         sel["adapt_dof"] = True
@@ -444,6 +452,36 @@ def adapt_plan(plan, frac=0.0, stages=None):
     return p
 
 
+def weight_levels(plan, k, active=None):
+    """(ws descending, ds) of the weighted stage k: distinct term weights of the stage's central N provider segments and
+    the chi2 dof per level (2 per per-detector term, 4 per antenna-'f' segment; executor rule, gapseg.h
+    vn_x_spectra_active_levels).  active: optional bool array (n_seg_provider, n_det) (antenna 'f': (n_seg,)) of the
+    terms that are active on a tile; None = all terms (gap-free).  Kept terms only (keep_mask)."""
+    st = plan["stages"][k]
+    sp = _provider(plan, st["spectra"])
+    tw = sp.get("term_weight")
+    if not tw:
+        raise ValueError(f"stage {k}: provider {sp['id']} has no term_weight")
+    is_f = sp.get("antenna", "per_detector") == "f"
+    n_det = 1 if is_f else len(plan["data"]["detectors"])
+    n_prov = len(gl._provider_segments(plan, sp))
+    N = int(st["N"])
+    s0 = (n_prov - N) // 2
+    per = 4 if is_f else 2
+    lv = {}
+    for s in range(s0, s0 + N):
+        for d in range(n_det):
+            if not _kept(sp, s, d, n_det):
+                continue
+            if active is not None and not bool(np.asarray(active)[s] if is_f else np.asarray(active)[s, d]):
+                continue
+            i = s * n_det + d
+            w = float(np.float32(tw[i])) if i < len(tw) else 1.0
+            lv[w] = lv.get(w, 0) + per
+    ws = sorted(lv, reverse=True)
+    return ws, [lv[w] for w in ws]
+
+
 def surrogate(plan):
     return gl._surrogate_ladder(plan)
 
@@ -451,6 +489,7 @@ def surrogate(plan):
 def depth_scale(plan, layout, p_det=0.9, guard=gl.EDGE_GUARD_S):
     """Data-aware depth factor of a (data-aware) plan: D90(surrogate, data-aware law) / D90(surrogate, uniform),
     capped at gap_law.GAP_FACTOR_MAX; plus the gap-law factor of the same plan WITHOUT the knobs (delay-shifted)."""
+    gl.assert_no_list_selection(plan)          # SOUNDNESS: no non-central 'list' selection (gF from the selected segments)
     from . import plan_law as pl
     sur = surrogate(plan)
     da, fac = ladder(sur, plan, layout, guard=guard)

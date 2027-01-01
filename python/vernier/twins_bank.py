@@ -13,6 +13,8 @@ half-open interior faces. Children (minkowski_ellipsoid): child lattice points i
 covering ellipsoid mu_p G_p^-1 and the child covering ellipsoid, t minimising the determinant on N4's grid.
 """
 from fractions import Fraction
+import hashlib
+import json
 import math
 import os
 
@@ -147,7 +149,138 @@ def box_bounds(box):
         q_max = max(lo[1] * lo[1], hi[1] * hi[1])
         v = [n * q / f for n in (fdd["n_lo"], fdd["n_hi"]) for q in (q_min, q_max) for f in (f0, f1)]
         lo[2], hi[2] = min(v), max(v)
+        cap = braking_cap(box, f1)
+        lo[2], hi[2] = min(lo[2], cap), min(hi[2], cap)
+        ta = agecons_tau(box)
+        if ta > 0 and not fdd.get("k_hi"):   # age-consistent cap (bank.c vn__box_bounds; with k_hi: the age box anchors)
+            cap = agecons_cap(ta, lo[1], hi[1], f0)
+            lo[2], hi[2] = min(lo[2], cap), min(hi[2], cap)
     return lo, hi
+
+
+def box_mode(box):
+    """'rect' (rect_at_fmax true), 'per_f' (false / absent: exact per-f age halfspaces) or 'per_tile' (per-tile fd / fdd ranges)."""
+    r = box.get("rect_at_fmax", False)
+    if r == "per_tile":
+        return "per_tile"
+    return "rect" if bool(r) else "per_f"
+
+
+def stage_fpad(plan, k):
+    """vn__stage_fpad (bank.c): R2 covering support in +f of stage k's bank, 0 if unrealisable (per-tile ranges)."""
+    box = plan["box"]
+    lo, hi = box_bounds(box)
+    t = {"id": 0}
+    for d, key in enumerate(("f", "fd", "fdd")):
+        t[key] = [lo[d], hi[d]]
+        t[key + "_c"] = 0.5 * (lo[d] + hi[d])
+    g = plan_bank_geom(plan, k)
+    try:
+        bt = BankTile(plan["stages"][k], dict(box, rect_at_fmax=True), t, **g)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+    return bt.pad([1.0, 0.0, 0.0])
+
+
+def plan_fpad(plan):
+    """Per-tile f pad (delta) of tiles.c per_tile_ranges: max over stages of stage_fpad (0 without the R2 pad)."""
+    if plan["box"].get("pad", "R2") != "R2":
+        return 0.0
+    d = 0.0
+    for k in range(len(plan["stages"])):
+        fp = stage_fpad(plan, k)
+        if fp > d:
+            d = fp
+    return d
+
+
+def _cut(lo, hi, n, i):
+    """tiles.c cut: cell i of n equal slices of [lo, hi] (the last cell ends exactly at hi)."""
+    w = (hi - lo) / n
+    return [lo + w * i, hi if i == n - 1 else lo + w * (i + 1)]
+
+
+def _ncells(extent, step):
+    """tiles.c ncells"""
+    if not (step > 0) or not (extent > 0):
+        return 1
+    n = math.ceil(extent / step * (1 - 1e-12))
+    return 1 if n < 1 else int(n)
+
+
+_PTO_CACHE = {}
+
+
+def per_tile_offsets(plan, delta=None):
+    """tiles.c vn_x_per_tile_offsets: first tile id of every f tile when a per-tile box cuts each f tile's own fd range
+    into ncells(f_eff / tau, dfd) cells (None for the regular grid). Vectorised (same float operations as tiles.c /
+    _ncells) and memoised on the box, tile steps and pad."""
+    box = plan["box"]
+    t = plan["prep"].get("tile", {})
+    dfd = float(t.get("dfd") or 0.0)
+    if box_mode(box) != "per_tile" or box["fd"]["rule"] != "age" or not dfd > 0:
+        return None
+    if delta is None:
+        delta = plan_fpad(plan)
+    import json as _json
+    key = _json.dumps([box, t.get("df_hz", 0.0), dfd, t.get("dfdd", 0.0), delta], sort_keys=True, default=str)
+    hit = _PTO_CACHE.get(key)
+    if hit is not None:
+        return list(hit)
+    lo, hi = box_bounds(box)
+    g0 = _ncells(hi[0] - lo[0], t.get("df_hz", 0.0))
+    g2 = _ncells(hi[2] - lo[2], t.get("dfdd", 0.0))
+    w = (hi[0] - lo[0]) / g0
+    tau = box_tau(box)
+    i = np.arange(g0, dtype=np.float64)
+    fh = np.where(i == g0 - 1, hi[0], lo[0] + w * (i + 1))
+    fe = fh + delta
+    fe = np.where(fe > box["f"][1], box["f"][1], fe)
+    ext = fe / tau
+    n = np.ceil(ext / dfd * (1 - 1e-12))
+    n = np.where(ext > 0, np.maximum(n, 1.0), 1.0).astype(np.int64)
+    off = [0] + np.cumsum(n * g2).tolist()
+    if len(_PTO_CACHE) > 256:
+        _PTO_CACHE.clear()
+    _PTO_CACHE[key] = tuple(off)
+    return off
+
+
+def per_tile_ranges(box, f_tile, delta, g, idx, fd_global, fdd_global):
+    """tiles.c per_tile_ranges: (fd, fdd) cell of a per-tile box tile; fd_global / fdd_global are the cells of the global
+    bounding box (kept for range rules)."""
+    fe = f_tile[1] + delta
+    if fe > box["f"][1]:
+        fe = box["f"][1]
+    fd = list(fd_global)
+    fdd = list(fdd_global)
+    if box["fd"]["rule"] == "age":
+        fd = _cut(-fe / box_tau(box), 0.0, g[1], idx[1])
+    rule = box["fdd"]["rule"]
+    if rule == "age":
+        tf = box_tau_fdd(box)
+        fdd = _cut(0.0, box["fdd"]["k_hi"] * fe / (tf * tf), g[2], idx[2])
+    elif rule == "braking":
+        fl = f_tile[0] - delta
+        if fl < box["f"][0]:
+            fl = box["f"][0]
+        a2, b2 = fd[0] * fd[0], fd[1] * fd[1]
+        q_min = 0.0 if (fd[0] <= 0.0 and fd[1] >= 0.0) else min(a2, b2)
+        q_max = max(a2, b2)
+        lo, hi = math.inf, -math.inf
+        for n in (box["fdd"]["n_lo"], box["fdd"]["n_hi"]):
+            for q in (q_min, q_max):
+                for f in (fl, fe):
+                    v = n * q / f
+                    lo, hi = min(lo, v), max(hi, v)
+        cap = braking_cap(box, fe)
+        lo, hi = min(lo, cap), min(hi, cap)
+        ta = agecons_tau(box)
+        if ta > 0:   # age-consistent cap (tiles.c per_tile_ranges)
+            cap = agecons_cap(ta, fd[0], fd[1], fl)
+            lo, hi = min(lo, cap), min(hi, cap)
+        fdd = _cut(lo, hi, g[2], idx[2])
+    return fd, fdd
 
 
 def box_tau(box):
@@ -159,8 +292,34 @@ def box_tau(box):
 
 def box_tau_fdd(box):
     """Age of the fdd rule (ABI 2, B3: vn_box.tau_fdd_s, falling back to tau_s)."""
-    t = box["fdd"].get("tau_s", 0.0) if box["fdd"]["rule"] == "age" else 0.0
+    t = box["fdd"].get("tau_s", 0.0) if box["fdd"]["rule"] in ("age", "braking") else 0.0
     return t if t > 0 else box_tau(box)
+
+
+def braking_cap(box, f):
+    """Age cap of a braking wedge, fdd <= k_hi f / tau^2 (box["fdd"] k_hi / tau_s, tau_s defaulting to fd's
+    age; tiles.c / bank.c fdd_k_hi > 0); inf without a cap or for other rules."""
+    fdd = box["fdd"]
+    if fdd["rule"] != "braking" or not fdd.get("k_hi"):
+        return math.inf
+    tf = box_tau_fdd(box)
+    return fdd["k_hi"] * f / (tf * tf)
+
+
+def agecons_tau(box):
+    """tau_a [s] of the age-consistent cap (box["fdd"]["age_tau_s"], braking rule; vn_box.fdd_age_tau_s), 0
+    when off."""
+    fdd = box["fdd"]
+    if fdd["rule"] != "braking":
+        return 0.0
+    return float(fdd.get("age_tau_s") or 0.0)
+
+
+def agecons_cap(tau_a, fd_a, fd_b, f_lo):
+    """Age-consistent cap, bank_internal.h vn__agecons_cap bit for bit: upper bound of |fd| / tau_a + fd^2 / f over fd in
+    [fd_a, fd_b] and f >= f_lo (outward margin 1e-12)."""
+    m = abs(fd_a) if abs(fd_a) > abs(fd_b) else abs(fd_b)
+    return (m / tau_a + (m * m) / f_lo) * (1.0 + 1e-12)
 
 
 # ------------------------------------------------------------------------------------------------- plan geometry
@@ -193,18 +352,32 @@ def plan_tiles(plan, ids=None):
     n = g[0] * g[1] * g[2]
     g0 = plan_bank_geom(plan, 0)
     fb_anchor = (g0["step"][0] if g0["step"][0] > 0 else g0["f_bin_hz"]) if g0["anchored"] else 0.0
+    per_tile = box_mode(plan["box"]) == "per_tile"
+    delta = plan_fpad(plan) if per_tile else 0.0
+    off = per_tile_offsets(plan, delta) if per_tile else None
+    if off is not None:
+        n = off[-1]
+    import bisect
     out = []
     for tid in (range(n) if ids is None else ids):
         idx = (tid // (g[1] * g[2]), (tid // g[2]) % g[1], tid % g[2])
+        if off is not None:                                               # per-tile variable fd cells (tiles.c)
+            i0 = bisect.bisect_right(off, tid) - 1
+            rem = tid - off[i0]
+            g = [g[0], (off[i0 + 1] - off[i0]) // g[2], g[2]]
+            idx = (i0, rem // g[2], rem % g[2])
         tile = {"id": tid}
         for d, key in enumerate(("f", "fd", "fdd")):
             w = (hi[d] - lo[d]) / g[d]
             a = lo[d] + w * idx[d]
             b = hi[d] if idx[d] == g[d] - 1 else lo[d] + w * (idx[d] + 1)
             tile[key] = [a, b]
+        if per_tile:                                                      # per-tile ranges (tiles.c per_tile_ranges)
+            tile["fd"], tile["fdd"] = per_tile_ranges(plan["box"], tile["f"], delta, g, idx, tile["fd"], tile["fdd"])
+        for key in ("f", "fd", "fdd"):
             # centre track = what prep removes; dechirp "none": (f_c, 0, 0) (src/exec/tiles.c)
             dc = plan["prep"].get("dechirp", "tile_centre") == "tile_centre" or key == "f"
-            tile[key + "_c"] = 0.5 * (a + b) if dc else 0.0
+            tile[key + "_c"] = 0.5 * (tile[key][0] + tile[key][1]) if dc else 0.0
         if fb_anchor:                                                     # I4 (tiles.c): f_c on one bin grid
             tile["f_c"] = lo[0] + math.floor((tile["f_c"] - lo[0]) / fb_anchor + 0.5) * fb_anchor
         out.append(tile)
@@ -212,54 +385,10 @@ def plan_tiles(plan, ids=None):
 
 
 def _stage_centre(plan, st):
-    """Midpoint of the stage's blocks relative to refTime (src/exec/plan.c stage_centre)."""
-    w0, w1 = plan["data"]["window_gps"]
-    W, T = w1 - w0, st["T"]
-    n = int(math.floor(W / T + 1e-9))
-    if n < 1 or not T > 0:
-        return 0.0
-    t0 = w0 + 0.5 * (W - n * T) - plan["box"]["ref_time_gps"]
-    seg = st.get("segments", {"select": "central"})
-    sel = seg.get("select")
-    if sel == "list":
-        lst = seg["list"]
-        if not lst:
-            return 0.0
-        s = 0.0
-        for g in lst:
-            s += t0 + (g + 0.5) * T
-        c = s / len(lst)
-        return 0.0 if abs(c) < 1e-9 * T else c
-    if sel == "all":
-        if n <= 512:
-            s = 0.0
-            for g in range(n):
-                s += t0 + (g + 0.5) * T
-            c = s / n
-        else:
-            c = t0 + 0.5 * n * T
-        return 0.0 if abs(c) < 1e-9 * T else c
-    # Central window: minimize |t0 + (a + 0.5 * N) * T| over a in [0, n - N] (strictly V-shaped in a)
-    N = min(st["N"], n)
-    if N <= 0:
-        return 0.0
-    a_max = n - N
-    a_real = -t0 / T - 0.5 * N
-    a_lo = max(0, min(a_max, int(math.floor(a_real)) - 1))
-    a_hi = max(0, min(a_max, int(math.ceil(a_real)) + 1))
-    best, bestv = 0, abs(t0 + 0.5 * N * T)
-    for a in range(a_lo, a_hi + 1):
-        ca = abs(t0 + (a + 0.5 * N) * T)
-        if ca < bestv - 1e-9 * T:
-            bestv, best = ca, a
-    if N <= 512:
-        s = 0.0
-        for g in range(best, best + N):
-            s += t0 + (g + 0.5) * T
-        c = s / N
-    else:
-        c = t0 + (best + 0.5 * N) * T
-    return 0.0 if abs(c) < 1e-9 * T else c
+    """Centre of the segments the stage combines relative to refTime: bank.t_centre as plan.c stage_centre derives it
+    (gap_law.stage_centre: the certificate's own segment model, so lattice and offset law share one epoch)."""
+    from . import gap_law as _gl
+    return _gl.stage_centre(plan, st)
 
 
 def plan_bank_geom(plan, k):
@@ -541,6 +670,118 @@ def _clip_polyhedron_volume(box_lo, box_hi, halfspaces):
     return abs(vol)
 
 
+# [111]-oriented A3* (bank "orient": "111"); bank.c VN_A3_M111 (M = R S, upper triangular, det 1)
+A3_M111 = ((0.86602540378443864676, 0.57735026918962576451, 0.28867513459481288225),
+           (0.0, 0.81649658092772603273, 1.63299316185545206546),
+           (0.0, 0.0, 1.41421356237309504880))
+A3_ORIENT_FSTEP = {"100": 1.0, "111": 0.86602540378443864676}   # uncontracted f step relative to [100]
+
+
+def bank_orient(bank):
+    """1 for a stage-0 a3star bank with orient '111', else 0 (bank.c vn_bank_spec.orient)."""
+    return 1 if (bank.get("kind") == "a3star" and str(bank.get("orient", "100")) == "111") else 0
+
+
+def lattice_gen(stage, lk, f_bin_hz=0.0, t_centre=0.0):
+    """(gen, f_stride or None): generator of the metric lattice lk ('a3star' | 'a2star') of a stage, as
+    bank.c vn__lattice_gen / vn_bank_realise set it (same operations in the same order)."""
+    b = stage["bank"]
+    f_stride = None
+    n = 3 if lk == "a3star" else 2
+    G = stage_metric(stage, b["metric"], t_centre)
+    U = chol_upper(G, n)
+    Ui = inv_upper(U, n)
+    R = math.sqrt(b["mu"])
+    if n == 3:
+        a = 4.0 * R / math.sqrt(5.0)
+        sc = [0.5 * a] * 3
+    else:
+        a = math.sqrt(3.0) * R
+        sc = [0.5 * a, 0.5 * a * math.sqrt(3.0), 0.0]
+    if n == 3 and lk == "a3star" and bank_orient(b):
+        W = [[A3_M111[i][j] * sc[0] for j in range(3)] for i in range(3)]
+        gen = [[Ui[i][0] * W[0][j] + Ui[i][1] * W[1][j] + Ui[i][2] * W[2][j] for j in range(3)] for i in range(3)]
+        q0, kap_in = b.get("f_stride_q0", 0), b.get("contraction", 0.0)
+        comb = stage.get("combine") or {}
+        kap, g00 = 1.0, 0.0
+        if f_bin_hz > 0 and (q0 > 0 or kap_in > 0):
+            stp = 2.0 * gen[0][0]
+            q = float(q0) if q0 > 0 else math.floor(stp / f_bin_hz)
+            q = max(q, 1.0)
+            if q * f_bin_hz > stp * (1.0 + 1e-12):
+                raise ValueError("integer stride larger than the lattice step")
+            g00 = 0.5 * (q * f_bin_hz)
+            kap = g00 / gen[0][0]
+            f_stride = int(q)
+        elif f_bin_hz > 0 and comb.get("kind") == "INCOH_DIRECT" and comb.get("variant") == "bcc":
+            if f_bin_hz > 2.0 * gen[0][0] * (1.0 + 1e-12):
+                raise ValueError("integer stride larger than the lattice step")
+        elif kap_in > 0:
+            kap, g00 = kap_in, gen[0][0] * kap_in
+        elif q0 > 0:
+            raise ValueError("f_stride_q0 needs f_bin_hz")
+        if kap != 1.0:
+            gen[0][1] += (kap - 1.0) * Ui[0][0] * W[0][1]
+            gen[0][2] += (kap - 1.0) * Ui[0][0] * W[0][2]
+            gen[0][0] = g00
+        return gen, f_stride
+    gen = [[Ui[i][j] * sc[j] for j in range(3)] for i in range(3)]
+    q0, kap = b.get("f_stride_q0", 0), b.get("contraction", 0.0)
+    comb = stage.get("combine") or {}
+    ck, cv = comb.get("kind", ""), comb.get("variant", "")
+    g_comb = int(comb.get("G", 1) or 1)
+    need_fbin = (
+        (ck == "COH_DIRECT" and cv != "dft" and g_comb <= 1)
+        or (ck == "INCOH_DIRECT" and cv == "bcc")
+    )
+    if f_bin_hz > 0 and (q0 > 0 or kap > 0):
+        stp = 2.0 * gen[0][0]
+        q = float(q0) if q0 > 0 else math.floor(stp / f_bin_hz)
+        q = max(q, 1.0)
+        if q * f_bin_hz > stp * (1.0 + 1e-12):
+            raise ValueError("integer stride larger than the lattice step")
+        gen[0][0] = 0.5 * (q * f_bin_hz)
+        f_stride = int(q)
+    elif f_bin_hz > 0 and need_fbin:
+        stp = 2.0 * gen[0][0]
+        if f_bin_hz > stp * (1.0 + 1e-12):
+            raise ValueError("integer stride larger than the lattice step")
+    elif kap > 0:
+        gen[0][0] = gen[0][0] * kap
+    elif q0 > 0:
+        raise ValueError("f_stride_q0 needs f_bin_hz")
+    return gen, f_stride
+def curved_fbounds(cv, fd, fdd):
+    """Curved braking region: twin of bank.c vn__curved_fbounds, vectorised over columns (fd, fdd arrays). Returns (ok, Fl, Fh); an
+    absent bound is -inf / +inf."""
+    w0, w1, w2 = cv["w"]
+    fda, fdb = cv["fd"]
+    n_lo, n_hi = cv["n"]
+    fd = np.asarray(fd, np.float64)
+    fdd = np.asarray(fdd, np.float64)
+    a = fd - w1
+    c = fd + w1
+    a = np.where(a < fda, fda, a)
+    c = np.where(c > fdb, fdb, c)
+    emp = a > c
+    hi_side = fd > fdb
+    a2_ = np.where(emp & hi_side, c, a)
+    c2_ = np.where(emp & ~hi_side, a, c)
+    a, c = a2_, c2_
+    a2, c2 = a * a, c * c
+    qmax = np.where(a2 > c2, a2, c2)
+    qmin = np.where((a <= 0.0) & (c >= 0.0), 0.0, np.where(a2 < c2, a2, c2))
+    m = 1e-12 * (np.abs(fdd) + w2)
+    du = fdd - w2 - m
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        Fh = np.where(du > 0.0, (w0 + n_hi * qmax / du) * (1.0 + 1e-12), np.inf)
+        nl = n_lo * qmin
+        dl = fdd + w2 + m
+        ok = ~((nl > 0.0) & ~(dl > 0.0))
+        Fl = np.where((nl > 0.0) & (dl > 0.0), (nl / dl) * (1.0 - 1e-12) - w0 * (1.0 + 1e-12), -np.inf)
+    return ok, Fl, Fh
+
+
 class BankTile:
     """Twin of vn_bank_tile + the region logic of bank.c. `stage` is the plan stage dict, `box` the plan box dict
     (with 'pad': 'R2' | 'none', 'rect_at_fmax'), `tile` a dict with f, fd, fdd (pairs) and f_c, fd_c, fdd_c."""
@@ -553,43 +794,25 @@ class BankTile:
         self.kind = KIND[lk]
         self.children_bank = b["kind"] == "children"
         gen = [[0.0] * 3 for _ in range(3)]
+        self.is_pattern = (b["kind"] == "children" and b.get("enclosure") == "pattern")
+        self.pat_cover_Q = None
         if lk in ("a3star", "a2star"):
-            n = 3 if lk == "a3star" else 2
-            G = stage_metric(stage, b["metric"], t_centre)
-            U = chol_upper(G, n)
-            Ui = inv_upper(U, n)
-            R = math.sqrt(b["mu"])
-            if n == 3:
-                a = 4.0 * R / math.sqrt(5.0)
-                sc = [0.5 * a] * 3
-            else:
-                a = math.sqrt(3.0) * R
-                sc = [0.5 * a, 0.5 * a * math.sqrt(3.0), 0.0]
-            gen = [[Ui[i][j] * sc[j] for j in range(3)] for i in range(3)]
-            q0, kap = b.get("f_stride_q0", 0), b.get("contraction", 0.0)
-            comb = stage.get("combine") or {}
-            ck, cv = comb.get("kind", ""), comb.get("variant", "")
-            g_comb = int(comb.get("G", 1) or 1)
-            need_fbin = (
-                (ck == "COH_DIRECT" and cv != "dft" and g_comb <= 1)
-                or (ck == "INCOH_DIRECT" and cv == "bcc")
-            )
-            if f_bin_hz > 0 and (q0 > 0 or kap > 0):
-                stp = 2.0 * gen[0][0]
-                q = float(q0) if q0 > 0 else math.floor(stp / f_bin_hz)
-                q = max(q, 1.0)
-                if q * f_bin_hz > stp * (1.0 + 1e-12):
-                    raise ValueError("integer stride larger than the lattice step")
-                gen[0][0] = 0.5 * (q * f_bin_hz)
-                self.f_stride = int(q)
-            elif f_bin_hz > 0 and need_fbin:
-                stp = 2.0 * gen[0][0]
-                if f_bin_hz > stp * (1.0 + 1e-12):
-                    raise ValueError("integer stride larger than the lattice step")
-            elif kap > 0:
-                gen[0][0] = gen[0][0] * kap
-            elif q0 > 0:
-                raise ValueError("f_stride_q0 needs f_bin_hz")
+            gen, f_stride = lattice_gen(stage, lk, f_bin_hz, t_centre)
+            if f_stride is not None:
+                self.f_stride = f_stride
+            if self.is_pattern:
+                pat = b.get("pattern") or {}
+                pat_M = int(pat.get("M", 1))
+                t_max = float(pat.get("t_max", 0.0))
+                if not (b.get("mu", 0.0) > 0.0 and t_max > 0.0 and pat_M >= 1):
+                    raise ValueError("pattern bank needs mu > 0, pattern.t_max > 0, pattern.M >= 1")
+                n_m = 3 if lk == "a3star" else 2
+                Ui = inv_upper(chol_upper(stage_metric(stage, b["metric"], t_centre), n_m), n_m)
+                mu_eff = float(b["mu"]) * t_max
+                self.pat_cover_Q = [[mu_eff * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2])
+                                     for j in range(3)] for i in range(3)]
+                if pat_M > 1:
+                    gen = [[gen[i][j] * (1.0 / pat_M) for j in range(3)] for i in range(3)]
         else:
             st0 = step[0] if step[0] > 0 else f_bin_hz
             comb = stage.get("combine") or {}
@@ -604,11 +827,12 @@ class BankTile:
                 gen[0][1] = -m1 * step[1]
                 gen[0][2] = -0.5 * m2 * step[2]
         self.gen = gen
+        self.orient = bank_orient(b) if lk == "a3star" else 0
         self.active = [gen[d][d] != 0.0 for d in range(3)]
         self.ndim = sum(self.active)
         per = 2.0 if self.parity else 1.0
         self.shift = [0.0, 0.0, 0.0]
-        self.anchored = bool(anchored) and not self.parity
+        self.anchored = bool(anchored) and not (self.kind in (1, 2))
         if self.anchored:
             # I4 (bank.c): nodes on the provider's bins (f_c + m f_step) and column centres (box_lo + (j + 1/2) step)
             blo, bhi = box_bounds(box)
@@ -630,13 +854,25 @@ class BankTile:
             if rng is None:
                 purpose = "child_shift" if self.children_bank else "bank_shift"
                 rng = rng_stream(seed, stage["k"], TILE_BOX, purpose, b.get("rng_stream", 0))
+            per1 = per
+            if b["shift"] == "strip" and stage.get("combine", {}).get("kind") == "INCOH_TREE" and not self.parity:
+                # random strip offset (bank.c): fd shift uniform on [0, M_tree - 1), the random strip offset
+                tr = stage["combine"].get("tree", {})
+                G_inc = max(1, int(tr.get("G_inc", 1)))
+                L_tree = int(tr.get("L", 0))
+                if L_tree <= 0:
+                    leaves, L_tree = (int(stage["N"]) + G_inc - 1) // G_inc, 0
+                    while (1 << L_tree) < leaves and L_tree < 15:
+                        L_tree += 1
+                if L_tree >= 1:
+                    per1 = float((1 << L_tree) - 1)
             for d in range(3):
                 if self.active[d]:
                     u = rng_u01(rng, d)
                     if b["shift"] == "nested" and nest_cell[d] > 0 and not self.parity:
                         self.shift[d] = (nest_cell[d] / gen[d][d]) * u
                     else:
-                        self.shift[d] = per * u
+                        self.shift[d] = (per1 if d == 1 else per) * u
         self.region = self._region(tile_faces=not self.children_bank)
         r = self.region
         self.origin = [(r["O"][d] - r["tc"][d]) + (gen[d][0] * float(r["nt"][0]) + gen[d][1] * float(r["nt"][1])
@@ -645,7 +881,7 @@ class BankTile:
 
     @property
     def parity(self):
-        return self.kind in (1, 2)
+        return self.kind in (1, 2) and not getattr(self, "is_pattern", False)
 
     # --- covering geometry
     def cinv(self):
@@ -656,12 +892,21 @@ class BankTile:
         return [self.ndim / 4.0 if self.active[d] else 0.0 for d in range(3)]
 
     def cover_Q(self):
+        if getattr(self, "is_pattern", False) and self.pat_cover_Q is not None:
+            return [list(r) for r in self.pat_cover_Q]
+        if getattr(self, "orient", 0) == 1:
+            # bank.c cinv_m111: C^-1 = 5/4 (M^T M)^-1, Q = gen C^-1 gen^T
+            Mi = inv_upper([list(r) for r in A3_M111], 3)
+            C = [[1.25 * (Mi[i][0] * Mi[j][0] + Mi[i][1] * Mi[j][1] + Mi[i][2] * Mi[j][2]) for j in range(3)] for i in range(3)]
+            g = self.gen
+            T = [[g[i][0] * C[0][j] + g[i][1] * C[1][j] + g[i][2] * C[2][j] for j in range(3)] for i in range(3)]
+            return [[T[i][0] * g[j][0] + T[i][1] * g[j][1] + T[i][2] * g[j][2] for j in range(3)] for i in range(3)]
         ci, g = self.cinv(), self.gen
         return [[g[i][0] * ci[0] * g[j][0] + g[i][1] * ci[1] * g[j][1] + g[i][2] * ci[2] * g[j][2]
                  for j in range(3)] for i in range(3)]
 
     def pad(self, n):
-        if self.parity:
+        if self.kind in (1, 2):
             Q = self.cover_Q()
             q = 0.0
             for i in range(3):
@@ -680,8 +925,25 @@ class BankTile:
         lo, hi = box_bounds(box)
         O = [0.5 * (lo[d] + hi[d]) for d in range(3)]
         tc = [tile["f_c"], tile["fd_c"], tile["fdd_c"]]
+        per_tile = box_mode(box) == "per_tile"
+        if per_tile:   # per-tile ranges (bank.c vn__region_make): the tile's own fd / fdd ranges, global O, f tile faces only
+            if not (tile["fd"][0] <= tile["fd"][1] and tile["fdd"][0] <= tile["fdd"][1]):
+                raise ValueError("per-tile box: empty tile range")
+            lo, hi = list(lo), list(hi)
+            lo[1], hi[1] = tile["fd"][0], tile["fd"][1]
+            lo[2], hi[2] = tile["fdd"][0], tile["fdd"][1]
+            for d in (1, 2):              # unresolved dimension: its one row at the tile's own centre (bank.c)
+                if not self.active[d]:
+                    O[d] = 0.5 * (lo[d] + hi[d])
         pad = box.get("pad", "R2") == "R2"
         rect = bool(box.get("rect_at_fmax", False))
+        if not rect:   # per-f box: an unresolved dimension's row at the centre of the tile's per-f range (bank.c)
+            ft = min(tile["f"][1], hi[0])
+            if not self.active[1] and box["fd"]["rule"] == "age":
+                O[1] = -0.5 * ft / box_tau(box)
+            if not self.active[2] and box["fdd"]["rule"] == "age":
+                tf = box_tau_fdd(box)
+                O[2] = 0.5 * box["fdd"]["k_hi"] * ft / (tf * tf)
         E = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
         M = [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]
         pp = [self.pad(E[d]) if pad else 0.0 for d in range(3)]
@@ -718,9 +980,57 @@ class BankTile:
             add(0, 0, -1, -lo[2] + pm[2])
             add(0, 0, 1, hi[2] + pp[2])
             blo[2], bhi[2] = lo[2] - pm[2], hi[2] + pp[2]
+        fdd_r = box["fdd"]
+        # curved and polytope braking regions (bank.c): an unresolved dimension's row stands for the tile's whole range
+        ext = [0.0, 0.0, 0.0]
+        if per_tile:
+            for d in (1, 2):
+                if not self.active[d]:
+                    ext[d] = 0.5 * (hi[d] - lo[d])
+        if (per_tile and fdd_r["rule"] == "braking" and tile["fd"][1] <= 0.0 and tile["fd"][0] < tile["fd"][1]
+                and fdd_r["n_lo"] >= 0.0 and fdd_r["n_hi"] > fdd_r["n_lo"]):
+            # polytope braking region (bank.c): chord of c_hi fd^2 (upper) and tangents of c_lo fd^2 (lower), halfspaces only
+            a, bq = tile["fd"][0], tile["fd"][1]
+            W = tile["f"][1] - tile["f"][0]
+            fl, fh = tile["f"][0] - W, tile["f"][1] + W
+            if fl < box["f"][0]:
+                fl = box["f"][0]
+            if fh > box["f"][1]:
+                fh = box["f"][1]
+            c_hi = fdd_r["n_hi"] / fl * (1.0 + 1e-12)
+            c_lo = fdd_r["n_lo"] / fh * (1.0 - 1e-12)
+            nc = (0.0, -c_hi * (a + bq), 1.0)
+            add(nc[0], nc[1], nc[2], -c_hi * a * bq + (self.pad(nc) if pad else 0.0)
+                + (abs(nc[1]) * ext[1] + abs(nc[2]) * ext[2]))
+            if c_lo > 0.0:
+                for fr in (1.0, 0.75, 0.5, 0.25):
+                    t = a * fr
+                    nt = (0.0, 2.0 * c_lo * t, -1.0)
+                    add(nt[0], nt[1], nt[2], c_lo * t * t + (self.pad(nt) if pad else 0.0)
+                        + (abs(nt[1]) * ext[1] + abs(nt[2]) * ext[2]))
+        ta = agecons_tau(box)
+        if per_tile and ta > 0 and tile["fd"][1] <= 0.0 and tile["fd"][0] < tile["fd"][1]:
+            # age-consistent cap (bank.c vn__region_make): age-consistent face, chord of c fd^2 plus the linear term
+            a, bq = tile["fd"][0], tile["fd"][1]
+            W = tile["f"][1] - tile["f"][0]
+            fl = tile["f"][0] - W
+            if fl < box["f"][0]:
+                fl = box["f"][0]
+            c = (1.0 / fl) * (1.0 + 1e-12)
+            sl = (1.0 / ta) * (1.0 + 1e-12)
+            na = (0.0, sl - c * (a + bq), 1.0)
+            add(na[0], na[1], na[2], -c * a * bq + (self.pad(na) if pad else 0.0)
+                + (abs(na[1]) * ext[1] + abs(na[2]) * ext[2]))
+        cv = None
+        if (per_tile and fdd_r["rule"] == "braking" and fdd_r.get("region", "polytope") == "curved"
+                and fdd_r["n_lo"] >= 0.0 and fdd_r["n_hi"] >= fdd_r["n_lo"]):
+            # curved braking region (bank.c vn__region_make): per-column curved braking test on top of the polytope
+            cv = dict(n=(float(fdd_r["n_lo"]), float(fdd_r["n_hi"])),
+                      w=tuple((pp[d] if pp[d] > pm[d] else pm[d]) + ext[d] for d in range(3)),
+                      fd=(float(tile["fd"][0]), float(tile["fd"][1])))
         if tile_faces:
             tl = [tile["f"], tile["fd"], tile["fdd"]]
-            for d in range(3):
+            for d in range(1 if per_tile else 3):
                 tol = 1e-12 * (abs(lo[d]) + abs(hi[d]))
                 if tl[d][0] > lo[d] + tol:
                     nl = [0.0, 0.0, 0.0]
@@ -738,7 +1048,7 @@ class BankTile:
         n2 = _even_round((tc[2] - O[2]) / g[2][2]) if self.active[2] else 0.0
         n1 = _even_round((tc[1] - O[1] - g[1][2] * n2) / g[1][1]) if self.active[1] else 0.0
         n0 = _even_round((tc[0] - O[0] - g[0][1] * n1 - g[0][2] * n2) / g[0][0])
-        return dict(hs=hs, O=O, tc=tc, nt=(int(n0), int(n1), int(n2)), blo=blo, bhi=bhi)
+        return dict(hs=hs, O=O, tc=tc, nt=(int(n0), int(n1), int(n2)), blo=blo, bhi=bhi, cv=cv)
 
     def _cbox(self, r):
         g, s = self.gen, self.shift
@@ -791,6 +1101,14 @@ class BankTile:
             else:
                 bound = np.floor(x) + 1.0 if op else np.ceil(x)
                 xl = np.where(bound > xl, bound, xl)
+        if r.get("cv") is not None:   # curved braking region: bank.c column_range_clamped (vn__curved_fbounds), same operations
+            okc, Fl, Fh = curved_fbounds(r["cv"], fd, fdd)
+            ok &= okc
+            with np.errstate(invalid="ignore", over="ignore"):
+                bh = np.floor((Fh - fb) / g[0][0] - s[0])
+                bl = np.ceil((Fl - fb) / g[0][0] - s[0])
+            xh = np.where(np.isfinite(Fh) & (bh < xh), bh, xh)
+            xl = np.where(np.isfinite(Fl) & (bl > xl), bl, xl)
         ok &= xl <= xh
         L = np.where(ok, xl, 0.0).astype(np.int64)
         H = np.where(ok, xh, -1.0).astype(np.int64)
@@ -813,8 +1131,11 @@ class BankTile:
             N1, N2 = N1[sel], N2[sel]
         return N1, N2
 
-    def count(self):
+    def count(self, curved=True):
         """Exact (or analytic 3D polytope for huge 3D slanted banks) template count of the tile (= vn_bank_count).
+
+        A region with the curved braking test is counted column by column (exact); curved=False counts the
+        same bank without that test (the polytope braking-region bank, a superset: a rigorous upper bound, fast paths).
 
         Avoids allocating an (N1, N2) meshgrid (which can exceed 100 GB on 1-yr full-band boxes):
           1. When the f-bounds (n0 != 0 halfspaces) do not depend on N1 (g[0][1] == 0 and no slanted (n0, n1) face),
@@ -828,9 +1149,13 @@ class BankTile:
              polytope volume in lattice coordinates divided by CELL_VOL_C[kind] (O(1) memory, < 1 ms).
         """
         r = self.region
+        if r.get("cv") is not None and not curved:
+            r = dict(r, cv=None)
         lo2, hi2 = self._tighten_n2(r)
         if lo2 > hi2:
             return 0
+        if r.get("cv") is not None:   # curved braking region: column by column (exact)
+            return self._count_chunked(r, lo2, hi2)
         n1_dep = (self.gen[0][1] != 0.0) or any(h[0][0] != 0.0 and h[0][1] != 0.0 for h in r["hs"])
         if not n1_dep:
             return self._count_n1_indep(r, lo2, hi2)
@@ -1274,6 +1599,396 @@ class BankTile:
         return np.stack([o[d] + g[d][0] * x[0] + g[d][1] * x[1] + g[d][2] * x[2] for d in range(3)], 1)
 
 
+# ------------------------------------------------------------------------------------------- children reach
+CBOX_LIM = 2147483000.0     # bank.c VN_CBOX_LIM (int32 c box of vn_bank_tile)
+
+
+def _track_extremes(f, fd, fdd, t0, t1):
+    """tiles.c track_extremes: min / max of f + fd t + fdd t^2 / 2 over the tile corners x [t0, t1]."""
+    lo, hi = math.inf, -math.inf
+    for a in range(2):
+        for b in range(2):
+            for c in range(2):
+                ts = [t0, t1]
+                if fdd[c] != 0:
+                    tv = -fd[b] / fdd[c]
+                    if t0 < tv < t1:
+                        ts.append(tv)
+                for t in ts:
+                    v = f[a] + fd[b] * t + 0.5 * fdd[c] * t * t
+                    lo, hi = min(lo, v), max(hi, v)
+    return lo, hi
+
+
+def tile_band_hz(plan, tile):
+    """band_hz of a plan_tiles() tile, as vn_plan_tile (src/exec/tiles.c) sets it."""
+    w0, w1 = plan["data"]["window_gps"]
+    tref = plan["box"]["ref_time_gps"]
+    t0, t1 = w0 - tref, w1 - tref
+    f, fd, fdd = tile["f"], tile["fd"], tile["fdd"]
+    if plan["prep"].get("dechirp", "tile_centre") == "tile_centre":
+        tm = max(abs(t0), abs(t1))
+        return (f[1] - f[0]) + (fd[1] - fd[0]) * tm + 0.5 * (fdd[1] - fdd[0]) * tm * tm
+    lo, hi = _track_extremes(f, fd, fdd, t0, t1)
+    return hi - lo
+
+
+def _vcut(lo, hi, n, i):
+    """_cut vectorised (same float operations)."""
+    w = (hi - lo) / n
+    return lo + w * i, np.where(i == n - 1, hi, lo + w * (i + 1))
+
+
+def _tile_grid(plan):
+    """(lo, hi, g, per_tile, delta, off, n_tiles) of the plan's tiling (plan_tiles / tiles.c)."""
+    box = plan["box"]
+    lo, hi = box_bounds(box)
+    t = plan["prep"].get("tile", {})
+    steps = (t.get("df_hz", 0.0), t.get("dfd", 0.0), t.get("dfdd", 0.0))
+    g = []
+    for d in range(3):
+        ext, st = hi[d] - lo[d], steps[d]
+        g.append(max(1, int(math.ceil(ext / st * (1 - 1e-12)))) if (st > 0 and ext > 0) else 1)
+    per_tile = box_mode(box) == "per_tile"
+    delta = plan_fpad(plan) if per_tile else 0.0
+    off = per_tile_offsets(plan, delta) if per_tile else None
+    n = int(off[-1]) if off is not None else g[0] * g[1] * g[2]
+    return lo, hi, g, per_tile, delta, off, n
+
+
+def plan_n_tiles(plan):
+    """Number of tiles of the plan's tiling (vn_plan n_tiles)."""
+    return _tile_grid(plan)[6]
+
+
+def plan_tile_arrays(plan, start=0, stop=None, _grid=None, _tid=None):
+    """plan_tiles() for the tile ids [start, stop) (default all) as numpy arrays (id, f0, f1, fd0, fd1, fdd0, fdd1, f_c,
+    fd_c, fdd_c), vectorised with the same float operations as plan_tiles / tiles.c (exact equality is tested).
+    _tid: an explicit int64 array of tile ids instead of [start, stop) (elementwise, so the same values)."""
+    box = plan["box"]
+    lo, hi, g, per_tile, delta, off, n = _grid or _tile_grid(plan)
+    if _tid is not None:
+        tid = np.asarray(_tid, np.int64)
+    else:
+        stop = n if stop is None else min(int(stop), n)
+        tid = np.arange(int(start), stop, dtype=np.int64)
+    m = tid.size
+    if off is not None:
+        offa = np.array(off, np.int64)
+        cnt = np.diff(offa)
+        i0 = np.searchsorted(offa, tid, side="right") - 1
+        rem = tid - offa[i0]
+        g1 = (cnt // g[2])[i0]
+        i1, i2 = rem // g[2], rem % g[2]
+    else:
+        i0, i1, i2 = tid // (g[1] * g[2]), (tid // g[2]) % g[1], tid % g[2]
+        g1 = np.full(m, g[1], np.int64)
+    f0, f1 = _vcut(lo[0], hi[0], g[0], i0)
+    fd0, fd1 = _vcut(lo[1], hi[1], g1, i1)
+    fdd0, fdd1 = _vcut(lo[2], hi[2], g[2], i2)
+    if per_tile:                                                          # per_tile_ranges, vectorised
+        fe = np.where(f1 + delta > box["f"][1], box["f"][1], f1 + delta)
+        if box["fd"]["rule"] == "age":
+            fd0, fd1 = _vcut(-fe / box_tau(box), 0.0, g1, i1)
+        rule = box["fdd"]["rule"]
+        if rule == "age":
+            tf = box_tau_fdd(box)
+            fdd0, fdd1 = _vcut(0.0, box["fdd"]["k_hi"] * fe / (tf * tf), g[2], i2)
+        elif rule == "braking":
+            fl = np.where(f0 - delta < box["f"][0], box["f"][0], f0 - delta)
+            a2, b2 = fd0 * fd0, fd1 * fd1
+            q_min = np.where((fd0 <= 0.0) & (fd1 >= 0.0), 0.0, np.minimum(a2, b2))
+            q_max = np.maximum(a2, b2)
+            vs = [nn * q / f for nn in (box["fdd"]["n_lo"], box["fdd"]["n_hi"]) for q in (q_min, q_max) for f in (fl, fe)]
+            fdd0, fdd1 = _vcut(np.minimum.reduce(vs), np.maximum.reduce(vs), g[2], i2)
+    dc = plan["prep"].get("dechirp", "tile_centre") == "tile_centre"
+    f_c = 0.5 * (f0 + f1)
+    g0 = plan_bank_geom(plan, 0)
+    fb_anchor = (g0["step"][0] if g0["step"][0] > 0 else g0["f_bin_hz"]) if g0["anchored"] else 0.0
+    if fb_anchor:
+        f_c = lo[0] + np.floor((f_c - lo[0]) / fb_anchor + 0.5) * fb_anchor
+    z = np.zeros(m)
+    return {"id": tid, "f0": f0, "f1": f1, "fd0": fd0, "fd1": fd1, "fdd0": fdd0, "fdd1": fdd1,
+            "f_c": f_c, "fd_c": 0.5 * (fd0 + fd1) if dc else z, "fdd_c": 0.5 * (fdd0 + fdd1) if dc else z}
+
+
+def _tile_dicts_to_arrays(tiles):
+    A = lambda key, i: np.array([t[key][i] for t in tiles], np.float64)  # noqa: E731
+    out = {"id": np.array([t["id"] for t in tiles], np.int64), "f0": A("f", 0), "f1": A("f", 1), "fd0": A("fd", 0),
+           "fd1": A("fd", 1), "fdd0": A("fdd", 0), "fdd1": A("fdd", 1)}
+    for key in ("f_c", "fd_c", "fdd_c"):
+        out[key] = np.array([t[key] for t in tiles], np.float64)
+    return out
+
+
+def _band_arrays(plan, T):
+    """band_hz (vn_plan_tile) over tile arrays."""
+    w0, w1 = plan["data"]["window_gps"]
+    tref = plan["box"]["ref_time_gps"]
+    t0, t1 = w0 - tref, w1 - tref
+    if plan["prep"].get("dechirp", "tile_centre") == "tile_centre":
+        tm = max(abs(t0), abs(t1))
+        return (T["f1"] - T["f0"]) + (T["fd1"] - T["fd0"]) * tm + 0.5 * (T["fdd1"] - T["fdd0"]) * tm * tm
+    lo = np.full(len(T["f0"]), np.inf)
+    hi = np.full(len(T["f0"]), -np.inf)
+    for f in (T["f0"], T["f1"]):
+        for fd in (T["fd0"], T["fd1"]):
+            for fdd in (T["fdd0"], T["fdd1"]):
+                for t in (t0, t1):
+                    v = f + fd * t + 0.5 * fdd * t * t
+                    lo, hi = np.minimum(lo, v), np.maximum(hi, v)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    tv = np.where(fdd != 0, -fd / np.where(fdd != 0, fdd, 1.0), np.nan)
+                m = (fdd != 0) & (tv > t0) & (tv < t1)
+                v = f + fd * tv + 0.5 * fdd * tv * tv
+                lo = np.where(m, np.minimum(lo, v), lo)
+                hi = np.where(m, np.maximum(hi, v), hi)
+    return hi - lo
+
+
+def _ver(x):
+    """_even_round vectorised."""
+    return 2.0 * np.floor(0.5 * x + 0.5)
+
+
+def children_reach(plan, tiles=None):
+    """Twin of the children-bank reach limit of bank.c region_cbox (the `saturate` branch): a children stage's bank
+    on a tile spans the tile's f range +- band_hz in lattice index space around the tile offset nt[0]; the executor
+    returns VN_ERANGE when that reach is not below VN_CBOX_LIM / 2 (int32 c box of vn_bank_tile). Returns one entry
+    per children stage, {"k", "reach", "limit", "ok", "tile", "f_step_hz"}: reach = max over the tiles of max(|a|, |c|)
+    in lattice units (bank.c a, c), tile = the id of the worst tile. tiles: plan_tiles() dicts (default: all tiles of
+    the plan, generated in chunks). Vectorised with the operation order of BankTile._region (O, nt) and vn_plan_tile
+    (band_hz)."""
+    ks = [k for k, st in enumerate(plan["stages"]) if st["bank"]["kind"] == "children"]
+    if not ks:
+        return []
+    box = plan["box"]
+    seed = (plan.get("rng") or {}).get("seed", 0)
+    lo, hi = box_bounds(box)
+    CH = 1 << 15                       # cache-sized chunks
+    if tiles is not None:
+        T_all = _tile_dicts_to_arrays(tiles)
+        chunks = lambda: (T_all,)  # noqa: E731
+    else:
+        grid = _tile_grid(plan)
+        chunks = lambda: (plan_tile_arrays(plan, j, j + CH, _grid=grid) for j in range(0, grid[6], CH))  # noqa: E731
+    first = next(iter(chunks()))
+    tile0 = {"id": int(first["id"][0]), "f": [float(first["f0"][0]), float(first["f1"][0])],
+             "fd": [float(first["fd0"][0]), float(first["fd1"][0])], "fdd": [float(first["fdd0"][0]), float(first["fdd1"][0])],
+             "f_c": float(first["f_c"][0]), "fd_c": float(first["fd_c"][0]), "fdd_c": float(first["fdd_c"][0])}
+    bts = {k: BankTile(plan["stages"][k], box, tile0, seed=seed, **plan_bank_geom(plan, k)) for k in ks}
+    worst = {k: (-1.0, tile0["id"]) for k in ks}
+    for T in chunks():
+        for k, (mk, ik) in _reach_chunk_max(plan, T, bts, ks, lo, hi).items():
+            if mk > worst[k][0]:
+                worst[k] = (mk, ik)
+    return [{"k": k, "reach": worst[k][0], "limit": 0.5 * CBOX_LIM, "ok": worst[k][0] < 0.5 * CBOX_LIM,
+             "tile": worst[k][1], "f_step_hz": abs(bts[k].gen[0][0])} for k in ks]
+
+
+_REACH_OK_CACHE = {}
+_EPS = 2.0 ** -52
+
+
+def _reach_setup(plan):
+    """(ks, bts, grid) of children_reach: the children stages, their BankTile built on the plan's first tile
+    (the same objects children_reach builds) and the tiling (_tile_grid)."""
+    ks = [k for k, st in enumerate(plan["stages"]) if st["bank"]["kind"] == "children"]
+    if not ks:
+        return ks, None, None
+    box = plan["box"]
+    seed = (plan.get("rng") or {}).get("seed", 0)
+    grid = _tile_grid(plan)
+    first = plan_tile_arrays(plan, 0, 1, _grid=grid)
+    tile0 = {"id": int(first["id"][0]), "f": [float(first["f0"][0]), float(first["f1"][0])],
+             "fd": [float(first["fd0"][0]), float(first["fd1"][0])], "fdd": [float(first["fdd0"][0]), float(first["fdd1"][0])],
+             "f_c": float(first["f_c"][0]), "fd_c": float(first["fd_c"][0]), "fdd_c": float(first["fdd_c"][0])}
+    bts = {k: BankTile(plan["stages"][k], box, tile0, seed=seed, **plan_bank_geom(plan, k)) for k in ks}
+    return ks, bts, grid
+
+
+def _reach_chunk_max(plan, T, bts, ks, lo, hi):
+    """children_reach's per-chunk reach (same float operations): {k: (max m, tile id)} over the tiles of T."""
+    box = plan["box"]
+    per_tile = box_mode(box) == "per_tile"
+    rect = bool(box.get("rect_at_fmax", False))
+    f0, f1, fd0, fd1, fdd0, fdd1 = T["f0"], T["f1"], T["fd0"], T["fd1"], T["fdd0"], T["fdd1"]
+    tc = [T["f_c"], T["fd_c"], T["fdd_c"]]
+    m_ = f0.size
+    band = _band_arrays(plan, T)
+    w = np.where(band > 0, band, 0.0)
+    out = {}
+    for k in ks:
+        bt = bts[k]
+        g, s0 = bt.gen, bt.shift[0]
+        O = [np.full(m_, 0.5 * (lo[d] + hi[d])) for d in range(3)]
+        if per_tile:
+            if not bt.active[1]:
+                O[1] = 0.5 * (fd0 + fd1)
+            if not bt.active[2]:
+                O[2] = 0.5 * (fdd0 + fdd1)
+        if not rect:
+            ft = np.minimum(f1, hi[0])
+            if not bt.active[1] and box["fd"]["rule"] == "age":
+                O[1] = -0.5 * ft / box_tau(box)
+            if not bt.active[2] and box["fdd"]["rule"] == "age":
+                tf = box_tau_fdd(box)
+                O[2] = 0.5 * box["fdd"]["k_hi"] * ft / (tf * tf)
+        n2 = _ver((tc[2] - O[2]) / g[2][2]) if bt.active[2] else np.zeros(m_)
+        n1 = _ver((tc[1] - O[1] - g[1][2] * n2) / g[1][1]) if bt.active[1] else np.zeros(m_)
+        n0 = _ver((tc[0] - O[0] - g[0][1] * n1 - g[0][2] * n2) / g[0][0])
+        a = (f0 - w - O[0]) / g[0][0] - s0 - n0
+        c = (f1 + w - O[0]) / g[0][0] - s0 - n0
+        m = np.maximum(np.abs(a), np.abs(c))
+        m = np.where(np.isnan(m), np.inf, m)
+        i = int(np.argmax(m))
+        out[k] = (float(m[i]), int(T["id"][i]))
+    return out
+
+
+def _reach_upper_bounds(plan, bts, ks, grid):
+    """Rigorous upper bound on children_reach's reach of every children stage without visiting the tiles,
+    {k: bound} (inf when no finite bound follows). Per f row of the tiling (tile f cells are the same in every row) the
+    row's fd / fdd extent contains every tile's cell (plan_tile_arrays: global box bounds, or the per-tile box's row
+    extent at f_eff; braking rows from the row's whole fd extent, a superset of the tile's q range), so with W the cell
+    widths, tm = max |t| over the read window and F, G the largest |fd|, |fdd|:
+      band <= W_f + W_fd tm + W_fdd tm^2 / 2 (tile_centre) or W_f + 2 F tm + G tm^2 (track extremes);
+      |n2| <= max|fdd_c - O2| / |g22| + 1, |n1| <= (max|fd_c - O1| + |g12| N2) / |g11| + 1 (ver rounds to within 1;
+      O1, O2 are the box centre whenever the dimension is active);
+      a = (f0 - w - f_c) / g00 + (g01 n1 + g02 n2) / g00 + (x0 - n0) - s0 with |x0 - n0| <= 1, |f0 - f_c| <=
+      W_f / 2 + fb / 2 (anchor snap), same for c with f1.
+    Float slack: cell widths are widened by 8 ulp of the coordinates, and the final bound by 1e-6 relative + 1e-12 of
+    the largest intermediate magnitude + 8 (the reach is computed as a difference of terms of that magnitude)."""
+    box = plan["box"]
+    lo, hi, g, per_tile, delta, off, n = grid
+    i0 = np.arange(g[0], dtype=np.int64)
+    f0r, f1r = _vcut(lo[0], hi[0], g[0], i0)
+    g1r = (np.diff(np.array(off, np.int64)) // g[2]) if off is not None else np.full(g[0], g[1], np.int64)
+    fdlo, fdhi = np.full(g[0], float(lo[1])), np.full(g[0], float(hi[1]))
+    fddlo, fddhi = np.full(g[0], float(lo[2])), np.full(g[0], float(hi[2]))
+    if per_tile:
+        fe = np.where(f1r + delta > box["f"][1], box["f"][1], f1r + delta)
+        if box["fd"]["rule"] == "age":
+            fdlo, fdhi = -fe / box_tau(box), np.zeros(g[0])
+        rule = box["fdd"]["rule"]
+        if rule == "age":
+            tf = box_tau_fdd(box)
+            fddlo, fddhi = np.zeros(g[0]), box["fdd"]["k_hi"] * fe / (tf * tf)
+        elif rule == "braking":
+            fl = np.where(f0r - delta < box["f"][0], box["f"][0], f0r - delta)
+            a2, b2 = fdlo * fdlo, fdhi * fdhi
+            q_min = np.where((fdlo <= 0.0) & (fdhi >= 0.0), 0.0, np.minimum(a2, b2))
+            q_max = np.maximum(a2, b2)
+            vs = [nn * q / f for nn in (box["fdd"]["n_lo"], box["fdd"]["n_hi"]) for q in (q_min, q_max) for f in (fl, fe)]
+            fddlo, fddhi = np.minimum.reduce(vs), np.maximum.reduce(vs)
+    ulp = lambda *xs: 8.0 * _EPS * np.maximum.reduce([np.abs(x) for x in xs])  # noqa: E731
+    Wf = (f1r - f0r) * (1.0 + 1e-9) + ulp(f0r, f1r)
+    Wfd = (fdhi - fdlo) / np.maximum(g1r, 1) * (1.0 + 1e-9) + ulp(fdlo, fdhi)
+    Wfdd = (fddhi - fddlo) / g[2] * (1.0 + 1e-9) + ulp(fddlo, fddhi)
+    w0, w1 = plan["data"]["window_gps"]
+    tref = box["ref_time_gps"]
+    t0, t1 = w0 - tref, w1 - tref
+    tm = max(abs(t0), abs(t1))
+    dc = plan["prep"].get("dechirp", "tile_centre") == "tile_centre"
+    if dc:
+        band = Wf + Wfd * tm + 0.5 * Wfdd * tm * tm
+    else:
+        F = np.maximum(np.abs(fdlo), np.abs(fdhi))
+        G = np.maximum(np.abs(fddlo), np.abs(fddhi))
+        band = Wf + 2.0 * F * tm + G * tm * tm
+    band = band * (1.0 + 1e-9)
+    g0b = plan_bank_geom(plan, 0)
+    fb = (g0b["step"][0] if g0b["step"][0] > 0 else g0b["f_bin_hz"]) if g0b["anchored"] else 0.0
+    row = 0.5 * Wf + 0.5 * abs(fb) + band                  # |f0 - f_c| + w (and |f1 - f_c| + w) per row
+    rmax = float(np.max(row)) if row.size else math.inf
+    fd_ext = (float(np.min(fdlo)), float(np.max(fdhi))) if dc else (0.0, 0.0)
+    fdd_ext = (float(np.min(fddlo)), float(np.max(fddhi))) if dc else (0.0, 0.0)
+    out = {}
+    for k in ks:
+        bt = bts[k]
+        gm, s0 = bt.gen, bt.shift[0]
+        O = [0.5 * (lo[d] + hi[d]) for d in range(3)]
+        try:
+            N2 = (max(abs(fdd_ext[0] - O[2]), abs(fdd_ext[1] - O[2])) / abs(gm[2][2]) * (1.0 + 1e-9) + 1.0) if bt.active[2] else 0.0
+            N1 = ((max(abs(fd_ext[0] - O[1]), abs(fd_ext[1] - O[1])) + abs(gm[1][2]) * N2) / abs(gm[1][1]) * (1.0 + 1e-9)
+                  + 1.0) if bt.active[1] else 0.0
+            S = abs(gm[0][1]) * N1 + abs(gm[0][2]) * N2
+            g00 = abs(gm[0][0])
+            ub = (rmax + S) / g00 + 1.0 + abs(s0)
+            mag = (max(abs(lo[0] - O[0]), abs(hi[0] - O[0])) + rmax + abs(fb) + S) / g00 + abs(s0) + 2.0
+            ub = ub * (1.0 + 1e-6) + 1e-12 * mag + 8.0
+        except (ZeroDivisionError, OverflowError, ValueError):
+            ub = math.inf
+        out[k] = ub if (ub == ub and math.isfinite(ub)) else math.inf
+    return out
+
+
+def _reach_sample_ids(grid, per_row=64):
+    """Tile ids of a sample that holds every f row's corner cells (extreme fd and fdd index), where the lattice shear
+    and the band are largest, plus an even spread over the rest of the tiling."""
+    lo, hi, g, per_tile, delta, off, n = grid
+    i0 = np.arange(g[0], dtype=np.int64)
+    if off is not None:
+        base = np.array(off[:-1], np.int64)
+        g1r = np.diff(np.array(off, np.int64)) // g[2]
+    else:
+        base = i0 * (g[1] * g[2])
+        g1r = np.full(g[0], g[1], np.int64)
+    ids = []
+    for j1 in (np.zeros(g[0], np.int64), g1r - 1):
+        for j2 in (0, g[2] - 1):
+            ids.append(base + j1 * g[2] + j2)
+    ids.append(np.linspace(0, n - 1, num=min(n, per_row * 1024)).astype(np.int64))
+    return np.unique(np.concatenate(ids))
+
+
+def children_reach_ok(plan, tiles=None):
+    """True when every children stage of the plan stays inside the executor's int32 reach (children_reach).
+
+    Speed only (same answer as all(e["ok"] for e in children_reach(plan))): without `tiles` the answer is
+    memoised on the plan's canonical bytes and decided, in this order, by (1) a rigorous upper bound of every stage's
+    reach (_reach_upper_bounds) below the limit -> True; (2) any tile of a sample (_reach_sample_ids) at or above the
+    limit -> False; (3) otherwise the full tile scan of children_reach, stopping at the first chunk with a tile at or
+    above the limit. VERNIER_REACH_VERIFY=1 also runs children_reach and asserts the same answer (test aid)."""
+    if tiles is not None:
+        return all(e["ok"] for e in children_reach(plan, tiles))
+    try:
+        key = hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).digest()
+    except (TypeError, ValueError):
+        key = None
+    if key is not None and key in _REACH_OK_CACHE:
+        return _REACH_OK_CACHE[key]
+    ans = _children_reach_ok_fast(plan)
+    if os.environ.get("VERNIER_REACH_VERIFY", "") == "1":
+        ref = all(e["ok"] for e in children_reach(plan))
+        assert ans == ref, f"children_reach_ok fast path {ans} != children_reach {ref}"
+    if key is not None:
+        if len(_REACH_OK_CACHE) >= 256:
+            _REACH_OK_CACHE.clear()
+        _REACH_OK_CACHE[key] = ans
+    return ans
+
+
+def _children_reach_ok_fast(plan):
+    ks, bts, grid = _reach_setup(plan)
+    if not ks:
+        return True
+    lim = 0.5 * CBOX_LIM
+    ub = _reach_upper_bounds(plan, bts, ks, grid)
+    if all(ub[k] < lim for k in ks):
+        return True
+    lo, hi = box_bounds(plan["box"])
+    T = plan_tile_arrays(plan, _grid=grid, _tid=_reach_sample_ids(grid))
+    if any(v[0] >= lim for v in _reach_chunk_max(plan, T, bts, ks, lo, hi).values()):
+        return False
+    CH = 1 << 15
+    for j in range(0, grid[6], CH):
+        T = plan_tile_arrays(plan, j, j + CH, _grid=grid)
+        if any(v[0] >= lim for v in _reach_chunk_max(plan, T, bts, ks, lo, hi).values()):
+            return False
+    return True
+
+
 # ------------------------------------------------------------------------------------------------- children
 def _det(M, n):
     if n == 1:
@@ -1292,7 +2007,10 @@ def parent_cover(parent_stage):
         raise ValueError("minkowski_ellipsoid children need a metric lattice parent (use rect_window)")
     n = 3 if lk == "a3star" else 2
     Ui = inv_upper(chol_upper(stage_metric(parent_stage, b["metric"]), n), n)
-    return [[b["mu"] * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2]) for j in range(3)]
+    mu = b["mu"]
+    if b["kind"] == "children" and b.get("enclosure") == "pattern":
+        mu = b["mu"] * b["pattern"]["t_max"]       # pattern enclosure: pattern parents (children.c parent_Q)
+    return [[mu * (Ui[i][0] * Ui[j][0] + Ui[i][1] * Ui[j][1] + Ui[i][2] * Ui[j][2]) for j in range(3)]
             for i in range(3)], n
 
 
@@ -1360,6 +2078,54 @@ def children_bound(child_bank, parent_stage):
     return int(math.floor(vol / CELL_VOL_C[child_bank.kind])) + 1
 
 
+# ------------------------------------------------------------------------------------------------- exact_cell (pattern enclosure)
+_EX_V = None
+
+
+def _bcc_cell_vertices():
+    """The 24 vertices of the Voronoi cell V of the parity lattice in c space (permutations of (0, +-1/2, +-1))."""
+    global _EX_V
+    if _EX_V is None:
+        import itertools
+        _EX_V = np.array(sorted({tuple(a * b for a, b in zip(v, sg)) for v in itertools.permutations((0.0, 0.5, 1.0))
+                                 for sg in itertools.product((1.0, -1.0), repeat=3)}))
+    return _EX_V
+
+
+def exact_cell_K(child_bank, parent_stage, parent_geom=None):
+    """K = gen_c^-1 gen_p: the parent's Voronoi cell in the child's c space is K V (children.c exact_setup).
+    parent_geom: plan_bank_geom(plan, k - 1) (f_bin_hz, t_centre of the parent bank, as the plan decoder fills)."""
+    b = parent_stage["bank"]
+    plk = b.get("lattice", b["kind"]) if b["kind"] == "children" else b["kind"]
+    if plk != "a3star" or child_bank.kind != KIND["a3star"]:
+        raise ValueError("exact_cell children need a3star parent and child lattices")
+    g = parent_geom or {}
+    gp, _ = lattice_gen(parent_stage, plk, g.get("f_bin_hz", 0.0), g.get("t_centre", 0.0))
+    gp = np.array(gp, float)
+    if bank_orient(b):
+        # [111]-oriented A3* parent (VN_A3_M111 = R S): contracted Voronoi cell is (gen_p S^-1) V
+        Sinv = np.array([[0.5, 0.0, 1.5], [0.5, 1.0, -1.5], [-0.5, 0.0, 0.5]])
+        gp = gp @ Sinv
+    return np.linalg.solve(np.array(child_bank.gen, float), gp)
+
+
+def exact_cell_counts(child_bank, parent_stage, parent_geom=None):
+    """(expected, bound) children per parent of the exact_cell enclosure: the child lattice points q with
+    q - p in P (+) C (P = K V, C = V). Expected over the uniform child shift = vol(P (+) C) / vol(C); for EVERY
+    shift the disjoint child cells lie in P (+) 2C, so #children <= floor(vol(P (+) 2C) / vol(C)) + 1."""
+    from scipy.spatial import ConvexHull
+    V = _bcc_cell_vertices()
+    PV = V @ exact_cell_K(child_bank, parent_stage, parent_geom).T
+    vol_c = 4.0                                   # det of the parity lattice {N0 = N1 = N2 mod 2}
+    s1 = (PV[:, None, :] + V[None, :, :]).reshape(-1, 3)
+    s2 = (PV[:, None, :] + 2.0 * V[None, :, :]).reshape(-1, 3)
+    return ConvexHull(s1).volume / vol_c, int(math.floor(ConvexHull(s2).volume / vol_c)) + 1
+
+
+def exact_cell_expected(child_bank, parent_stage, parent_geom=None):
+    return exact_cell_counts(child_bank, parent_stage, parent_geom)[0]
+
+
 # ------------------------------------------------------------------------------------------------- offset laws
 D_HEX, D_SQ = math.sqrt(3.0 / 5.0), 2.0 / math.sqrt(5.0)
 VCELL1 = 32.0 / (5.0 * math.sqrt(5.0))
@@ -1382,7 +2148,7 @@ def bcc_cdf_lb(t):
 class _BankTwin(Twin):
     """ctx: {'stage': plan stage, 'box': plan box, 'tiles': [tile dicts], 'seed': int, 'geom': {f_bin_hz, step,
     t_centre, nest_cell} (plan_bank_geom(plan, k): what the C decoder fills, ABI 3 R1), 'parent_stage': plan stage
-    (children)}"""
+    (children), 'parent_geom': plan_bank_geom(plan, k - 1) (exact_cell children)}"""
 
     def _tiles(self):
         c = self.ctx
@@ -1466,6 +2232,11 @@ class ChildrenTwin(_BankTwin):
             if bt.parity:
                 m = (m + 1) // 2
             e = float(m)
+        elif b.get("enclosure") == "exact_cell":
+            e, m = exact_cell_counts(bt, ps, c.get("parent_geom"))
+        elif b.get("enclosure") == "pattern":
+            m = len(b["pattern"]["offsets"])
+            e = float(m)
         else:
             m = children_bound(bt, ps)
             e = children_expected(bt, ps)
@@ -1477,3 +2248,18 @@ class ChildrenTwin(_BankTwin):
         """Children of one batch: 3 int32 + 3 fp64 + parent + shift id per child, plus sort scratch."""
         m = self.counts()["m_max"]
         return int(self.ctx.get("n_parents", 1) * m * (4 * 4 + 3 * 8 + 8 + 4 + 3 * 4 + 3 * 8))
+
+
+# Stride tolerance: bank.c / lattice_gen accept an integer f-stride with q f_bin <= step (1 + 1e-12), i.e. the
+# f-axis generator may exceed the covering one by a factor <= 1 + 1e-12 and the mismatch mu by <= (1 + 1e-12)^2. The
+# stage laws of stages with an f-stride (f_stride_q0 > 0 or a contraction) use mu (1 + STRIDE_MU_SLACK).
+STRIDE_MU_SLACK = 3e-12
+
+
+def stride_mu(stage, mu=None):
+    """Bank mismatch used by the stage law: mu (1 + STRIDE_MU_SLACK) when the bank has an integer f-stride / contraction."""
+    b = stage.get("bank") or {}
+    mu = float(b.get("mu") if mu is None else mu)
+    if int(b.get("f_stride_q0", 0) or 0) > 0 or float(b.get("contraction", 0.0) or 0.0) > 0.0:
+        return mu * (1.0 + STRIDE_MU_SLACK)
+    return mu

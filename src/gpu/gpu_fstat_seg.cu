@@ -639,7 +639,7 @@ extern "C" vn_status vn_gpu_spec_fstat_seg(const vn_spectra_spec *spec, const vn
         }
 
         for (int32_t c = 0; c < n_col; c++) {
-            double fdc = out->col_fd[c];
+            double fdc = out->col_fd[c] + (out->col_fd_u ? out->col_fd_u[s] * out->col_dfd : 0.0);
             double fddc = out->col_fdd[c];
             int has_demod = (fdc != 0.0 || fddc != 0.0 || u_fft != 0.0) ? 1 : 0;
             vn_fstat_task_t t;
@@ -737,18 +737,23 @@ extern "C" vn_status vn_gpu_spec_fstat_seg(const vn_spectra_spec *spec, const vn
         size_t budget_rem = (vn_gpu_vram_budget() > vn_gpu_vram_used())
                                 ? (vn_gpu_vram_budget() - vn_gpu_vram_used())
                                 : 0;
-        /* Keep d_fft_buf L2-resident (8-32 MiB on tight cards; 64 MiB & up to 2048 batch on >= 12 GiB GPUs
-         * like A100/H100 to slash 5,000+ tiny cuFFT launches while staying hot in 40 MiB L2!). */
+        /* Keep d_fft_buf + cufft_ws L2-resident (8 MiB on < 12 GiB cards with <= 32 MiB L2; bit-identical
+         * to the old 16/32 MiB, only the cuFFT batch count changes); 64 MiB default on >= 12 GiB GPUs;
+         * VERNIER_GPU_SLAB_MB overrides on any card. VERNIER_GPU_SLAB_LOWVRAM=legacy = the older 8/16/32 MiB rule. */
         const int high_vram = (vn_gpu_vram_budget() >= (12ULL << 30)) ? 1 : 0;
-        size_t slab_cap = high_vram
-                              ? (64ULL << 20)
-                              : ((Nf >= 131072) ? (8ULL << 20)
-                                                : ((vn_gpu_vram_used() > (1024ULL << 20)) ? (16ULL << 20) : (32ULL << 20)));
+        const char *slab_env = getenv("VERNIER_GPU_SLAB_MB");
+        const int slab_ov = (slab_env && *slab_env) ? 1 : 0;
+        const char *slab_lg = getenv("VERNIER_GPU_SLAB_LOWVRAM");
+        const int slab_legacy = (slab_lg && strcmp(slab_lg, "legacy") == 0) ? 1 : 0;
+        size_t slab_low = (8ULL << 20);
+        if (slab_legacy && Nf < 131072)
+            slab_low = (vn_gpu_vram_used() > (1024ULL << 20)) ? (16ULL << 20) : (32ULL << 20);
+        size_t slab_cap = (high_vram || slab_ov) ? vn_gpu_slab_cap_high() : slab_low;
         if (slab_cap > budget_rem / 3) slab_cap = budget_rem / 3;
         if (slab_cap < per_task_fft_bytes) slab_cap = per_task_fft_bytes;
 
         int32_t max_batch = (int32_t)(slab_cap / per_task_fft_bytes);
-        int32_t batch_lim = high_vram ? 2048 : 256;
+        int32_t batch_lim = (high_vram || slab_ov) ? 2048 : 256;
         if (max_batch < 1) max_batch = 1;
         if (max_batch > batch_lim) max_batch = batch_lim;
         if (max_batch > (int32_t)n_tasks) max_batch = (int32_t)n_tasks;
@@ -863,7 +868,8 @@ extern "C" vn_status vn_gpu_spec_fstat_seg(const vn_spectra_spec *spec, const vn
             }
             double u_fft = g->u_fft[s];
             for (int32_t c = 0; c < n_col; c++) {
-                int has_demod = (out->col_fd[c] != 0.0 || out->col_fdd[c] != 0.0 || u_fft != 0.0) ? 1 : 0;
+                double fdc = out->col_fd[c] + (out->col_fd_u ? out->col_fd_u[s] * out->col_dfd : 0.0);
+                int has_demod = (fdc != 0.0 || out->col_fdd[c] != 0.0 || u_fft != 0.0) ? 1 : 0;
                 total_ffts += 2;
                 if (has_demod) total_demod += (uint64_t)len;
                 if (!is_complex) total_fstat += (uint64_t)row_len;

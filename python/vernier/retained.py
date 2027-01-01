@@ -5,7 +5,7 @@ A template at metric mismatch ``m`` (weighted mean-square phase error, averaged 
 semicoherent stage; ``m = amp (sqrt(mu t) + sigma)^2`` for an A3* lattice of mismatch ``mu`` at normalised offset
 ``t``, piecewise segment phase error ``sigma`` (R5 Lemma S2) and gap amplification ``amp``) keeps at least
 
-* ``linear/1``: ``max(0, 1 - m)`` (Lean ``PruneTree.phase_loss``; every certificate written before COS2, and every
+* ``linear/1``: ``max(0, 1 - m)`` (Lean ``PruneTree.phase_loss``; every certificate written before cos2/1, and every
   certificate without the tag), or
 * ``cos2/1``: ``cos^2(sqrt m)`` for ``m <= (pi/2)^2`` and ``0`` beyond (Lean ``PruneTree.phase_loss_cos_sqrt``;
   ``cos^2(sqrt m) >= 1 - m`` everywhere, equal only at ``m = 0``).
@@ -59,7 +59,7 @@ def use(law):
 
 
 def of_cert(cert):
-    """Law a stored certificate was written with (no tag: the pre-COS2 linear law)."""
+    """Law a stored certificate was written with (no tag: the linear law of older certificates)."""
     return check(((cert or {}).get("model") or {}).get("retained_power_law", LINEAR))
 
 
@@ -107,7 +107,7 @@ def retained(mu, t, sigma=0.0, amp=1.0, law=None):
     if not (mu >= 0.0 and sigma >= 0.0 and amp >= 0.0):
         raise ValueError(f"retained: need mu, sigma, amp >= 0 (got {mu}, {sigma}, {amp})")
     if law == LINEAR:
-        # bit-identical to the pre-COS2 formulas (twins.law_lattice: amp = 1.0; 1.0 * x == x)
+        # bit-identical to the formulas before cos2/1 (twins.law_lattice: amp = 1.0; 1.0 * x == x)
         return np.clip(1.0 - amp * (np.sqrt(mu * np.asarray(t, dtype=float)) + sigma) ** 2, 0.0, None)
     return _cos2_lower(mu, t, sigma, amp)
 

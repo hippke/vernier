@@ -5,7 +5,7 @@ import GwPaper.TgExpBern
 # Tg: the Bernstein moment generating function bound
 
 Sub-part Tg (group Ct), package `TgBernMgf`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S6/S6'.
+Source: the R8 segment-law notes, Lemma S6/S6'.
 
 ## Statement
 A bounded measurable `Y ≤ b` with `E Y = 0`, `E Y² ≤ v`, and `0 ≤ θ`, `θ b < 3`, `b ≥ 0`:

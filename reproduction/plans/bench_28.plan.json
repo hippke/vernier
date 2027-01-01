@@ -1,0 +1,287 @@
+{
+ "schema": "vernier-plan/1",
+ "meta": {
+  "shape": "sc_bcc",
+  "family": "N4:SC-BCC",
+  "source": "N4_adapter",
+  "Tp_d": 365.0,
+  "nseg": 120,
+  "children_expected": {
+   "1": 8.350621,
+   "2": 214.452402,
+   "3": 599.058465
+  },
+  "planfix": {
+   "version": 2,
+   "cap_size_share": 0.05,
+   "basis": [
+    "stage0",
+    "q14",
+    "q14",
+    "q14"
+   ]
+  },
+  "atlas_id": "smb-b2300_It_3Ct_dopt",
+  "label": "stage-map-B b2300_It_3Ct_dopt It Ct Ct Ct",
+  "planfix_geom_conformed": 1,
+  "planfix_conformed": 1,
+  "exec_res": {
+   "shift": "coarse",
+   "pc": 2,
+   "cc": 1,
+   "pf": 2,
+   "cf": 1,
+   "price_factor": 1.51,
+   "price_source": "xcc957/ab/*_W32 (reference host A/B, hp55 + hp75, 3 pairs; max over designs)",
+   "price_provisional": false,
+   "stack2": "x25a71 cc 2 -> 1 + col_shift"
+  },
+  "rebalance": {
+   "atlas_id": "smb-b2300_It_3Ct_dopt",
+   "rows": "b5fe4a6245f9",
+   "q_ref": [
+    0.00043817629870276275,
+    0.024126593806340312,
+    3.4171189496221746e-07
+   ],
+   "q": [
+    9.920825582783108e-05,
+    8.988141875173478e-07,
+    2.515248914792541e-07
+   ],
+   "mu0_ref": 0.10943908577791962,
+   "mu0": 0.09411761376901086,
+   "D_target": 132.7,
+   "gain_pred": 1.322709724331327,
+   "mode": "joint",
+   "mu_ref": [
+    0.10943908577791962,
+    0.11766080394439014,
+    0.09866569834978732,
+    0.033574119917484636
+   ],
+   "mu": [
+    0.09411761376901086,
+    0.18252875007496697,
+    0.0843825519952801,
+    0.016627399810710087
+   ]
+  }
+ },
+ "box": {
+  "sky": {
+   "ra": 6.1237,
+   "dec": 1.0267
+  },
+  "ref_time_gps": 1384743618.0,
+  "f": [
+   20.0,
+   1500.0
+  ],
+  "fd": {
+   "rule": "age",
+   "tau_s": 10414008000.0
+  },
+  "fdd": {
+   "rule": "age",
+   "k_hi": 5.0,
+   "tau_s": 10414008000.0
+  },
+  "rect_at_fmax": "per_tile",
+  "pad": "R2"
+ },
+ "data": {
+  "detectors": [
+   "H1",
+   "L1"
+  ],
+  "window_gps": [
+   1368975618.0,
+   1400511618.0
+  ],
+  "T_read": 31536000.0,
+  "T_sft": 1800.0,
+  "layout_sha256": null,
+  "noise": "known",
+  "line_mask_sha256": null
+ },
+ "prep": {
+  "resampler": {
+   "kind": "wls",
+   "taps": 12
+  },
+  "fs_over_band": 1.25,
+  "dechirp": "tile_centre",
+  "merge_detectors": true,
+  "tile": {
+   "df_hz": 0.0134,
+   "halo_hz": "auto",
+   "dfd": 2.813218023262513e-10,
+   "dfdd": 2.161103026673866e-18
+  }
+ },
+ "spectra": [
+  {
+   "id": "fine",
+   "kind": "fstat_seg",
+   "emit": "complex",
+   "T_seg": 328118.80247060966,
+   "segments": {
+    "select": "all",
+    "count": 96
+   },
+   "P": 8,
+   "cols": {
+    "fd": 34,
+    "fdd": 1
+   },
+   "pad_bins": 8,
+   "subbin_shift": "none",
+   "storage": "f32"
+  },
+  {
+   "id": "coarse",
+   "kind": "fstat_seg",
+   "emit": "power",
+   "T_seg": 1312475.2098824386,
+   "segments": {
+    "select": "central",
+    "count": 21
+   },
+   "P": 8,
+   "cols": {
+    "fd": 268,
+    "fdd": 1
+   },
+   "pad_bins": 4,
+   "subbin_shift": "per_segment",
+   "storage": "f32",
+   "col_shift": "per_segment"
+  }
+ ],
+ "stages": [
+  {
+   "k": 0,
+   "T": 1312475.2098824386,
+   "L": 27561979.407531213,
+   "N": 21,
+   "spectra": "coarse",
+   "combine": {
+    "kind": "INCOH_DIRECT",
+    "variant": "bcc"
+   },
+   "bank": {
+    "kind": "a3star",
+    "metric": "semi",
+    "mu": 0.09411761376901086,
+    "shift": "uniform_cell",
+    "rng_stream": 0,
+    "f_stride_q0": 2,
+    "contraction": 0.826263962,
+    "orient": "111"
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 84,
+    "q": 9.920825582783108e-05,
+    "x": 140.97704
+   }
+  },
+  {
+   "k": 1,
+   "T": 1640594.0123530482,
+   "L": 29530692.222354867,
+   "N": 18,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 5,
+    "stat": "lmax2"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "semi",
+    "mu": 0.18252875007496697,
+    "shift": "uniform_cell",
+    "enclosure": "exact_cell",
+    "m_max": 29,
+    "rng_stream": 1
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 72,
+    "q": 8.988141875173478e-07,
+    "x": 91.835361
+   }
+  },
+  {
+   "k": 2,
+   "T": 5249900.839529755,
+   "L": 31499405.037178528,
+   "N": 6,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 16,
+    "stat": "lmax2"
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "semi",
+    "mu": 0.0843825519952801,
+    "shift": "uniform_cell",
+    "enclosure": "exact_cell",
+    "m_max": 348,
+    "rng_stream": 2
+   },
+   "select": {
+    "kind": "chi2_tail",
+    "dof": 24,
+    "q": 2.515248914792541e-07,
+    "x": 76.097038
+   }
+  },
+  {
+   "k": 3,
+   "T": 31499405.037178528,
+   "L": 31499405.037178528,
+   "N": 1,
+   "spectra": "fine",
+   "combine": {
+    "kind": "COH_SEGCOMB",
+    "variant": "rec",
+    "G": 96
+   },
+   "bank": {
+    "kind": "children",
+    "lattice": "a3star",
+    "metric": "coh",
+    "mu": 0.016627399810710087,
+    "shift": "uniform_cell",
+    "enclosure": "exact_cell",
+    "m_max": 925,
+    "rng_stream": 3
+   },
+   "select": {
+    "kind": "union_final",
+    "dof": 4,
+    "alpha": 0.01,
+    "x": 134.244073361861
+   }
+  }
+ ],
+ "rng": {
+  "seed": 4711,
+  "generator": "philox4x32-10"
+ },
+ "cost": {
+  "price_set": "local-bench-002dd69e937e-2026-12-19",
+  "objective": "wall_s",
+  "budget": 2.3291642912133083e+22,
+  "max_ram_bytes": 63350767616
+ }
+}

@@ -6,7 +6,7 @@ import Mathlib
 
 Statement. Let `φ` be `C²` on `[α, β]` with `φ' > 0` and `φ'' ≥ 0` there (so `|φ'|` is non-decreasing), `0 ≤ ℓ`
 and `2 ≤ φ(α + ℓ) - φ(α)` with `α + ℓ ≤ β`. Then `‖∫_α^β e^{iφ}‖ ≤ ℓ`.
-(U6 PROOFS §1 Lemma S(b): the bound is the length of the 2-sublevel set `{v : φ(v) - φ(α) ≤ 2} ⊆ [α, α+ℓ]`.)
+(the U6 overlap-integral notes, §1 Lemma S(b): the bound is the length of the 2-sublevel set `{v : φ(v) - φ(α) ≤ 2} ⊆ [α, α+ℓ]`.)
 
 Proof (no layer cake, two integrations by parts with smooth functions only).
 Put `h = 1/φ'` (positive, `C¹`, non-increasing: `h' = -φ''/φ'² ≤ 0`), `E(v) = (e^{iφ(v)} - e^{iφ(α)})/i`

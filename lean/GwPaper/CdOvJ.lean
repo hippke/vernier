@@ -5,7 +5,7 @@ import GwPaper.CdVolK
 import GwPaper.CdNorm
 
 /-!
-# CdOvJ: `ovMom m ≤ cdJ m / (cdD0 · volgK)` (package; U5 PROOFS Lemma I3)
+# CdOvJ: `ovMom m ≤ cdJ m / (cdD0 · volgK)` (package; the U5 correlated-field notes, Lemma I3)
 
 Mathematics: `γ` depends only on differences and `vol(K ∩ (K - Δ)) ≤ vol K`:
 `∫_K ∫_K ‖γ(θ'-θ)‖^{2m} ≤ vol K · ∫_{ℝ³} ‖γ‖^{2m} = vol K · cdJ m / (cdD0 · sqrtDetG)` (`cd_pair_lintegral_le`,

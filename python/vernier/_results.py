@@ -143,7 +143,8 @@ class Candidates:
 
     @property
     def flags(self) -> np.ndarray:
-        """Candidate bitmask flags (uint32; bit 0 = cap-declared)."""
+        """Candidate bitmask flags (uint32; bit 0 = cap-declared; bit 8 = kept from a template reported by several
+        fd / fdd cells of a per-tile box, run.CELL_DUP)."""
         return self._data["flags"]
 
     @property

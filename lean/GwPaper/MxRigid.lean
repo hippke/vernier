@@ -7,7 +7,7 @@ import GwPaper.MxDefs
 **Statement.** With `δ = 0` the window is `{j}`, so `V_N(j) = Σ_{g ≤ N} X_g(j)` (the rigid incoherent sum of
 Eq. (incoh) on the frequency grid), and the only 0-tracks are the constant ones.
 
-Source: paper Sect. 5.3 ("δ_k = 0 recovers rigid ladders"); UNIFY2 THEORY §7.1.
+Source: paper Sect. 5.3 ("δ_k = 0 recovers rigid ladders"); the max-plus ladder notes, §7.1.
 
 **Proof plan.**
 * `mx_window_zero`: `window 0 j = {j}`: `Finset.ext`; `i ∈ window 0 j ↔ Int.natAbs (i - j) = 0`

@@ -97,8 +97,40 @@ def _covered(iv, lo, hi, guard=EDGE_GUARD_S):
     return tot, out
 
 
-def _provider_segments(plan, sp):
-    """[(t_lo, t_hi)] of the provider's selected segments (absolute GPS), executor geometry."""
+SEG_TIE_SNAP_REL, SEG_TIE_SNAP_S = 1.0e-3, 10.0
+# a single segment of these kinds runs over the whole band series when that is at most 1.25 T_seg (spectra.c full_span)
+FULL_SPAN_KINDS = ("coh_span", "fstat_seg", "zoom")
+
+
+def central_run(x0, T_seg, n_total, n_seg):
+    """First index of the run of the n_seg segments closest to the reference time in a partition of n_total segments of
+    length T_seg that starts x0 after it, EXECUTOR rule (spectra.c resolve_segments; plan.c central_run): rank by
+    |2 g + 1 - gc2| with gc2 = -2 x0 / T_seg snapped to the nearest integer when within 2 max(1e-3 T_seg, 10 s) of it,
+    i.e. the reference within max(1e-3 T_seg, 10 s) of a segment edge or centre (symmetric segments then tie exactly and
+    the lower index wins). The n_seg best ranks of a uniform partition are contiguous. O(1)."""
+    if n_seg >= n_total:
+        return 0
+    x2 = -2.0 * x0
+    m2 = float(round(x2 / T_seg))
+    snap = 2.0 * max(SEG_TIE_SNAP_REL * T_seg, SEG_TIE_SNAP_S)     # on x2 = twice the offset
+    gc2 = m2 if abs(x2 - m2 * T_seg) < snap else x2 / T_seg
+    a = max(0, min(n_total - n_seg, int(math.floor(0.5 * (gc2 - n_seg))) - 1))
+    while a + n_seg < n_total and abs(2.0 * a + 1.0 - gc2) > abs(2.0 * (a + n_seg) + 1.0 - gc2):
+        a += 1
+    return a
+
+
+def central_segments(t_part0, T_seg, ref, n_total, n_seg):
+    """Indices of the n_seg segments closest to ref (central_run), sorted."""
+    n_seg = max(0, min(int(n_seg), int(n_total)))
+    a = central_run(t_part0 - ref, T_seg, int(n_total), n_seg)
+    return list(range(a, a + n_seg))
+
+
+def provider_partition(plan, sp):
+    """Partition and selection of provider sp, EXECUTOR rule, the one place the Python side derives it (plan.c
+    provider_partition is the C counterpart): dict(t0, T_bs: band series; t_part0, n_total: partition; n_seg and g0
+    (first index of a contiguous selection) or idx (select 'list'); full: one segment over the whole band series)."""
     T_read = float(plan["data"]["T_read"])
     w0, w1 = (float(x) for x in plan["data"]["window_gps"])
     ref = float(plan["box"]["ref_time_gps"])
@@ -109,44 +141,131 @@ def _provider_segments(plan, sp):
     n_total = max(1, int(math.floor(T_bs / T_seg + 1e-9)))
     t_part0 = t0 + 0.5 * (T_bs - n_total * T_seg) if T_bs >= n_total * T_seg else t0
     seg = sp.get("segments", {})
-    n_seg = int(seg.get("count", n_total))
-    n_seg = max(1, min(n_seg, n_total))
-    kind = seg.get("select", "all")
-    if kind == "central":
-        ranks = sorted(range(n_total), key=lambda g: (abs(t_part0 + (g + 0.5) * T_seg - ref), g))
-        g_idx = sorted(ranks[:n_seg])
-    elif kind == "list":
-        g_idx = list(seg["list"][:n_seg])
+    n_seg = max(1, min(int(seg.get("count", len(seg.get("list") or ()) or n_total)), n_total))
+    idx = [int(g) for g in seg["list"][:n_seg]] if seg.get("select", "all") == "list" else None
+    # spectra.c: 'all' with a strict subset is centred like 'central'
+    g0 = central_run(t_part0 - ref, T_seg, n_total, n_seg) if idx is None else None
+    return {"t0": t0, "T_bs": T_bs, "T_seg": T_seg, "ref": ref, "t_part0": t_part0, "n_total": n_total, "n_seg": n_seg,
+            "g0": g0, "idx": idx, "full": (n_total == 1 and n_seg == 1 and T_bs <= 1.25 * T_seg
+                                         and sp.get("kind", "fstat_seg") in FULL_SPAN_KINDS)}
+
+
+def _provider_segments(plan, sp):
+    """[(t_lo, t_hi)] of the provider's selected segments (absolute GPS), executor geometry."""
+    q = provider_partition(plan, sp)
+    if q["full"]:
+        return [(q["t0"], q["t0"] + q["T_bs"])]
+    t0, T = q["t_part0"], q["T_seg"]
+    g_idx = q["idx"] if q["idx"] is not None else range(q["g0"], q["g0"] + q["n_seg"])
+    return [(t0 + g * T, t0 + (g + 1) * T) for g in g_idx]
+
+
+def _stage_take(st, T_seg, n_prov):
+    """(first provider segment, number of segments) a stage combines: the central N G (combiners: s_start =
+    (n_seg - N G) // 2, G = T / T_seg)."""
+    G = 1 if n_prov == 1 else max(1, int(math.floor(float(st["T"]) / T_seg + 0.5)))
+    need = min(n_prov, int(st["N"]) * G)
+    return (n_prov - need) // 2, need, G
+
+
+def stage_list_mids(plan, st):
+    """Midpoints (relative to the reference time) of the provider segments a stage with segments 'list' sees: those in the
+    listed blocks of length T of the window partition (exec.c stage_view)."""
+    sp = next(s for s in plan["spectra"] if s["id"] == st["spectra"])
+    q = provider_partition(plan, sp)
+    w0, w1 = (float(x) for x in plan["data"]["window_gps"])
+    W, T, x0 = w1 - w0, float(st["T"]), q["t_part0"] - q["ref"]
+    b0 = w0 + 0.5 * (W - math.floor(W / T + 1e-9) * T) - q["ref"]
+    want = {int(g) for g in st["segments"]["list"]}
+    mids = [x0 + (g + 0.5) * q["T_seg"] for g in
+            (q["idx"] if q["idx"] is not None else range(q["g0"], q["g0"] + q["n_seg"]))]
+    return [t for t in mids if math.floor((t - b0) / T) in want]
+
+
+def stage_centre(plan, st):
+    """Centre (relative to the reference time) of the segments stage st combines: the epoch of its metric lattice
+    (bank.t_centre). Same arithmetic as src/exec/plan.c stage_centre (bit-identical); same segments as stage_segments
+    (tests/unit/test_stage_centre.py). O(1) for contiguous selections."""
+    sp = next(s for s in plan["spectra"] if s["id"] == st["spectra"])
+    q = provider_partition(plan, sp)
+    ref, T, Ts = q["ref"], float(st["T"]), q["T_seg"]
+    x0 = q["t_part0"] - ref
+    sel = st.get("segments") or {}
+    if q["full"]:
+        c = (q["t0"] - ref) + 0.5 * q["T_bs"]
+    elif sel.get("select") == "list" and sel.get("list"):
+        mids = stage_list_mids(plan, st)
+        c = sum(mids) / len(mids) if mids else 0.0
     else:
-        g_idx = list(range(n_seg))
-    if n_total == 1 and n_seg == 1 and T_bs <= 1.25 * T_seg:
-        return [(t0, t0 + T_bs)]
-    return [(t_part0 + g * T_seg, t_part0 + (g + 1) * T_seg) for g in g_idx]
+        s0, need, _ = _stage_take(st, Ts, q["n_seg"])
+        if q["idx"] is not None:
+            c = sum(x0 + (g + 0.5) * Ts for g in q["idx"][s0:s0 + need]) / need
+        else:
+            c = x0 + ((q["g0"] + s0) + 0.5 * need) * Ts
+    return 0.0 if abs(c) < 1e-9 * T else c
+
+
+def list_selection_reasons(plan):
+    """SOUNDNESS (fail closed): reasons why a plan's segments.select = 'list' providers cannot be
+    certified. Every certificate law (closed-form plan ladder C-1, gap_law / gapseg reference metric gF, family laws)
+    assumes the bank's centred contiguous span of the selected count (bank.metric G_semi(L, N) of contiguous groups);
+    gap_law and gapseg used to take gF from the SELECTED segments, so a non-centred list certified amp = 1 against a
+    true amplification of 9.75-41 (top-N lists on two test designs). A list equal to the executor's central
+    selection is the same plan as select 'central' and stays certifiable."""
+    out = []
+    geom = all(k in (plan.get("data") or {}) for k in ("T_read", "window_gps")) and "ref_time_gps" in (plan.get("box") or {})
+    for sp in plan.get("spectra", []):
+        seg = sp.get("segments") or {}
+        if seg.get("select") != "list":
+            continue
+        ok = False
+        if geom and seg.get("list"):
+            q = provider_partition(plan, sp)
+            a = central_run(q["t_part0"] - q["ref"], q["T_seg"], q["n_total"], q["n_seg"])
+            ok = q["idx"] == list(range(a, a + q["n_seg"]))
+        if not ok:
+            out.append(f"spectra {sp.get('id')}: segments.select 'list' that is not the central selection (certificate "
+                       "laws assume the bank's centred contiguous span; such a list would be over-certified, fail closed)")
+    for k, st in enumerate(plan.get("stages", [])):
+        seg = st.get("segments") or {}
+        if seg.get("select") != "list":
+            continue
+        # a stage list (exec.c stage_view) is certifiable only when it takes the segments stage_segments models
+        ok = False
+        if geom and seg.get("list"):
+            mids = stage_list_mids(plan, st)
+            ref = float(plan["box"]["ref_time_gps"])
+            want = [0.5 * (a + b) - ref for s in stage_segments(plan, k) for a, b in s[2]]
+            ok = len(mids) == len(want) and all(abs(x - y) < 1.0 for x, y in zip(mids, want))
+        if not ok:
+            out.append(f"stage {k}: segments.select 'list' that is not the central selection (fail closed)")
+    return out
+
+
+def assert_no_list_selection(plan):
+    r = list_selection_reasons(plan)
+    if r:
+        raise ValueError("plan is not certifiable: " + "; ".join(r))
 
 
 def stage_segments(plan, k):
-    """[(t_lo, t_hi)] of stage k's N_k segments (absolute GPS)."""
+    """[(t_lo, t_hi, [provider segments])] of stage k's N_k segments (absolute GPS), EXECUTOR rule: the combiners and
+    adapt_dof take the provider segments s_start .. s_start + N G - 1 with s_start = (n_seg - N G) // 2
+    (incoh_direct.c / incoh_tree.c / coh_direct.c / coh_segcomb.c / maxplus.c, exec.c adapt_dof).
+    Earlier versions picked the window whose centre is closest to the reference time; with
+    n_seg - N G odd the two central windows tie and floating-point rounding at GPS ~1.4e9 chose the later one, i.e.
+    every certificate factor that reads stage segments (am_capture, antenna_f, antenna_ab, antenna_window, blocktab,
+    gap_law, price_counts) was evaluated one segment off the executed window on such stages."""
     st = plan["stages"][k]
     sp = {s["id"]: s for s in plan["spectra"]}[st["spectra"]]
     prov = _provider_segments(plan, sp)
-    N = int(st["N"])
-    G = max(1, int(round(float(st["T"]) / float(sp["T_seg"]))))
-    if len(prov) == 1:
-        G = 1
-    need = min(len(prov), N * G)
-    ref = float(plan["box"]["ref_time_gps"])
-    if need < len(prov):
-        best, bv = 0, None
-        for a in range(0, len(prov) - need + 1):
-            c = 0.5 * (prov[a][0] + prov[a + need - 1][1])
-            if bv is None or abs(c - ref) < bv - 1e-9:
-                bv, best = abs(c - ref), a
-        prov = prov[best:best + need]
+    s0, need, G = _stage_take(st, float(sp["T_seg"]), len(prov))
+    prov = prov[s0:s0 + need]
     out = []
     for j in range(0, len(prov), G):
         grp = prov[j:j + G]
         out.append((grp[0][0], grp[-1][1], grp))
-    return out[:N]
+    return out[:int(st["N"])]
 
 
 def _basis_cov(intervals, ref, scale, n_per=64):
@@ -177,6 +296,7 @@ def _basis_cov(intervals, ref, scale, n_per=64):
 
 def stage_gap_factors(plan, k, layout, guard=EDGE_GUARD_S):
     """Gap-aware factors of stage k: dict(kappa, L_eff, dof_miss, dof_full, amp, cov, n_seg_empty, ...)."""
+    assert_no_list_selection(plan)
     st = plan["stages"][k]
     sp = {s["id"]: s for s in plan["spectra"]}[st["spectra"]]
     dets = list(plan["data"]["detectors"])
@@ -196,25 +316,55 @@ def stage_gap_factors(plan, k, layout, guard=EDGE_GUARD_S):
     gF = np.zeros((3, 3))
     wS = wF = 0.0
     empty = 0
-    for (lo, hi, grp) in segs:
+    keep = _keep_fn(plan, sp, k, segs)    # keep mask: dropped (segment, detector) terms carry no dof / interval
+    if keep is not None:
+        from . import antenna_keep as _ak
+        _nk = _ak.kept_terms(plan, k)
+        keep_c = (int(st["select"]["dof"]) // _nk) if _nk else 2    # dof per kept term (2 / 4; 'f': 4 per segment)
+        if sp.get("antenna", "per_detector") == "f":
+            keep_c = 2      # gap law counts 2 per detector with data in the segment (= 4 with both detectors)
+    # certjoint part 'dof4': an fstat_seg segment (F-statistic, both detectors in one 4-dof statistic) with data
+    # from ONE detector still emits the full 4-dof 2F when that detector's antenna matrix over the segment's data is
+    # non-degenerate (fstat_seg.c: power segments active iff D > 1e-6 AB; COH_SEGCOMB assembles 2F from the summed
+    # A, B, C). Counted as 4 only with margin D / AB >= certjoint.DOF4_MIN_RATIO at the box sky (exact JKS patterns);
+    # otherwise the old 2 (per-detector providers fft_seg / sc_a / dib / h4 keep 2 per detector).
+    from . import certjoint as _cj
+    dof4 = (_cj.enabled("dof4") and sp.get("kind") == "fstat_seg" and keep is None and dof_seg_full >= 4
+            and (plan.get("box") or {}).get("sky") is not None)
+    for js, (lo, hi, grp) in enumerate(segs):
         cov_seg = 0.0
         ndet = 0
         ivs_all = []
+        sub_det = {}
         # power spectra: dof per provider segment and detector; complex/coherent: per stage segment
         if power and len(grp) > 1:
             for (a, b) in grp:
+                cov_d = {}
                 for X in dets:
-                    c, _ = _covered(ivs[X], a, b, guard)
+                    c, sb = _covered(ivs[X], a, b, guard)
                     if c > 0:
-                        dof_miss += 2
-        for X in dets:
+                        cov_d[X] = sb
+                if dof4 and len(cov_d) == 1 and _single_det_nondegenerate(plan, *next(iter(cov_d.items()))):
+                    dof_miss += 4
+                else:
+                    dof_miss += 2 * len(cov_d)
+        for d, X in enumerate(dets):
             c, sub = _covered(ivs[X], lo, hi, guard)
             cov_seg += c
+            if keep is not None and not keep(js, d):
+                continue
             ivs_all += sub
             if c > 0:
                 ndet += 1
+                sub_det[X] = sub
         if not (power and len(grp) > 1):
-            dof_miss += int(min(dof_seg_full, 2 * ndet))
+            if keep is None:
+                n_d = 2 * ndet
+                if dof4 and ndet == 1 and _single_det_nondegenerate(plan, *next(iter(sub_det.items()))):
+                    n_d = 4
+                dof_miss += int(min(dof_seg_full, n_d))
+            else:
+                dof_miss += keep_c * ndet
         if cov_seg <= 0:
             empty += 1
         C_tot += cov_seg
@@ -242,6 +392,52 @@ def stage_gap_factors(plan, k, layout, guard=EDGE_GUARD_S):
             "dof_full": dof_full, "dof_miss": int(dof_miss), "amp": amp, "n_seg": len(segs), "n_seg_empty": empty,
             "cov_min": float(min(cov_list)) if cov_list else 0.0, "cov_mean": float(np.mean(cov_list)) if cov_list else 0.0,
             "power_emit": power}
+
+
+_ND_CACHE = {}
+
+
+def _single_det_nondegenerate(plan, X, intervals):
+    """certjoint part 'dof4': True when detector X's antenna matrix (A, B, C) = sum over the covered intervals of
+    (a^2, b^2, ab) at the box sky has D / (A B) >= certjoint.DOF4_MIN_RATIO (midpoint sums on a 60 s grid, exact JKS
+    patterns as antenna_window; the margin is 1000x the executor's 1e-6 guard and >> the quadrature error)."""
+    from . import certjoint as _cj
+    from .antenna_ab import _patterns, _eval_ab
+    iv = [(float(a), float(b)) for a, b in intervals if b > a]
+    if not iv:
+        return False
+    sky = plan["box"]["sky"]
+    key = (X, float(sky["ra"]), float(sky["dec"]), tuple(iv))
+    hit = _ND_CACHE.get(key)
+    if hit is not None:
+        return hit
+    pats = _patterns([X], float(sky["ra"]), float(sky["dec"]), iv[0][0], iv[-1][1])
+    A = B = C = 0.0
+    for lo, hi in iv:
+        n = max(1, int(math.ceil((hi - lo) / 60.0)))
+        h = (hi - lo) / n
+        tau = lo + h * (np.arange(n) + 0.5)
+        a, b = _eval_ab(pats[X], tau)
+        A += h * float(np.dot(a, a)); B += h * float(np.dot(b, b)); C += h * float(np.dot(a, b))
+    ok = bool(A > 0.0 and B > 0.0 and (A * B - C * C) >= _cj.DOF4_MIN_RATIO * A * B)
+    if len(_ND_CACHE) > 100000:
+        _ND_CACHE.clear()
+    _ND_CACHE[key] = ok
+    return ok
+
+
+def _keep_fn(plan, sp, k, segs):
+    """kept(j, d) for stage segment j / detector d of a keep-masked per-detector power stage (one provider segment per
+    stage segment), None otherwise."""
+    if not sp.get("keep_mask") or sp.get("antenna", "per_detector") not in ("per_detector", "f"):
+        return None
+    if any(len(grp) != 1 for (_, _, grp) in segs):
+        raise NotImplementedError(f"stage {k}: keep_mask with T != T_seg")
+    from . import antenna_keep as _ak
+    _, kept = _ak.stage_keep(plan, k)
+    if kept.ndim == 1:            # antenna 'f': one entry per segment (all detectors)
+        return lambda j, d: bool(kept[j])
+    return lambda j, d: bool(kept[j, d])
 
 
 def plan_gap_factors(plan, layout, guard=EDGE_GUARD_S):

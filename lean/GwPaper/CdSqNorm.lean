@@ -2,7 +2,7 @@
 import GwPaper.CdDefs
 
 /-!
-# CdSqNorm: `‖cdG y‖² = ¼ ∫∫ cos(φ(s) - φ(t))` (package; U6 PROOFS Lemma C1)
+# CdSqNorm: `‖cdG y‖² = ¼ ∫∫ cos(φ(s) - φ(t))` (package; the U6 overlap-integral notes, Lemma C1)
 
 Mathematics: `‖z‖² = z · conj z`; `cdG y = ½ ∫ e^{iφ(s)} ds`, so
 `‖cdG y‖² = ¼ ∫∫ e^{i(φ(s) - φ(t))} ds dt`, which is real; its real part is `¼ ∫∫ cos(φ(s) - φ(t))`.

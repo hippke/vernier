@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: binary representation with the top bit first
 
 Sub-part Tg (group Ct), package `TgBinRep`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma FDMT-1 (`s = sum_j s_j 2^j`).
+Source: the R9 FDMT / coherent-block notes, Lemma FDMT-1 (`s = sum_j s_j 2^j`).
 
 ## Statement
 `s = Σ_{k<L} bit_{L-1-k}(s) 2^{L-1-k}` for `s < 2^L`.

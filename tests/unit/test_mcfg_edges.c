@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* MCFG (E5) edge-case unit tests: INCOH_DIRECT/child_batch lists on MULTI-COLUMN power spectra (ss_chain's sc_a
+/* Multi-column FFT-grid list path, edge-case unit tests: INCOH_DIRECT/child_batch lists on MULTI-COLUMN power spectra (ss_chain's sc_a
  * layout) through the FFT-grid list path (fg_mcol_list -> fg_incoh_direct_list per column + residual list on the
  * class strips), bit for bit against an in-test copy of the reference formula (split/carry bin, nearest column
  * ci = lookup(fd + fdd t, fdd) per segment, ascending-segment fp32 sum), AVX2 and scalar backends.
@@ -376,7 +376,7 @@ static void test_mcfg_lists(void) {
             vn_arena_release(a, mk);
         }
     }
-    /* large n_col edge cases (MCFG-DIRECT): n_col = 35 (e1550_smooth), 64, and 600 (> 512 dynamic bucket cap) */
+    /* large n_col edge cases (fused multi-column path): n_col = 35 (e1550_smooth), 64, and 600 (> 512 dynamic bucket cap) */
     {
         const int32_t big_cols[3] = {35, 64, 600};
         for (int ic = 0; ic < 3; ic++) {
@@ -424,6 +424,44 @@ static void test_mcfg_lists(void) {
         }
         free(sp.data);
         free(sp2.data);
+        vn_arena_release(a, mk);
+    }
+    /* Clustered early-bail test: n >= 512 with >50% changing templates clustered after constant templates
+     * (exercises Pass 0+1 early-bail ht[touched] cleanup, followed immediately by a constant-column call). */
+    {
+        sp_cfg cf;
+        memset(&cf, 0, sizeof cf);
+        cf.n_col = 128;
+        cf.cdfd = 0x1p-23;
+        cf.use_subbin = 1;
+        size_t mk = vn_arena_mark(a);
+        vn_segspectra sp = make_sp(a, 17, 64, pad, P, T_seg, &cf, 12345u);
+        double span_t = fabs(sp.t_mid[sp.n_seg - 1] - sp.t_mid[0]);
+        double d_col = fabs(sp.col_fd[1] - sp.col_fd[0]);
+        int64_t nn = 640;
+        L.n = nn;
+        if (L.cap < nn) {
+            L.cap = nn;
+            L.f = (double *)realloc(L.f, (size_t)nn * sizeof(double));
+            L.fd = (double *)realloc(L.fd, (size_t)nn * sizeof(double));
+            L.fdd = (double *)realloc(L.fdd, (size_t)nn * sizeof(double));
+        }
+        double df = 1.0 / (sp.T_seg * (double)sp.P);
+        for (int64_t i = 0; i < nn; i++) {
+            L.f[i] = sp.f_het + (double)(16 + (i % 8)) * df + 0.25 * df;
+            L.fd[i] = sp.col_fd[(int)(i % 64)];
+            /* 100% of odd i + 40% of even i change column: pre-screen (step=2, even i) sees 40%<=50% and enters
+             * Pass 0+1, then total 70%>50% triggers mid-loop early-bail ht[touched] cleanup! */
+            int chg = (i & 1) || ((i % 10) < 4);
+            L.fdd[i] = chg ? ((5.0 * d_col / span_t) * ((i & 2) ? 1.0 : -1.0)) : 0.0;
+        }
+        run_case(&sp, 17, &L, "clustered_early_bail_ht_cleanup");
+        n_cases++;
+        /* Immediately run an all-constant call on the same thread to verify ht[touched] was cleanly reset */
+        for (int64_t i = 0; i < nn; i++) L.fdd[i] = 0.0;
+        run_case(&sp, 17, &L, "post_early_bail_const_col");
+        n_cases++;
+        free(sp.data);
         vn_arena_release(a, mk);
     }
     printf("test_mcfg_edges: %d lists\n", n_cases);

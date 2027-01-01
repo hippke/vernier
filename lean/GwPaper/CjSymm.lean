@@ -4,7 +4,7 @@ import GwPaper.CjDefs
 /-!
 # CjSymm: symmetries of `|G|` and `cdV` (package)
 
-`|G(a,-b,c)| = |G(a,b,c)|` and `|G(-a,b,-c)| = |G(a,b,c)|` (U6 PROOFS §1: `s ↦ -s` and complex conjugation);
+`|G(a,-b,c)| = |G(a,b,c)|` and `|G(-a,b,-c)| = |G(a,b,c)|` (the U6 overlap-integral notes, §1: `s ↦ -s` and complex conjugation);
 `cdV` has the same symmetries. Used to reduce every statement to the quarter `b ≥ 0, c ≥ 0`.
 
 Plan.

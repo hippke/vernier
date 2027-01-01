@@ -5,7 +5,7 @@ import GwPaper.TgBernMgf
 # Tg: one-sided Bernstein inequality for independent sums
 
 Sub-part Tg (group Ct), package `TgBernstein`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S6/S6': `P(sum (E W_s - W_s) >= delta) <= exp(-delta^2/(2(V + b delta/3)))`.
+Source: the R8 segment-law notes, Lemma S6/S6': `P(sum (E W_s - W_s) >= delta) <= exp(-delta^2/(2(V + b delta/3)))`.
 
 ## Statement
 Independent bounded measurable `Y_s ≤ b` with `E Y_s = 0`, `Σ E Y_s² ≤ V`, `V > 0`, `b ≥ 0`, `δ ≥ 0`:

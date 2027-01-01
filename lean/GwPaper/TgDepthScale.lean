@@ -2,7 +2,7 @@
 import GwPaper.TgDefs
 
 /-!
-# Tg: scaling all stage non-centralities scales the depth (N3DIAG bound)
+# Tg: scaling all stage non-centralities scales the depth (depth-scaling bound)
 
 Sub-part Tg (group Ct), package `TgDepthScale`. Shared definitions: `TgDefs.lean`.
 Source: `frontier.jsonl` rows `recert.n3diag.method`: "bound: D_base sqrt(eta_min) (all stage lambdas scaled by eta_min <= their own factor)"; `am_capture.apply_to_model`.

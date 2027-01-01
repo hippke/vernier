@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* SEGSTRIP512 edge-case unit tests: the COH_SEGCOMB/rec fftgrid class-factored strip (fg_rec_subgrp8_strip_*) has an
+/* AVX-512 strip edge-case unit tests: the COH_SEGCOMB/rec fftgrid class-factored strip (fg_rec_subgrp8_strip_*) has an
  * AVX-512 accumulation + vectorised pre-rotation / split search selected at run time; VN_SEGSTRIP_ISA=avx2 forces the
  * AVX2 twin. Every case runs both and requires BIT-IDENTICAL statistics (1 and 4 threads), plus the scalar reference
  * within 5e-4 (as test_segcomb_fftgrid_edges):

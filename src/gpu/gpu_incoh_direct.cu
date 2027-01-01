@@ -2,7 +2,7 @@
  *
  * gpu_incoh_direct.cu -- CUDA implementation of INCOH_DIRECT:
  *   - Full-bank sliding sums (`cuda_slide4`):
- *       * integer unit-stride 4-classes/thread (`k_incoh_slide4`, G0 417 Gterms/s pattern)
+ *       * integer unit-stride 4-classes/thread (`k_incoh_slide4`, 417 Gterms/s pattern)
  *       * general integer-stride & fractional-stride coalesced sliding sums (`k_incoh_slide_frac4`,
  *         handling non-integer f-step like 1.08 bins at b1e20/b1e22 at full coalesced bandwidth!)
  *       * fused threshold + warp-aggregated compaction (`__ballot_sync` + single warp `atomicAdd`)
@@ -23,6 +23,16 @@
 #include <string.h>
 
 #include "gpu_internal.h"
+
+/* Switch: VERNIER_GPU_DEINT_GUARD=legacy -> the older de-interleave VRAM guard (read once). */
+static int id_deint_guard_legacy(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("VERNIER_GPU_DEINT_GUARD");
+        v = (e && strcmp(e, "legacy") == 0) ? 1 : 0;
+    }
+    return v;
+}
 extern "C" {
 #include "../bank/bank_internal.h"
 }
@@ -31,15 +41,21 @@ extern "C" {
 typedef struct {
     double t_mid;
     double u_s;
+    double col_fd_u;
     int64_t k0;
     int32_t s;
+    float t_mid_f;
+    float u_s_f;
+    float col_fd_u_f;
 } vn_id_act_seg_t;
 
 typedef struct {
     int32_t n_col;
     int32_t uniform_1d;
+    int32_t has_col_shift;
     double fd0;
     double inv_dfd;
+    double col_dfd;
     double inv_scale_fd;
     double inv_scale_fdd;
     const double *col_fd;
@@ -79,6 +95,19 @@ __device__ __forceinline__ int32_t id_col_find(const vn_id_col_lk_t *lk, double 
     return best;
 }
 
+__device__ __forceinline__ int32_t id_col_find_seg(const vn_id_col_lk_t *lk, double col_fd_u,
+                                                   double fd_loc, double fdd) {
+    if (lk->n_col <= 1 || !lk->col_fd) return 0;
+    if (!lk->has_col_shift) return id_col_find(lk, fd_loc, fdd);
+    if (lk->uniform_1d) {
+        int32_t ci = (int32_t)floor((fd_loc - lk->fd0) * lk->inv_dfd - col_fd_u + 0.5);
+        if (ci < 0) ci = 0;
+        if (ci >= lk->n_col) ci = lk->n_col - 1;
+        return ci;
+    }
+    return id_col_find(lk, fd_loc - col_fd_u * lk->col_dfd, fdd);
+}
+
 __device__ __forceinline__ void id_emit_warp(bool pass, int32_t cls_idx, int32_t k, float val,
                                              int32_t *d_nsurv, vn_id_surv_gpu_t *d_surv, int32_t max_surv) {
     unsigned mask = __ballot_sync(__activemask(), pass);
@@ -113,7 +142,7 @@ __global__ void k_incoh_prep_int(const vn_id_cls_desc_t *__restrict__ cls, int32
     for (int32_t m = threadIdx.x; m < M_act; m += blockDim.x) {
         const vn_id_act_seg_t S = aseg[m];
         double t = S.t_mid;
-        int32_t ci = id_col_find(&lk, C.fd + C.fdd * t, C.fdd);
+        int32_t ci = id_col_find_seg(&lk, S.col_fd_u, C.fd + C.fdd * t, C.fdd);
         double nu = fma(0.5 * t * t, C.fdd, fma(t, C.fd, C.f0));
         int64_t b = (int64_t)floor(nu * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
         row_base_out[(size_t)c * (size_t)M_act + (size_t)m] = (int64_t)((size_t)S.s * seg_stride + (size_t)ci * sp_stride);
@@ -190,7 +219,7 @@ void k_incoh_slide_small_u1(const SpT *__restrict__ sp_data, int64_t row_len,
         if (tid < M_act) {
             const vn_id_act_seg_t S = aseg[tid];
             double t = S.t_mid;
-            int32_t ci = id_col_find(&lk, C.fd + C.fdd * t, C.fdd);
+            int32_t ci = id_col_find_seg(&lk, S.col_fd_u, C.fd + C.fdd * t, C.fdd);
             double nu0 = fma(0.5 * t * t, C.fdd, fma(t, C.fd, C.f0));
             int64_t b = (int64_t)floor(nu0 * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
             int64_t rb = (int64_t)((size_t)S.s * seg_stride + (size_t)ci * sp_stride);
@@ -315,7 +344,7 @@ void k_incoh_slide_small_u1_all8(const SpT *__restrict__ sp_data, int64_t row_le
         const vn_id_cls_desc_t C = cls_pkg.c[c];
         const vn_id_act_seg_t S = aseg[m];
         double t = S.t_mid;
-        int32_t ci = id_col_find(&lk, C.fd + C.fdd * t, C.fdd);
+        int32_t ci = id_col_find_seg(&lk, S.col_fd_u, C.fd + C.fdd * t, C.fdd);
         double nu0 = fma(0.5 * t * t, C.fdd, fma(t, C.fd, C.f0));
         int64_t b = (int64_t)floor(nu0 * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
         int64_t rb = (int64_t)((size_t)S.s * seg_stride + (size_t)ci * sp_stride);
@@ -643,7 +672,7 @@ __global__ void k_incoh_prep_int_deint(const vn_id_cls_desc_t *__restrict__ cls,
     for (int32_t m = threadIdx.x; m < M_act; m += blockDim.x) {
         const vn_id_act_seg_t S = aseg[m];
         double t = S.t_mid;
-        int32_t ci = id_col_find(&lk, C.fd + C.fdd * t, C.fdd);
+        int32_t ci = id_col_find_seg(&lk, S.col_fd_u, C.fd + C.fdd * t, C.fdd);
         double nu0 = fma(0.5 * t * t, C.fdd, fma(t, C.fd, C.f0));
         int64_t bo = (int64_t)floor(nu0 * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
         int32_t r = (int32_t)(bo % (int64_t)q0_stride);
@@ -754,26 +783,35 @@ void k_incoh_slide4(const SpT *__restrict__ sp_data, int64_t row_len,
                 sh_ptr[e][j] = sp_data + (rb[m] + bo[m] + (int64_t)k_blk);
             }
             __syncthreads();
-            if (tid == 0) {
+            if (tid < 32) {
+                const unsigned lmask = (1u << tid) - 1u;
                 int32_t ns4 = 0, ns2 = 0, nd4 = 0;
-                for (int32_t jj = 0; jj < n_cur; jj++) {
-                    const SpT *p0 = sh_ptr[0][jj];
-                    const SpT *p1 = sh_ptr[1][jj];
-                    const SpT *p2 = sh_ptr[2][jj];
-                    const SpT *p3 = sh_ptr[3][jj];
-                    if (p0 == p1 && p2 == p3) {
-                        if (p0 == p2) {
-                            sh_s4_p[ns4++] = p0;
-                        } else {
-                            sh_s2_p0[ns2] = p0;
-                            sh_s2_p2[ns2] = p2;
-                            ns2++;
-                        }
-                    } else {
-                        sh_d4_idx[nd4++] = (uint8_t)jj;
+                for (int32_t off = 0; off < n_cur; off += 32) {
+                    int32_t jj = off + tid;
+                    bool vld = (jj < n_cur);
+                    const SpT *p0 = vld ? sh_ptr[0][jj] : NULL;
+                    const SpT *p1 = vld ? sh_ptr[1][jj] : NULL;
+                    const SpT *p2 = vld ? sh_ptr[2][jj] : NULL;
+                    const SpT *p3 = vld ? sh_ptr[3][jj] : NULL;
+                    bool pair = vld && (p0 == p1) && (p2 == p3);
+                    bool is_s4 = pair && (p0 == p2);
+                    bool is_s2 = pair && (p0 != p2);
+                    bool is_d4 = vld && !pair;
+                    unsigned m4 = __ballot_sync(0xFFFFFFFFu, is_s4);
+                    unsigned m2 = __ballot_sync(0xFFFFFFFFu, is_s2);
+                    unsigned md = __ballot_sync(0xFFFFFFFFu, is_d4);
+                    if (is_s4) sh_s4_p[ns4 + __popc(m4 & lmask)] = p0;
+                    if (is_s2) {
+                        int32_t idx = ns2 + __popc(m2 & lmask);
+                        sh_s2_p0[idx] = p0;
+                        sh_s2_p2[idx] = p2;
                     }
+                    if (is_d4) sh_d4_idx[nd4 + __popc(md & lmask)] = (uint8_t)jj;
+                    ns4 += __popc(m4);
+                    ns2 += __popc(m2);
+                    nd4 += __popc(md);
                 }
-                sh_cnt[0] = ns4; sh_cnt[1] = ns2; sh_cnt[2] = nd4;
+                if (tid == 0) { sh_cnt[0] = ns4; sh_cnt[1] = ns2; sh_cnt[2] = nd4; }
             }
             __syncthreads();
             const int32_t ns4 = sh_cnt[0], ns2 = sh_cnt[1], nd4 = sh_cnt[2];
@@ -867,6 +905,261 @@ void k_incoh_slide4(const SpT *__restrict__ sp_data, int64_t row_len,
                         if ((uint64_t)orig_idx < (uint64_t)row_len) { s += id_ldg(sp_data + rb[m] + j); hit++; }
                     }
                     s += (float)hit * fp16_centre;
+                }
+                id_emit_warp(s >= thr, cls_base + ci, k, s, d_nsurv, d_surv, max_surv);
+            }
+        }
+    }
+}
+
+/* ---- kernel 1b-u8: EXACT bit-identical uint8 4-bin SWAR screen tier + exact fp32 replay (CPU tier on GPU) ------- *
+ * Quantizes each float power x to q = floor(A * x) in [0..254] (power-of-2 A -> 0-ULP exact) with q = 255 for       *
+ * A*x >= 255 or NaN/+inf. The screen reads 8 consecutive bins per thread as two words from aligned                  *
+ * 32-bit loads + __funnelshift_r and sums them as 2x16-bit SWAR lanes (overflow-free for M_act <= 255). Every        *
+ * template passing the proven lower-bound screen threshold C (or hitting q == 255) is replayed in exact fp32         *
+ * (lane-contiguous, coalesced), yielding bit-identical survivors!                                                  */
+__global__ void k_incoh_quant_u8(const float *__restrict__ src, size_t n_elems, float A,
+                                 uint8_t *__restrict__ dst, int32_t *__restrict__ d_any_sat) {
+    size_t i = (size_t)blockIdx.x * (size_t)blockDim.x + (size_t)threadIdx.x;
+    if (i >= n_elems) return;
+    float x = __ldg(src + i);
+    uint8_t q;
+    if (x <= 0.0f) {
+        q = 0u;
+    } else {
+        float ax = A * x;
+        if (!(ax < 255.0f)) { /* handles ax >= 255.0f, +inf, and NaN */
+            q = 255u;
+            if (*d_any_sat == 0) *d_any_sat = 1;
+        } else {
+            q = (uint8_t)(int32_t)ax;
+        }
+    }
+    dst[i] = q;
+}
+
+/* Bytes 0, 2 (lo2) and 1, 3 (hi2) of q as two 16-bit lanes (one PRMT each). */
+__device__ __forceinline__ uint32_t id_lo2(uint32_t q) { return __byte_perm(q, 0u, 0x4240); }
+__device__ __forceinline__ uint32_t id_hi2(uint32_t q) { return __byte_perm(q, 0u, 0x4341); }
+
+/* p[0..3] -> q, p[4..7] -> Q from two (p 4-byte aligned) or three aligned 32-bit loads (reads at most 3 bytes past
+ * p + 7, inside the 64-byte padding of the u8 buffer). The shift is warp-uniform when lanes read p + 8 * lane. */
+__device__ __forceinline__ void id_ld8_u8(const uint8_t *p, uint32_t &q, uint32_t &Q) {
+    const uintptr_t a = (uintptr_t)p;
+    const uint32_t *w = (const uint32_t *)(a & ~(uintptr_t)3);
+    const unsigned sh = (unsigned)(a & 3u) * 8u;
+    const uint32_t w0 = __ldg(w), w1 = __ldg(w + 1);
+    if (sh == 0u) { q = w0; Q = w1; return; }
+    const uint32_t w2 = __ldg(w + 2);
+    q = __funnelshift_r(w0, w1, sh);
+    Q = __funnelshift_r(w1, w2, sh);
+}
+
+/* Nonzero iff some byte of q is 0xFF (saturated u8 bin). */
+__device__ __forceinline__ uint32_t id_has_ff(uint32_t q) {
+    const uint32_t t = ~q;
+    return (t - 0x01010101u) & ~t & 0x80808080u;
+}
+
+template <int CHECK_SAT>
+__global__ __launch_bounds__(128, 8)
+void k_incoh_slide4_u8(const uint8_t *__restrict__ sp_u8, const float *__restrict__ sp_f32, int64_t row_len,
+                       const vn_id_cls_desc_t *__restrict__ cls, int32_t n_cls, int32_t M_act,
+                       int swap_xy, int32_t cls_base, int32_t q0_deint, size_t sub_stride_deint,
+                       const int64_t *__restrict__ row_base, const int64_t *__restrict__ boff,
+                       const int32_t *__restrict__ klo_arr, const int32_t *__restrict__ khi_arr,
+                       uint32_t C_thr, float thr, int32_t *__restrict__ d_nsurv,
+                       vn_id_surv_gpu_t *__restrict__ d_surv, int32_t max_surv) {
+    __shared__ const uint8_t *sh_ptr[4][64];
+    __shared__ const uint8_t *sh_s4_p[64];
+    __shared__ const uint8_t *sh_s2_p0[64];
+    __shared__ const uint8_t *sh_s2_p2[64];
+    __shared__ uint8_t sh_d4_idx[64];
+    __shared__ int32_t sh_cnt[4];
+    const int tid = (int)threadIdx.x;
+    const int32_t c0 = 4 * (int32_t)(swap_xy ? blockIdx.x : blockIdx.y);
+    const int32_t k_blk = (int32_t)(swap_xy ? blockIdx.y : blockIdx.x) * 1024;
+    const int32_t k0 = k_blk + tid;
+
+    const int32_t c1 = c0 + 1, c2 = c0 + 2, c3 = c0 + 3;
+    const int32_t nk0 = (c0 < n_cls) ? cls[c0].nk_col : 0;
+    const int32_t nk1 = (c1 < n_cls) ? cls[c1].nk_col : 0;
+    const int32_t nk2 = (c2 < n_cls) ? cls[c2].nk_col : 0;
+    const int32_t nk3 = (c3 < n_cls) ? cls[c3].nk_col : 0;
+
+    const int blk_full4 = (c3 < n_cls) &&
+                          (k_blk >= klo_arr[c0] && k_blk + 1023 < khi_arr[c0]) &&
+                          (k_blk >= klo_arr[c1] && k_blk + 1023 < khi_arr[c1]) &&
+                          (k_blk >= klo_arr[c2] && k_blk + 1023 < khi_arr[c2]) &&
+                          (k_blk >= klo_arr[c3] && k_blk + 1023 < khi_arr[c3]);
+
+    if (blk_full4) {
+        const int64_t *rb0 = row_base + (size_t)c0 * (size_t)M_act;
+        const int64_t *rb1 = row_base + (size_t)c1 * (size_t)M_act;
+        const int64_t *rb2 = row_base + (size_t)c2 * (size_t)M_act;
+        const int64_t *rb3 = row_base + (size_t)c3 * (size_t)M_act;
+        const int64_t *bo0 = boff + (size_t)c0 * (size_t)M_act;
+        const int64_t *bo1 = boff + (size_t)c1 * (size_t)M_act;
+        const int64_t *bo2 = boff + (size_t)c2 * (size_t)M_act;
+        const int64_t *bo3 = boff + (size_t)c3 * (size_t)M_act;
+
+        /* Thread tid screens k = k_blk + 8 tid + {0..7} of each class (128 threads, 1024 bins): two words per
+         * row from two or three aligned 32-bit loads (id_ld8_u8) instead of eight byte loads, summed as 2 x 16-bit SWAR
+         * lanes (e: k+0 | k+2, o: k+1 | k+3, E/O the same for k+4..7; overflow-free for M_act <= 255). Same sums. */
+        uint32_t s0e = 0u, s1e = 0u, s2e = 0u, s3e = 0u, s0o = 0u, s1o = 0u, s2o = 0u, s3o = 0u;
+        uint32_t s0E = 0u, s1E = 0u, s2E = 0u, s3E = 0u, s0O = 0u, s1O = 0u, s2O = 0u, s3O = 0u;
+        uint32_t sat_all = 0u;
+
+        for (int32_t m0 = 0; m0 < M_act; m0 += 64) {
+            const int32_t n_cur = (M_act - m0 < 64) ? (M_act - m0) : 64;
+            for (int32_t t = tid; t < 256; t += 128) {
+                int32_t e = t >> 6;
+                int32_t j = t & 63;
+                if (j < n_cur) {
+                    int32_t m = m0 + j;
+                    const int64_t *rb = (e == 0) ? rb0 : ((e == 1) ? rb1 : ((e == 2) ? rb2 : rb3));
+                    const int64_t *bo = (e == 0) ? bo0 : ((e == 1) ? bo1 : ((e == 2) ? bo2 : bo3));
+                    sh_ptr[e][j] = sp_u8 + (rb[m] + bo[m] + (int64_t)k_blk);
+                }
+            }
+            __syncthreads();
+            if (tid < 32) {
+                const unsigned lmask = (1u << tid) - 1u;
+                int32_t ns4 = 0, ns2 = 0, nd4 = 0;
+                for (int32_t off = 0; off < n_cur; off += 32) {
+                    int32_t jj = off + tid;
+                    bool vld = (jj < n_cur);
+                    const uint8_t *p0 = vld ? sh_ptr[0][jj] : NULL;
+                    const uint8_t *p1 = vld ? sh_ptr[1][jj] : NULL;
+                    const uint8_t *p2 = vld ? sh_ptr[2][jj] : NULL;
+                    const uint8_t *p3 = vld ? sh_ptr[3][jj] : NULL;
+                    bool pair = vld && (p0 == p1) && (p2 == p3);
+                    bool is_s4 = pair && (p0 == p2);
+                    bool is_s2 = pair && (p0 != p2);
+                    bool is_d4 = vld && !pair;
+                    unsigned m4 = __ballot_sync(0xFFFFFFFFu, is_s4);
+                    unsigned m2 = __ballot_sync(0xFFFFFFFFu, is_s2);
+                    unsigned md = __ballot_sync(0xFFFFFFFFu, is_d4);
+                    if (is_s4) sh_s4_p[ns4 + __popc(m4 & lmask)] = p0;
+                    if (is_s2) {
+                        int32_t idx = ns2 + __popc(m2 & lmask);
+                        sh_s2_p0[idx] = p0;
+                        sh_s2_p2[idx] = p2;
+                    }
+                    if (is_d4) sh_d4_idx[nd4 + __popc(md & lmask)] = (uint8_t)jj;
+                    ns4 += __popc(m4);
+                    ns2 += __popc(m2);
+                    nd4 += __popc(md);
+                }
+                if (tid == 0) { sh_cnt[0] = ns4; sh_cnt[1] = ns2; sh_cnt[2] = nd4; }
+            }
+            __syncthreads();
+            const int32_t ns4 = sh_cnt[0], ns2 = sh_cnt[1], nd4 = sh_cnt[2];
+            if (ns4 > 0) {
+                uint32_t ve = 0u, vo = 0u, vE = 0u, vO = 0u;
+                #pragma unroll 4
+                for (int32_t u = 0; u < ns4; u++) {
+                    uint32_t q, Q;
+                    id_ld8_u8(sh_s4_p[u] + 8 * tid, q, Q);
+                    ve += id_lo2(q); vo += id_hi2(q); vE += id_lo2(Q); vO += id_hi2(Q);
+                    if constexpr (CHECK_SAT) sat_all |= id_has_ff(q) | id_has_ff(Q);
+                }
+                s0e += ve; s1e += ve; s2e += ve; s3e += ve; s0o += vo; s1o += vo; s2o += vo; s3o += vo;
+                s0E += vE; s1E += vE; s2E += vE; s3E += vE; s0O += vO; s1O += vO; s2O += vO; s3O += vO;
+            }
+            if (ns2 > 0) {
+                uint32_t v0e = 0u, v0o = 0u, v2e = 0u, v2o = 0u, v0E = 0u, v0O = 0u, v2E = 0u, v2O = 0u;
+                #pragma unroll 4
+                for (int32_t u = 0; u < ns2; u++) {
+                    uint32_t q0, Q0, q2, Q2;
+                    id_ld8_u8(sh_s2_p0[u] + 8 * tid, q0, Q0);
+                    id_ld8_u8(sh_s2_p2[u] + 8 * tid, q2, Q2);
+                    v0e += id_lo2(q0); v0o += id_hi2(q0); v0E += id_lo2(Q0); v0O += id_hi2(Q0);
+                    v2e += id_lo2(q2); v2o += id_hi2(q2); v2E += id_lo2(Q2); v2O += id_hi2(Q2);
+                    if constexpr (CHECK_SAT) sat_all |= id_has_ff(q0) | id_has_ff(Q0) | id_has_ff(q2) | id_has_ff(Q2);
+                }
+                s0e += v0e; s1e += v0e; s2e += v2e; s3e += v2e; s0o += v0o; s1o += v0o; s2o += v2o; s3o += v2o;
+                s0E += v0E; s1E += v0E; s2E += v2E; s3E += v2E; s0O += v0O; s1O += v0O; s2O += v2O; s3O += v2O;
+            }
+            #pragma unroll 1
+            for (int32_t u = 0; u < nd4; u++) {
+                int32_t jj = (int32_t)sh_d4_idx[u];
+                uint32_t q0, Q0, q1, Q1, q2, Q2, q3, Q3;
+                id_ld8_u8(sh_ptr[0][jj] + 8 * tid, q0, Q0);
+                id_ld8_u8(sh_ptr[1][jj] + 8 * tid, q1, Q1);
+                id_ld8_u8(sh_ptr[2][jj] + 8 * tid, q2, Q2);
+                id_ld8_u8(sh_ptr[3][jj] + 8 * tid, q3, Q3);
+                s0e += id_lo2(q0); s0o += id_hi2(q0); s0E += id_lo2(Q0); s0O += id_hi2(Q0);
+                s1e += id_lo2(q1); s1o += id_hi2(q1); s1E += id_lo2(Q1); s1O += id_hi2(Q1);
+                s2e += id_lo2(q2); s2o += id_hi2(q2); s2E += id_lo2(Q2); s2O += id_hi2(Q2);
+                s3e += id_lo2(q3); s3o += id_hi2(q3); s3E += id_lo2(Q3); s3O += id_hi2(Q3);
+                if constexpr (CHECK_SAT)
+                    sat_all |= id_has_ff(q0) | id_has_ff(Q0) | id_has_ff(q1) | id_has_ff(Q1) | id_has_ff(q2) |
+                               id_has_ff(Q2) | id_has_ff(q3) | id_has_ff(Q3);
+            }
+            if (m0 + 64 < M_act) __syncthreads();
+        }
+
+        const uint32_t qs[4][8] = {
+            {s0e & 0xFFFFu, s0o & 0xFFFFu, s0e >> 16, s0o >> 16, s0E & 0xFFFFu, s0O & 0xFFFFu, s0E >> 16, s0O >> 16},
+            {s1e & 0xFFFFu, s1o & 0xFFFFu, s1e >> 16, s1o >> 16, s1E & 0xFFFFu, s1O & 0xFFFFu, s1E >> 16, s1O >> 16},
+            {s2e & 0xFFFFu, s2o & 0xFFFFu, s2e >> 16, s2o >> 16, s2E & 0xFFFFu, s2O & 0xFFFFu, s2E >> 16, s2O >> 16},
+            {s3e & 0xFFFFu, s3o & 0xFFFFu, s3e >> 16, s3o >> 16, s3E & 0xFFFFu, s3O & 0xFFFFu, s3E >> 16, s3O >> 16}
+        };
+        uint32_t vmax = 0u;
+        #pragma unroll
+        for (int e = 0; e < 4; e++)
+            #pragma unroll
+            for (int b2 = 0; b2 < 8; b2++) vmax = max(vmax, qs[e][b2]);
+        bool hit_sat = CHECK_SAT && (sat_all != 0u);
+        if (__any_sync(0xFFFFFFFFu, (vmax >= C_thr) || hit_sat)) {
+            /* Replay lane-contiguously (coalesced fp32 loads): warp bin idx = r * 32 + lane belongs to lane idx / 8. */
+            const int64_t *rbs[4] = {rb0, rb1, rb2, rb3};
+            const int64_t *bos[4] = {bo0, bo1, bo2, bo3};
+            const int32_t kw = k_blk + 8 * (tid & ~31);
+            const int lane = tid & 31;
+            #pragma unroll
+            for (int e = 0; e < 4; e++) {
+                uint32_t cm = 0u;
+                #pragma unroll
+                for (int b = 0; b < 8; b++) cm |= ((qs[e][b] >= C_thr) || hit_sat) ? (1u << b) : 0u;
+                if (!__any_sync(0xFFFFFFFFu, cm != 0u)) continue;
+                const int64_t *rb = rbs[e];
+                const int64_t *bo = bos[e];
+                for (int r = 0; r < 8; r++) {
+                    const int idx = r * 32 + lane;
+                    const bool cand = (__shfl_sync(0xFFFFFFFFu, cm, idx >> 3) >> (idx & 7)) & 1u;
+                    const int64_t kk = (int64_t)(kw + idx);
+                    float sf = 0.0f;
+                    if (cand) {
+                        for (int32_t m = 0; m < M_act; m++) sf += __ldg(sp_f32 + rb[m] + bo[m] + kk);
+                    }
+                    id_emit_warp(cand && (sf >= thr), cls_base + c0 + e, kw + idx, sf, d_nsurv, d_surv, max_surv);
+                }
+            }
+        }
+    } else {
+        if (k0 >= nk0 && k0 >= nk1 && k0 >= nk2 && k0 >= nk3) return;
+        for (int u = 0; u < 8; u++) {
+            int32_t k = k0 + u * 128;
+            for (int e = 0; e < 4; e++) {
+                int32_t ci = c0 + e;
+                if (ci >= n_cls || k >= cls[ci].nk_col) continue;
+                const int64_t *rb = row_base + (size_t)ci * (size_t)M_act;
+                const int64_t *bo = boff + (size_t)ci * (size_t)M_act;
+                float s = 0.0f;
+                if (k >= klo_arr[ci] && k < khi_arr[ci]) {
+                    for (int32_t m = 0; m < M_act; m++) s += __ldg(sp_f32 + rb[m] + bo[m] + (int64_t)k);
+                } else {
+                    for (int32_t m = 0; m < M_act; m++) {
+                        int64_t j = bo[m] + (int64_t)k;
+                        int64_t orig_idx = j;
+                        if (q0_deint > 1) {
+                            int32_t r = (int32_t)(((size_t)rb[m] / sub_stride_deint) % (size_t)q0_deint);
+                            orig_idx = (int64_t)r + j * (int64_t)q0_deint;
+                        }
+                        if ((uint64_t)orig_idx < (uint64_t)row_len) s += __ldg(sp_f32 + rb[m] + j);
+                    }
                 }
                 id_emit_warp(s >= thr, cls_base + ci, k, s, d_nsurv, d_surv, max_surv);
             }
@@ -1018,7 +1311,7 @@ __global__ void k_incoh_prep_frac(const vn_id_cls_desc_t *__restrict__ cls, int3
     for (int32_t m = threadIdx.x; m < M_act; m += blockDim.x) {
         const vn_id_act_seg_t S = aseg[m];
         double t = S.t_mid;
-        int32_t ci = id_col_find(&lk, C.fd + C.fdd * t, C.fdd);
+        int32_t ci = id_col_find_seg(&lk, S.col_fd_u, C.fd + C.fdd * t, C.fdd);
         double nu0 = fma(0.5 * t * t, C.fdd, fma(t, C.fd, C.f0));
         int64_t rb = (int64_t)((size_t)S.s * seg_stride + (size_t)ci * sp_stride);
         double xb = nu0 * inv_df - S.u_s + 0.5 - (double)(S.k0 - (int64_t)pad_bins);
@@ -1415,6 +1708,44 @@ void k_incoh_child_gather_fast_2d(const SpT *__restrict__ sp_data, size_t seg_st
     else atomicAdd(stat_out + orig, sum);
 }
 
+/* Exact-guarded fp32 bin & column lookup for INCOH_DIRECT child gathers (0 fp64 in 99.9%+ of segs, bit-exact). */
+__device__ __forceinline__ int64_t id_bin_fast(const vn_id_act_seg_t &S, int64_t k0_anc, int64_t f_int,
+                                               float f_frac, float fd_inv_f, float hfdd_inv_f,
+                                               double f_inv, double fd_inv, double hfdd_inv, int32_t pad_bins) {
+    float tf = S.t_mid_f;
+    float df = fmaf(tf, fmaf(tf, hfdd_inv_f, fd_inv_f), f_frac - S.u_s_f + 0.5f);
+    float err = 4.0e-6f * (fabsf(tf * fd_inv_f) + fabsf(tf * tf * hfdd_inv_f) + 2.0f);
+    if (err < 0.25f) {
+        float fl_l = floorf(df - err), fl_h = floorf(df + err);
+        if (fl_l == fl_h) {
+            return f_int + (int64_t)fl_l + (k0_anc - S.k0) + (int64_t)pad_bins;
+        }
+    }
+    double t = S.t_mid;
+    double b_f = fma(t, fma(t, hfdd_inv, fd_inv), f_inv);
+    return (int64_t)floor(b_f - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
+}
+
+__device__ __forceinline__ int32_t id_col_fast(const vn_id_col_lk_t *lk, const vn_id_act_seg_t &S,
+                                               int use_fp_col, float col_a, float col_b,
+                                               double fd, double fdd) {
+    if (use_fp_col) {
+        float tf = S.t_mid_f;
+        float vc = fmaf(tf, col_b, col_a) - S.col_fd_u_f + 0.5f;
+        float cerr = 4.0e-5f * (fabsf(col_a) + fabsf(tf * col_b) + 2.0f);
+        if (cerr < 0.25f) {
+            float fl_l = floorf(vc - cerr), fl_h = floorf(vc + cerr);
+            if (fl_l == fl_h) {
+                int32_t ci = (int32_t)fl_l;
+                if (ci < 0) ci = 0;
+                if (ci >= lk->n_col) ci = lk->n_col - 1;
+                return ci;
+            }
+        }
+    }
+    return id_col_find_seg(lk, S.col_fd_u, fd + fdd * S.t_mid, fdd);
+}
+
 /* ---- kernel 2b-nofdd: hoisted col lookup + zero-fdd 2D/1D gather for gapped non-uniform segments (all_fdd_zero) -- */
 template <typename SpT>
 __global__ void k_incoh_child_gather_nofdd_2d(const SpT *__restrict__ sp_data, size_t seg_stride, size_t sp_stride,
@@ -1431,17 +1762,24 @@ __global__ void k_incoh_child_gather_nofdd_2d(const SpT *__restrict__ sp_data, s
     int32_t m1 = ((ch + 1) * M_act) / n_chunks;
     if (m0 >= m1) return;
 
-    int32_t orig = perm[pos];
+    int32_t orig = perm ? perm[pos] : (int32_t)pos;
     double f = lam_f[orig];
     double fd = lam_fd ? lam_fd[orig] : fd_const;
     int32_t ci = (lk.n_col <= 1) ? 0 : id_col_find(&lk, fd, 0.0);
     const SpT *col_base = sp_data + (size_t)ci * sp_stride;
+    const double f_inv = f * inv_df;
+    const double fd_inv = fd * inv_df;
+    const int64_t k0_anc = aseg[m0].k0;
+    const double x0_rel = f_inv - (double)k0_anc;
+    const double fl0 = floor(x0_rel);
+    const int64_t f_int = (int64_t)fl0;
+    const float f_frac = (float)(x0_rel - fl0);
+    const float fd_inv_f = (float)fd_inv;
     float sum = 0.0f;
     int32_t hit = 0;
     for (int32_t m = m0; m < m1; m++) {
         const vn_id_act_seg_t S = aseg[m];
-        double nu = fma(S.t_mid, fd, f);
-        int64_t idx = (int64_t)floor(nu * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
+        int64_t idx = id_bin_fast(S, k0_anc, f_int, f_frac, fd_inv_f, 0.0f, f_inv, fd_inv, 0.0, pad_bins);
         if ((uint64_t)idx < (uint64_t)row_len) {
             sum += id_ldg(col_base + (size_t)S.s * seg_stride + (size_t)idx);
             hit++;
@@ -1463,17 +1801,28 @@ __global__ void k_incoh_child_gather_1d(const SpT *__restrict__ sp_data, size_t 
                                         int64_t n_tpl, float fp16_centre, float *__restrict__ stat_out) {
     int64_t pos = (int64_t)blockIdx.x * (int64_t)blockDim.x + (int64_t)threadIdx.x;
     if (pos >= n_tpl) return;
-    int32_t orig = perm[pos];
+    int32_t orig = perm ? perm[pos] : (int32_t)pos;
     double f = lam_f[orig], fd = lam_fd[orig], fdd = lam_fdd[orig];
+    const double f_inv = f * inv_df;
+    const double fd_inv = fd * inv_df;
+    const double hfdd_inv = 0.5 * fdd * inv_df;
+    const int64_t k0_anc = aseg[0].k0;
+    const double x0_rel = f_inv - (double)k0_anc;
+    const double fl0 = floor(x0_rel);
+    const int64_t f_int = (int64_t)fl0;
+    const float f_frac = (float)(x0_rel - fl0);
+    const float fd_inv_f = (float)fd_inv;
+    const float hfdd_inv_f = (float)hfdd_inv;
     const int single_col = (lk.n_col <= 1);
+    const int use_fp_col = (!single_col && lk.uniform_1d) ? 1 : 0;
+    const float col_a = use_fp_col ? (float)((fd - lk.fd0) * lk.inv_dfd) : 0.0f;
+    const float col_b = use_fp_col ? (float)(fdd * lk.inv_dfd) : 0.0f;
     float sum = 0.0f;
     int32_t hit = 0;
     for (int32_t m = 0; m < M_act; m++) {
         const vn_id_act_seg_t S = aseg[m];
-        double t = S.t_mid;
-        int32_t ci = single_col ? 0 : id_col_find(&lk, fd + fdd * t, fdd);
-        double nu = fma(0.5 * t * t, fdd, fma(t, fd, f));
-        int64_t idx = (int64_t)floor(nu * inv_df - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
+        int32_t ci = single_col ? 0 : id_col_fast(&lk, S, use_fp_col, col_a, col_b, fd, fdd);
+        int64_t idx = id_bin_fast(S, k0_anc, f_int, f_frac, fd_inv_f, hfdd_inv_f, f_inv, fd_inv, hfdd_inv, pad_bins);
         if ((uint64_t)idx < (uint64_t)row_len) {
             sum += id_ldg(sp_data + (size_t)S.s * seg_stride + (size_t)ci * sp_stride + (size_t)idx);
             hit++;
@@ -1500,14 +1849,24 @@ void k_incoh_child_gather_2d(const SpT *__restrict__ sp_data, size_t seg_stride,
     if (m0 >= m1) return;
 
     const int valid = (pos < n_tpl) ? 1 : 0;
-    const int32_t orig = valid ? perm[pos] : 0;
+    const int32_t orig = valid ? (perm ? perm[pos] : (int32_t)pos) : 0;
     const double f = valid ? lam_f[orig] : 0.0;
     const double fd = valid ? lam_fd[orig] : 0.0;
     const double fdd = valid ? lam_fdd[orig] : 0.0;
     const double f_inv = f * inv_df;
     const double fd_inv = fd * inv_df;
     const double hfdd_inv = 0.5 * fdd * inv_df;
+    const int64_t k0_anc = aseg[m0].k0;
+    const double x0_rel = f_inv - (double)k0_anc;
+    const double fl0 = floor(x0_rel);
+    const int64_t f_int = (int64_t)fl0;
+    const float f_frac = (float)(x0_rel - fl0);
+    const float fd_inv_f = (float)fd_inv;
+    const float hfdd_inv_f = (float)hfdd_inv;
     const int single_col = (lk.n_col <= 1);
+    const int use_fp_col = (!single_col && lk.uniform_1d) ? 1 : 0;
+    const float col_a = use_fp_col ? (float)((fd - lk.fd0) * lk.inv_dfd) : 0.0f;
+    const float col_b = use_fp_col ? (float)(fdd * lk.inv_dfd) : 0.0f;
     float sum = 0.0f;
     int32_t hit = 0;
 
@@ -1519,9 +1878,7 @@ void k_incoh_child_gather_2d(const SpT *__restrict__ sp_data, size_t seg_stride,
             if (single_col) {
                 for (int32_t j = 0; j < n_cur; j++) {
                     const vn_id_act_seg_t S = sh_seg[j];
-                    double t = S.t_mid;
-                    double b_f = fma(t, fma(t, hfdd_inv, fd_inv), f_inv);
-                    int64_t idx = (int64_t)floor(b_f - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
+                    int64_t idx = id_bin_fast(S, k0_anc, f_int, f_frac, fd_inv_f, hfdd_inv_f, f_inv, fd_inv, hfdd_inv, pad_bins);
                     if ((uint64_t)idx < (uint64_t)row_len) {
                         sum += id_ldg(sp_data + (size_t)S.s * seg_stride + (size_t)idx);
                         hit++;
@@ -1530,10 +1887,8 @@ void k_incoh_child_gather_2d(const SpT *__restrict__ sp_data, size_t seg_stride,
             } else {
                 for (int32_t j = 0; j < n_cur; j++) {
                     const vn_id_act_seg_t S = sh_seg[j];
-                    double t = S.t_mid;
-                    int32_t ci = id_col_find(&lk, fd + fdd * t, fdd);
-                    double b_f = fma(t, fma(t, hfdd_inv, fd_inv), f_inv);
-                    int64_t idx = (int64_t)floor(b_f - S.u_s + 0.5) - S.k0 + (int64_t)pad_bins;
+                    int32_t ci = id_col_fast(&lk, S, use_fp_col, col_a, col_b, fd, fdd);
+                    int64_t idx = id_bin_fast(S, k0_anc, f_int, f_frac, fd_inv_f, hfdd_inv_f, f_inv, fd_inv, hfdd_inv, pad_bins);
                     if ((uint64_t)idx < (uint64_t)row_len) {
                         sum += id_ldg(sp_data + (size_t)S.s * seg_stride + (size_t)ci * sp_stride + (size_t)idx);
                         hit++;
@@ -1568,6 +1923,8 @@ static inline vn_status id_column(const vn_bank_tile *bank, const vn_box *box, c
 static void id_init_col_lk(vn_id_col_lk_t *lk, const vn_segspectra *sp, double *d_col_fd, double *d_col_fdd) {
     memset(lk, 0, sizeof *lk);
     lk->n_col = sp->n_col;
+    lk->has_col_shift = (sp->col_fd_u != NULL) ? 1 : 0;
+    lk->col_dfd = sp->col_dfd;
     lk->col_fd = d_col_fd;
     lk->col_fdd = d_col_fdd;
     if (sp->n_col <= 1 || !sp->col_fd) { lk->uniform_1d = 1; return; }
@@ -1679,6 +2036,9 @@ static uint64_t id_meta_sig(const vn_segspectra *sp, int32_t N) {
     if (sp->seg_active) h = id_fnv_mix(h, sp->seg_active, (size_t)sp->n_seg * sizeof(uint8_t));
     if (sp->col_fd) h = id_fnv_mix(h, sp->col_fd, (size_t)sp->n_col * sizeof(double));
     if (sp->col_fdd) h = id_fnv_mix(h, sp->col_fdd, (size_t)sp->n_col * sizeof(double));
+    h = id_fnv_mix(h, &sp->col_dfd, sizeof(sp->col_dfd));
+    if (sp->col_fd_u) h = id_fnv_mix(h, sp->col_fd_u, (size_t)sp->n_seg * sizeof(double));
+    else h = id_fnv_mix(h, NULL, 0);
     return h;
 }
 
@@ -1726,8 +2086,12 @@ static vn_status id_ensure_meta(const vn_segspectra *sp, int32_t N, cudaStream_t
             if (us != 0.0) all_u_zero = 0;
             h_aseg[M_act].t_mid = sp->t_mid[s];
             h_aseg[M_act].u_s = us;
+            h_aseg[M_act].col_fd_u = sp->col_fd_u ? sp->col_fd_u[s] : 0.0;
             h_aseg[M_act].k0 = ks;
             h_aseg[M_act].s = s;
+            h_aseg[M_act].t_mid_f = (float)sp->t_mid[s];
+            h_aseg[M_act].u_s_f = (float)us;
+            h_aseg[M_act].col_fd_u_f = (float)(sp->col_fd_u ? sp->col_fd_u[s] : 0.0);
             M_act++;
         }
     }
@@ -1872,12 +2236,13 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
     if (box && tile) {
         st = vn__region_make(bank, box, tile, 1, &reg);
         if (st != VN_OK) return st;
+        if (reg.cv) return VN_ENOTIMPL; /* the curved braking test is CPU-only (bank.c) */
         use_fast_reg = 1;
     }
     const int32_t reg_step = vn__is_parity(bank->kind) ? 2 : 1;
     const int is_a3star = (bank->kind == VN_BANK_A3STAR) ? 1 : 0;
 
-    if (use_fast_reg && high_vram && max_cls >= 65536 && lo[3] <= 0 && hi[3] > 0) {
+    if (use_fast_reg && max_cls >= 16384 && lo[3] <= 0 && hi[3] > 0) {
         int32_t c1_lo = (lo[1] > bank->lo[1]) ? lo[1] : bank->lo[1];
         int32_t c1_hi = (hi[1] < bank->hi[1]) ? hi[1] : bank->hi[1];
         int32_t c2_lo = (lo[2] > bank->lo[2]) ? lo[2] : bank->lo[2];
@@ -2109,25 +2474,26 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
         }
     }
 
-    /* Batch classes so per-class GPU tables stay bounded (larger batches + GPU-resident survivor accumulation on A100/H100) */
+    /* Batch classes so per-class GPU tables stay bounded */
     int64_t per_cls_bytes = (int64_t)M_act * 16 + 128;
-    int64_t tbl_cap = high_vram ? (256LL << 20) : (32LL << 20);
+    int64_t tbl_cap = high_vram ? (256LL << 20) : (64LL << 20);
     int64_t max_batch_cls = tbl_cap / (per_cls_bytes > 1 ? per_cls_bytes : 1);
     if (max_batch_cls < 64) max_batch_cls = 64;
-    if (max_batch_cls > (high_vram ? 65536 : 4096)) max_batch_cls = high_vram ? 65536 : 4096;
+    if (max_batch_cls > (high_vram ? 65536 : 16384)) max_batch_cls = high_vram ? 65536 : 16384;
 
-    /* High-VRAM GPU-resident survivor accumulator: appends all batch survivors directly into d_all_surv on GPU! */
+    /* GPU-resident survivor accumulator: appends all batch survivors directly into d_all_surv on GPU (VRAM-checked!) */
     vn_id_surv_gpu_t *d_all_surv = NULL;
     int64_t d_all_surv_cap = 0;
     int use_gpu_acc = 0;
 
-    if (high_vram && n_cls > 64 && n_cls <= (int64_t)INT32_MAX) {
+    if (n_cls > 64 && n_cls <= (int64_t)INT32_MAX) {
         size_t cls_all_b = (size_t)n_cls * sizeof(vn_id_cls_desc_t);
         size_t v_bud = vn_gpu_vram_budget(), v_used = vn_gpu_vram_used();
         size_t v_avail = (v_bud > v_used + (512ULL << 20)) ? (v_bud - v_used - (512ULL << 20)) : 0;
+        int64_t cap_max = high_vram ? 33554432 : 4194304;
         int64_t init_cap = (int64_t)(total_tpl / 128u);
         if (init_cap < 262144) init_cap = 262144;
-        if (init_cap > 33554432) init_cap = 33554432;
+        if (init_cap > cap_max) init_cap = cap_max;
         size_t init_surv_b = (size_t)init_cap * sizeof(vn_id_surv_gpu_t);
         if (gpu_cls_enum && d_cls_all_buf) {
             void *dp = NULL;
@@ -2176,8 +2542,21 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
         size_t elem_sz = use_fp16 ? sizeof(__half) : sizeof(float);
         size_t need_b = (size_t)sp->n_seg * (size_t)sp->n_col * (size_t)q0_stride * sub_s * elem_sz;
         size_t v_bud = vn_gpu_vram_budget(), v_used = vn_gpu_vram_used();
-        size_t v_avail = (v_bud > v_used + (512ULL << 20)) ? (v_bud - v_used - (512ULL << 20)) : 0;
-        if (need_b > 0 && need_b < v_avail / 3) {
+        /* De-interleave VRAM guard (default): d_sp_deint is freed right after the combine loop (before the survivor
+         * sort / materialisation); loop scratch needs <= 70 MiB on tight cards (<= 620 MiB on high_vram), so keep
+         * that headroom instead of dividing by 3. The chosen kernel only changes the fp32 summation order of the
+         * same terms (rounding class). VERNIER_GPU_DEINT_GUARD=legacy restores the older rule (avail/3 after a
+         * 512 MiB reserve, no early free). */
+        int ok_deint;
+        if (id_deint_guard_legacy()) {
+            size_t v_avail = (v_bud > v_used + (512ULL << 20)) ? (v_bud - v_used - (512ULL << 20)) : 0;
+            ok_deint = (need_b > 0 && need_b < v_avail / 3);
+        } else {
+            size_t loop_reserve = high_vram ? (768ULL << 20) : (160ULL << 20);
+            size_t v_avail = (v_bud > v_used + loop_reserve) ? (v_bud - v_used - loop_reserve) : 0;
+            ok_deint = (need_b > 0 && need_b <= v_avail);
+        }
+        if (ok_deint) {
             if (vn_gpu_alloc(need_b, &d_sp_deint) == VN_OK) {
                 d_sp_deint_bytes = need_b;
                 sub_stride_deint = sub_s;
@@ -2196,6 +2575,72 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
         }
     }
 
+    /* Exact bit-identical uint8 screen tier (GPU analogue of the CPU tier) for fp32 unit-stride / de-interleaved slide4! */
+    void *d_sp_u8 = NULL;
+    size_t d_sp_u8_bytes = 0;
+    int use_u8_screen = 0;
+    int32_t u8_any_sat = 0;
+    uint32_t u8_C = 0;
+    {
+        const char *u8_env = getenv("VERNIER_GPU_U8_SCREEN");
+        int u8_force = (u8_env && u8_env[0]) ? atoi(u8_env) : -1;
+        int want_u8 = (u8_force == 1) || (u8_force != 0 && total_tpl >= 2000000000ULL);
+        if (want_u8 && !use_fp16 && (q0_stride == 1 || use_deint) && M_act >= 4 && M_act <= 255 &&
+            thr > 0.0f && thr <= FLT_MAX && isfinite(thr)) {
+            double u_eps = ldexp(1.0, -24);
+            double g_hi = (double)(M_act - 1) * u_eps;
+            g_hi = g_hi / (1.0 - g_hi);
+            double a_lim1 = 40.0 * (double)M_act / (double)thr;
+            if (thr >= 32.0f && a_lim1 > 4.0) a_lim1 = 4.0; /* cap A <= 4.0 (sat >= 63.75) so normal 2F noise never saturates */
+            double a_lim2 = 60000.0 / (double)thr;
+            double a_lim = (a_lim1 < a_lim2) ? a_lim1 : a_lim2;
+            int e_pow = 0;
+            (void)frexp(a_lim, &e_pow);
+            e_pow -= 1;
+            if (e_pow > 40) e_pow = 40;
+            if (e_pow >= -120) {
+                double A_d = ldexp(1.0, e_pow);
+                double T_d = (A_d * (double)thr / (1.0 + g_hi)) * (1.0 - 1.0e-12);
+                double C_d = floor(T_d) - (double)M_act;
+                /* Require screen z-score >= 2.8 sigma above chi^2_{4*M_act} noise mean unless forced, so replays stay < 0.3%. */
+                double z_scr = ((double)thr - (double)M_act / A_d - 4.0 * (double)M_act) / sqrt(8.0 * (double)M_act);
+                int sel_ok = (u8_force == 1) || (z_scr >= 2.8);
+                if (sel_ok && C_d >= 1.0 && C_d <= 65000.0) {
+                    size_t n_u8_elems = use_deint
+                        ? ((size_t)sp->n_seg * (size_t)sp->n_col * (size_t)q0_stride * sub_stride_deint)
+                        : ((size_t)sp->n_seg * seg_stride);
+                    size_t u8_alloc = n_u8_elems + 64u;
+                    size_t v_bud = vn_gpu_vram_budget(), v_used = vn_gpu_vram_used();
+                    size_t loop_res = high_vram ? (512ULL << 20) : (160ULL << 20);
+                    size_t v_avail = (v_bud > v_used + loop_res) ? (v_bud - v_used - loop_res) : 0;
+                    if (n_u8_elems > 0 && u8_alloc <= v_avail && vn_gpu_alloc(u8_alloc, &d_sp_u8) == VN_OK) {
+                        void *d_sat_flag = NULL;
+                        if (vn_gpu_scratch_get(5, 64u, &d_sat_flag) == VN_OK) {
+                            d_sp_u8_bytes = u8_alloc;
+                            cudaMemsetAsync(d_sat_flag, 0, sizeof(int32_t), stream);
+                            const float *src_f32 = (const float *)(use_deint ? d_sp_deint : d_sp);
+                            unsigned gq = (unsigned)((n_u8_elems + 255u) / 256u);
+                            k_incoh_quant_u8<<<gq, 256, 0, stream>>>(
+                                src_f32, n_u8_elems, (float)A_d, (uint8_t *)d_sp_u8, (int32_t *)d_sat_flag);
+                            cudaMemcpyAsync(&u8_any_sat, d_sat_flag, sizeof(int32_t), cudaMemcpyDeviceToHost, stream);
+                            if (cudaStreamSynchronize(stream) == cudaSuccess) {
+                                u8_C = (uint32_t)C_d;
+                                use_u8_screen = 1;
+                            } else {
+                                cudaGetLastError();
+                                vn_gpu_free(d_sp_u8, d_sp_u8_bytes);
+                                d_sp_u8 = NULL; d_sp_u8_bytes = 0;
+                            }
+                        } else {
+                            vn_gpu_free(d_sp_u8, u8_alloc);
+                            d_sp_u8 = NULL;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     vn_id_surv_gpu_t stk_raw[512];
     vn_id_surv_gpu_t *raw_survs = stk_raw;
     int own_raw_survs = 0;
@@ -2203,6 +2648,10 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
     int32_t learned_max_surv = 0;
 
     auto cleanup_all = [&]() {
+        if (d_sp_u8) {
+            vn_gpu_free(d_sp_u8, d_sp_u8_bytes);
+            d_sp_u8 = NULL; d_sp_u8_bytes = 0;
+        }
         if (d_sp_deint) {
             vn_gpu_free(d_sp_deint, d_sp_deint_bytes);
             d_sp_deint = NULL; d_sp_deint_bytes = 0;
@@ -2422,7 +2871,26 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
                 dim3 grd = swap_xy ? dim3(gy, gx, 1) : dim3(gx, gy, 1);
                 const void *sp_ptr = use_deint ? d_sp_deint : d_sp;
                 int32_t q0_arg = use_deint ? q0_stride : 1;
-                if (use_fp16) {
+                if (use_u8_screen) {
+                    const int blk_u8 = 128; /* 8 bins per thread, 1024 bins per block */
+                    if (u8_any_sat) {
+                        k_incoh_slide4_u8<1><<<grd, blk_u8, 0, stream>>>(
+                            (const uint8_t *)d_sp_u8, (const float *)sp_ptr, row_len,
+                            (const vn_id_cls_desc_t *)d_cls, b_cls, M_act, swap_xy, cls_base_arg,
+                            q0_arg, sub_stride_deint,
+                            (const int64_t *)d_rb, (const int64_t *)d_bo_or_xb,
+                            (const int32_t *)d_klo, (const int32_t *)d_khi,
+                            u8_C, thr, d_nsurv, d_surv, cur_cap);
+                    } else {
+                        k_incoh_slide4_u8<0><<<grd, blk_u8, 0, stream>>>(
+                            (const uint8_t *)d_sp_u8, (const float *)sp_ptr, row_len,
+                            (const vn_id_cls_desc_t *)d_cls, b_cls, M_act, swap_xy, cls_base_arg,
+                            q0_arg, sub_stride_deint,
+                            (const int64_t *)d_rb, (const int64_t *)d_bo_or_xb,
+                            (const int32_t *)d_klo, (const int32_t *)d_khi,
+                            u8_C, thr, d_nsurv, d_surv, cur_cap);
+                    }
+                } else if (use_fp16) {
                     k_incoh_slide4<__half><<<grd, blk, 0, stream>>>(
                         (const __half *)sp_ptr, row_len, (const vn_id_cls_desc_t *)d_cls, b_cls, M_act, swap_xy, cls_base_arg,
                         q0_arg, sub_stride_deint,
@@ -2541,6 +3009,16 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
                 n_all_survs += h_nsurv;
             }
         }
+    }
+
+    /* Release the uint8 screen and de-interleaved spectrum copies before the survivor radix-sort scratch. */
+    if (d_sp_u8) {
+        vn_gpu_free(d_sp_u8, d_sp_u8_bytes);
+        d_sp_u8 = NULL; d_sp_u8_bytes = 0;
+    }
+    if (d_sp_deint && !id_deint_guard_legacy()) {
+        vn_gpu_free(d_sp_deint, d_sp_deint_bytes);
+        d_sp_deint = NULL; d_sp_deint_bytes = 0;
     }
 
     if (!out->stat || out->t.cap < n_all_survs) {
@@ -2794,7 +3272,7 @@ extern "C" vn_status vn_gpu_incoh_direct_full(const vn_combine_spec *spec, const
 static vn_status incoh_direct_list_launch_dev(const vn_combine_spec *spec, const vn_segspectra *sp,
                                               const double *d_f, const double *d_fd, const double *d_fdd,
                                               int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
-                                              float *d_stat, vn_counters *cnt, cudaStream_t stream) {
+                                              int already_sorted, float *d_stat, vn_counters *cnt, cudaStream_t stream) {
     const int32_t N = spec->N;
     const int64_t row_len = (int64_t)sp->n_bins + 2 * (int64_t)sp->pad_bins;
     const size_t seg_stride = (size_t)sp->n_col * (size_t)sp->stride;
@@ -2825,50 +3303,52 @@ static vn_status incoh_direct_list_launch_dev(const vn_combine_spec *spec, const
         return VN_OK;
     }
 
-    const int use_fast_gather = (all_fdd_zero && g_id_uniform) ? 1 : 0;
+    const int use_fast_gather = (all_fdd_zero && g_id_uniform && !lk.has_col_shift) ? 1 : 0;
     const int sm_cnt = vn_gpu_sm_count();
     const int use_1blk_sort = (n_tpl <= ((sm_cnt >= 64) ? 2048 : 8192)) ? 1 : 0;
     size_t stat_bytes = (size_t)n_tpl * sizeof(float);
     size_t key_bytes = (size_t)n_tpl * sizeof(uint64_t);
     size_t idx_bytes = (size_t)n_tpl * sizeof(int32_t);
 
-    size_t cub_tmp_bytes = 0;
-    size_t sort_buf_bytes = ((idx_bytes + 63u) & ~63u);
-    if (!use_1blk_sort) {
-        cub::DeviceRadixSort::SortPairs(NULL, cub_tmp_bytes, (uint64_t *)NULL, (uint64_t *)NULL,
-                                        (int32_t *)NULL, (int32_t *)NULL, (int)n_tpl, 0, 64, stream);
-        sort_buf_bytes = 2 * ((key_bytes + 15) & ~15u) + 2 * ((idx_bytes + 15) & ~15u) +
-                         ((cub_tmp_bytes + 63) & ~63u) + 128;
-    }
-    void *d_sort = NULL;
-    if ((st = vn_gpu_scratch_get(4, sort_buf_bytes, &d_sort)) != VN_OK) return st;
-
     const double *eff_fd = (use_fast_gather && all_fd_eq) ? NULL : d_fd;
     const unsigned blk = 256;
     unsigned gx = (unsigned)((n_tpl + blk - 1) / blk);
     int32_t *d_idx_out = NULL;
 
-    /* Step 1: GPU locality sort by (fd, f_bin) — single-block CUB for <= 8192, DeviceRadixSort for > 8192 */
-    if (use_1blk_sort) {
-        d_idx_out = (int32_t *)d_sort;
-        if (n_tpl <= 4096) {
-            k_incoh_child_block_sort<256, 16><<<1, 256, 0, stream>>>(
-                d_f, eff_fd, (int32_t)n_tpl, inv_df, k0_ref, sp->pad_bins, d_idx_out);
-        } else {
-            k_incoh_child_block_sort<512, 16><<<1, 512, 0, stream>>>(
-                d_f, eff_fd, (int32_t)n_tpl, inv_df, k0_ref, sp->pad_bins, d_idx_out);
+    /* Step 1: GPU locality sort by (fd, f_bin) — skipped when already_sorted==1 (children emitted in (c1,c2,c0) order!) */
+    if (!already_sorted) {
+        size_t cub_tmp_bytes = 0;
+        size_t sort_buf_bytes = ((idx_bytes + 63u) & ~63u);
+        if (!use_1blk_sort) {
+            cub::DeviceRadixSort::SortPairs(NULL, cub_tmp_bytes, (uint64_t *)NULL, (uint64_t *)NULL,
+                                            (int32_t *)NULL, (int32_t *)NULL, (int)n_tpl, 0, 64, stream);
+            sort_buf_bytes = 2 * ((key_bytes + 15) & ~15u) + 2 * ((idx_bytes + 15) & ~15u) +
+                             ((cub_tmp_bytes + 63) & ~63u) + 128;
         }
-    } else {
-        char *sp_p = (char *)d_sort;
-        uint64_t *d_keys_in  = (uint64_t *)sp_p; sp_p += ((key_bytes + 15) & ~15u);
-        uint64_t *d_keys_out = (uint64_t *)sp_p; sp_p += ((key_bytes + 15) & ~15u);
-        int32_t  *d_idx_in   = (int32_t *)sp_p;  sp_p += ((idx_bytes + 15) & ~15u);
-        d_idx_out            = (int32_t *)sp_p;  sp_p += ((idx_bytes + 15) & ~15u);
-        void     *d_cub_tmp  = (void *)sp_p;
-        k_incoh_child_keys<<<gx, blk, 0, stream>>>(
-            d_f, eff_fd, n_tpl, inv_df, k0_ref, sp->pad_bins, d_keys_in, d_idx_in);
-        cub::DeviceRadixSort::SortPairs(d_cub_tmp, cub_tmp_bytes, d_keys_in, d_keys_out,
-                                        d_idx_in, d_idx_out, (int)n_tpl, 0, 64, stream);
+        void *d_sort = NULL;
+        if ((st = vn_gpu_scratch_get(4, sort_buf_bytes, &d_sort)) != VN_OK) return st;
+
+        if (use_1blk_sort) {
+            d_idx_out = (int32_t *)d_sort;
+            if (n_tpl <= 4096) {
+                k_incoh_child_block_sort<256, 16><<<1, 256, 0, stream>>>(
+                    d_f, eff_fd, (int32_t)n_tpl, inv_df, k0_ref, sp->pad_bins, d_idx_out);
+            } else {
+                k_incoh_child_block_sort<512, 16><<<1, 512, 0, stream>>>(
+                    d_f, eff_fd, (int32_t)n_tpl, inv_df, k0_ref, sp->pad_bins, d_idx_out);
+            }
+        } else {
+            char *sp_p = (char *)d_sort;
+            uint64_t *d_keys_in  = (uint64_t *)sp_p; sp_p += ((key_bytes + 15) & ~15u);
+            uint64_t *d_keys_out = (uint64_t *)sp_p; sp_p += ((key_bytes + 15) & ~15u);
+            int32_t  *d_idx_in   = (int32_t *)sp_p;  sp_p += ((idx_bytes + 15) & ~15u);
+            d_idx_out            = (int32_t *)sp_p;  sp_p += ((idx_bytes + 15) & ~15u);
+            void     *d_cub_tmp  = (void *)sp_p;
+            k_incoh_child_keys<<<gx, blk, 0, stream>>>(
+                d_f, eff_fd, n_tpl, inv_df, k0_ref, sp->pad_bins, d_keys_in, d_idx_in);
+            cub::DeviceRadixSort::SortPairs(d_cub_tmp, cub_tmp_bytes, d_keys_in, d_keys_out,
+                                            d_idx_in, d_idx_out, (int)n_tpl, 0, 64, stream);
+        }
     }
 
     /* Step 2: Coalesced sorted gather */
@@ -2901,7 +3381,7 @@ static vn_status incoh_direct_list_launch_dev(const vn_combine_spec *spec, const
                 g_id_all_cont_s, g_id_s_start0, lk,
                 d_f, eff_fd, fd_const, d_idx_out, n_tpl, 0.0f, d_stat);
         }
-    } else if (all_fdd_zero) {
+    } else if (all_fdd_zero && !lk.has_col_shift) {
         const unsigned blk2 = 128;
         unsigned gx2 = (unsigned)((n_tpl + blk2 - 1) / blk2);
         int32_t n_chunks = 1;
@@ -2974,10 +3454,10 @@ static vn_status incoh_direct_list_launch_dev(const vn_combine_spec *spec, const
     return VN_OK;
 }
 
-extern "C" vn_status vn_gpu_incoh_direct_list_dev(const vn_combine_spec *spec, const vn_segspectra *sp,
-                                                  const double *d_f, const double *d_fd, const double *d_fdd,
-                                                  int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
-                                                  float *d_stat, vn_counters *cnt) {
+extern "C" vn_status vn_gpu_incoh_direct_list_dev_ex(const vn_combine_spec *spec, const vn_segspectra *sp,
+                                                     const double *d_f, const double *d_fd, const double *d_fdd,
+                                                     int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
+                                                     int already_sorted, float *d_stat, vn_counters *cnt) {
     if (!spec || !sp || n_tpl < 0 || (n_tpl > 0 && (!d_f || !d_fd || !d_fdd || !d_stat))) return VN_EINVAL;
     if (sp->emit != VN_EMIT_POWER || !sp->data || !sp->t_mid || sp->n_seg < spec->N) return VN_EINVAL;
     if (n_tpl == 0) return VN_OK;
@@ -2985,7 +3465,15 @@ extern "C" vn_status vn_gpu_incoh_direct_list_dev(const vn_combine_spec *spec, c
     if (st != VN_OK) return st;
     cudaStream_t stream = (cudaStream_t)vn_gpu_stream_compute();
     return incoh_direct_list_launch_dev(spec, sp, d_f, d_fd, d_fdd, n_tpl, all_fdd_zero, all_fd_eq, fd_const,
-                                        d_stat, cnt, stream);
+                                        already_sorted, d_stat, cnt, stream);
+}
+
+extern "C" vn_status vn_gpu_incoh_direct_list_dev(const vn_combine_spec *spec, const vn_segspectra *sp,
+                                                  const double *d_f, const double *d_fd, const double *d_fdd,
+                                                  int64_t n_tpl, int all_fdd_zero, int all_fd_eq, double fd_const,
+                                                  float *d_stat, vn_counters *cnt) {
+    return vn_gpu_incoh_direct_list_dev_ex(spec, sp, d_f, d_fd, d_fdd, n_tpl, all_fdd_zero, all_fd_eq, fd_const,
+                                           0, d_stat, cnt);
 }
 
 /* ---- public entry point 2: vn_gpu_incoh_direct_list (CUB GPU radix sort + coalesced child gather) --------------- */
@@ -3032,7 +3520,7 @@ extern "C" vn_status vn_gpu_incoh_direct_list(const vn_combine_spec *spec, const
         return VN_OK;
     }
 
-    const int use_fast_gather = (all_fdd_zero && g_id_uniform) ? 1 : 0;
+    const int use_fast_gather = (all_fdd_zero && g_id_uniform && !lk.has_col_shift) ? 1 : 0;
     const int need_fd_h2d = (!use_fast_gather || !all_fd_eq) ? 1 : 0;
     const int need_fdd_h2d = (!use_fast_gather) ? 1 : 0;
     const size_t h2d_bytes = (1u + (size_t)need_fd_h2d + (size_t)need_fdd_h2d) * d_al;
@@ -3062,7 +3550,7 @@ extern "C" vn_status vn_gpu_incoh_direct_list(const vn_combine_spec *spec, const
     }
 
     st = incoh_direct_list_launch_dev(spec, sp, d_f, d_fd, d_fdd, n_tpl, all_fdd_zero, all_fd_eq, fd_const,
-                                      (float *)d_stat, cnt, stream);
+                                      0, (float *)d_stat, cnt, stream);
     if (st != VN_OK) return st;
 
     if (pin_stat) {

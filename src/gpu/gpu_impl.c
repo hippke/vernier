@@ -98,6 +98,13 @@ int vn_gpu_has_cuda_impl(const char *kernel, const char *variant) {
 int vn_gpu_should_use_spectra(const vn_spectra_spec *spec) {
 #ifdef VN_HAVE_CUDA
     if (!spec) return 0;
+    /* antenna 'ab': CPU only; antenna 'f': cuda_sc_a (f32 power) */
+    if (spec->antenna != VN_ANT_PER_DETECTOR &&
+        !(spec->antenna == VN_ANT_F && spec->kind == VN_SPEC_SC_A && spec->emit == VN_EMIT_POWER)) return 0;
+    if (spec->keep_n > 0) return 0;                       /* term keep mask: CPU only */
+    if (spec->weight_n > 0) return 0;                     /* term weights: CPU only */
+    /* col_shift is supported by cuda_fstat_seg (the only spectra kind allowed by plan/spectra validation). */
+    if (spec->col_shift != VN_SHIFT_NONE && spec->kind != VN_SPEC_FSTAT_SEG) return 0;
     /* min_valid_frac is supported by cuda_fft_seg and cuda_sc_a (power mode); fail closed for any other kind. */
     if (spec->min_valid_frac > 0.0 &&
         ((spec->kind != VN_SPEC_FFT_SEG && spec->kind != VN_SPEC_SC_A) || spec->emit != VN_EMIT_POWER))
@@ -301,6 +308,13 @@ vn_status vn_gpu_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, con
     (void)d; (void)spec; (void)box; (void)tile; (void)arena; (void)out; (void)cnt;
     return VN_EBACKEND;
 }
+vn_status vn_gpu_prep_bandseries_opts(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                      const vn_tile_geom *tile, int has_t0, double t0_gps, int has_n,
+                                      int64_t n_samp, vn_arena *arena, vn_bandseries *out, vn_counters *cnt) {
+    (void)d; (void)spec; (void)box; (void)tile; (void)has_t0; (void)t0_gps; (void)has_n; (void)n_samp;
+    (void)arena; (void)out; (void)cnt;
+    return VN_EBACKEND;
+}
 vn_status vn_gpu_spec_fft_seg(const vn_spectra_spec *spec, const vn_bandseries *bs,
                               const vn_gpu_spec_geom *g, vn_segspectra *out, vn_counters *cnt) {
     (void)spec; (void)bs; (void)g; (void)out; (void)cnt;
@@ -345,6 +359,10 @@ vn_status vn_gpu_topk_hist(const float *stat, int64_t n, int64_t K, int32_t *idx
     return VN_EBACKEND;
 }
 vn_status vn_gpu_survivors_sort(vn_survivors *s, vn_arena *scratch) {
+    (void)s; (void)scratch;
+    return VN_EBACKEND;
+}
+vn_status vn_gpu_survivors_sort_dedup(vn_survivors *s, vn_arena *scratch) {
     (void)s; (void)scratch;
     return VN_EBACKEND;
 }

@@ -38,15 +38,32 @@ def _plan(ll, base_d, stage, cap):
     return Plan(ll, planmod.canonical_bytes(d)), d
 
 
+@pytest.mark.parametrize("follow", ["0", None])
 @pytest.mark.parametrize("stage,cap", [(0, {"per_tile": 2}), (1, {"per_cluster": 1})])
-def test_loud_injection_beyond_cap_is_a_flagged_candidate(ll, slice_base, stage, cap):
+def test_loud_injection_beyond_cap_is_a_flagged_candidate(ll, slice_base, stage, cap, follow, monkeypatch):
+    """follow "0": the old executor (declared members are never parents). Default (declare-follow): the
+    cluster is still reported as a declared candidate AND its loudest members keep searching, so the loud signal
+    also reaches the final stage as an ordinary (non-declared) candidate above the final threshold."""
+    if follow is None:
+        monkeypatch.delenv("VERNIER_DECLARE_FOLLOW", raising=False)
+    else:
+        monkeypatch.setenv("VERNIER_DECLARE_FOLLOW", follow)
     base_d, data, inj = slice_base
     plan, d = _plan(ll, base_d, stage, cap)
     r = execute_tile(ll, plan, data, 0, flags=ll.lib.VN_EXEC_UNCERTIFIED, nthreads=1, inject=inj)
     conf, c = r["conformance"], r["candidates"]
     K = len(d["stages"])
     assert conf["clusters_declared"][stage] > 0, "the cap did not overflow: test set-up"
-    assert conf["survivors"][K - 1] == 0, "the declared cluster must not have been followed"
+    if follow == "0":
+        assert conf["survivors"][K - 1] == 0, "the declared cluster must not have been followed"
+    else:
+        assert conf["survivors"][K - 1] > 0, "declare-follow: the loudest members must reach the final stage"
+        fin_rows = (c["flags"] & DECL) == 0
+        assert fin_rows.any()
+        j = int(np.flatnonzero(fin_rows)[np.argmax(c["stat"][fin_rows])])
+        assert c["stat"][j] >= d["stages"][K - 1]["select"]["x"]
+        assert abs(c["f"][j] - inj[0]["f"]) < 4.0 / d["stages"][K - 1]["T"]
+        assert np.isfinite(c["chain"][j]).all()
     decl = (c["flags"] & DECL) == DECL
     assert decl.any(), "declared cluster dropped silently (E-1)"
     i = int(np.flatnonzero(decl)[np.argmax(c["stat"][decl])])

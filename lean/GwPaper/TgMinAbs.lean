@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: smallest and largest |A| over an interval (the R9 audit notes, m2)
 
 Sub-part Tg (group Ct), package `TgMinAbs`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S5/S6 (intervals of `A_s` over a cell, `psi(max_I |A|)`, `e2(min_I |A|)`); the R9 audit notes, m2 (the minimum over the corners is not `min |A|` when the interval contains 0).
+Source: the R8 segment-law notes, Lemma S5/S6 (intervals of `A_s` over a cell, `psi(max_I |A|)`, `e2(min_I |A|)`); the R9 audit notes, m2 (the minimum over the corners is not `min |A|` when the interval contains 0).
 
 ## Statement
 For `A ∈ [lo, hi]`: `0 ≤ minAbs lo hi ≤ |A| ≤ maxAbs lo hi`; `minAbs lo hi = 0` when `lo ≤ 0 ≤ hi`.

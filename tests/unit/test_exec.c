@@ -148,7 +148,7 @@ static void test_example_plan(void) {
     struct { const char *from, *to; } muts[] = {
         {"\"vernier-plan/1\"", "\"vernier-plan/2\""},
         {"\"variant\": \"bcc\"", "\"variant\": \"cs_fdmt\""},
-        {"\"P\": 2", "\"P\": 3"},
+        {"\"P\": 2", "\"P\": 7"},   /* 3 is a valid 5-smooth P now */
         {"\"seed\": 4711", "\"seed\": -1"},
         {"\"G\": 90", "\"G\": 91"},
         {"\"x\": 90.0", "\"x\": \"90\""},

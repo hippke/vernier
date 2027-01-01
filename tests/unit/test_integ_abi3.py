@@ -202,8 +202,8 @@ def test_pure_twin_rect_bank_without_mu_is_named():
 
 
 def test_oversampling_up_to_64(ll):
-    """Spectra P in {1, 2, 4, 8, 16, 32, 64} in plan.py and the C decoder; 128 and 3 rejected."""
-    for P, ok in ((32, True), (64, True), (128, False), (3, False)):
+    """Spectra P = r 2^k <= 64 with r in {1, 3, 5, 9} (5-smooth P) in plan.py and the C decoder; 128 and 7 rejected."""
+    for P, ok in ((32, True), (64, True), (3, True), (128, False), (7, False)):
         p = mock_plan()
         p["spectra"][1]["P"] = P
         assert _decodes(ll, p) == (ok, ok), P

@@ -5,7 +5,7 @@ import GwPaper.ChSum
 /-!
 # Ch: Rice densities of the 2F field and the size bound at 130.73 (frozen interface)
 
-Source: U7 PROOFS Lemmas T1-T3 and Theorem T,
+Source: the U7 Kac-Rice notes, Lemmas T1-T3 and Theorem T,
 U11 Theorem T' (facet areas), U5 Lemma R2 (faces), audit m1/m2.
 -/
 

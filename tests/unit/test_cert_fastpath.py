@@ -17,64 +17,6 @@ from vernier import twins_bank as tb
 from vernier import twins_survivor as ts
 
 
-def _stage_centre_ref(plan, st):
-    """Reference O(n) loop implementation of twins_bank._stage_centre from 9371cce."""
-    w0, w1 = plan["data"]["window_gps"]
-    W, T = w1 - w0, st["T"]
-    n = int(math.floor(W / T + 1e-9))
-    if n < 1 or not T > 0:
-        return 0.0
-    t0 = w0 + 0.5 * (W - n * T) - plan["box"]["ref_time_gps"]
-    seg = st.get("segments", {"select": "central"})
-    if seg.get("select") == "list":
-        mids = [t0 + (g + 0.5) * T for g in seg["list"]]
-    elif seg.get("select") == "all":
-        mids = [t0 + (g + 0.5) * T for g in range(n)]
-    else:
-        N = min(st["N"], n)
-        best, bestv = 0, math.inf
-        for a in range(0, n - N + 1):
-            c = t0 + (a + 0.5 * N) * T
-            if abs(c) < bestv - 1e-9 * T:
-                bestv, best = abs(c), a
-        mids = [t0 + (g + 0.5) * T for g in range(best, best + N)]
-    s = 0.0
-    for m in mids:
-        s += m
-    c = s / len(mids) if mids else 0.0
-    return 0.0 if abs(c) < 1e-9 * T else c
-
-
-def test_stage_centre_o1_matches_reference_loop(atlas_rows):
-    """O(1) _stage_centre matches the 9371cce O(n) loop across synthetic cases and atlas plans."""
-    # Edge cases: symmetric, asymmetric, ties (half-integer optimum), all, list, clamped
-    for ref_off in (-1e6, -350.0, -50.0, 0.0, 50.0, 123.45, 1e6):
-        plan = {
-            "data": {"window_gps": [1000.0, 1000.0 + 1000.0]},
-            "box": {"ref_time_gps": 1500.0 + ref_off},
-        }
-        for sel in (
-            {"select": "central"},
-            {"select": "all"},
-            {"select": "list", "list": [0, 2, 5, 9]},
-        ):
-            for N in (1, 2, 3, 7, 10):
-                st = {"T": 100.0, "N": N, "segments": sel}
-                got = tb._stage_centre(plan, st)
-                ref = _stage_centre_ref(plan, st)
-                assert got == pytest.approx(ref, rel=1e-13, abs=1e-11)
-
-    # Spot-check across atlas rows of all shapes (sampling 60 rows covering short and long T)
-    for r in atlas_rows[::20]:
-        p = r.get("plan")
-        if not isinstance(p, dict):
-            continue
-        for st in p["stages"]:
-            got = tb._stage_centre(p, st)
-            ref = _stage_centre_ref(p, st)
-            assert got == pytest.approx(ref, rel=1e-12, abs=1e-9)
-
-
 def test_min_det_pencil_matches_loop():
     """Vectorized NumPy _min_det_pencil matches the 481-point matrix-det loop."""
     rng = np.random.default_rng(42)

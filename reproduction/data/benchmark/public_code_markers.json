@@ -1,0 +1,78 @@
+{
+ "created": "2026-12-18",
+ "reimplemented": {
+  "viterbi": {
+   "key": "Viterbi HMM",
+   "label": "Viterbi HMM (O4a)",
+   "D90": 8.918559997920019,
+   "core_h": 1.0372185519752952,
+   "source_kind": "retimed_cpu10",
+   "method": "DIRECT CPU 10 re-timing of xdd480 acc.c (1.1211 s/box x 2283) + CPU 10 ACCT pass (12.58 ns/sample)"
+  },
+  "fh": {
+   "key": "BSD FrequencyHough",
+   "label": "BSD FrequencyHough (re-implemented)",
+   "D90": 43.55676852210226,
+   "core_h": 2224.4676197060444,
+   "source_kind": "retimed_cpu10",
+   "method": "DIRECT CPU 10 re-timing of x0afd1 gwk.c (13.290 s/box x b-ratio) + CPU 10 ACCT pass"
+  },
+  "viterbi_b": 79347118342629.39,
+  "fh_b": 6.3684897524940856e+16
+ },
+ "markers": [
+  {
+   "key": "Viterbi (public code)",
+   "fig2_core_h": 19.457531776666478,
+   "fig2_core_h_as_published": 3037.9636714162793,
+   "D90": 9.085044010362793,
+   "fig1_b": 1488499288407830.2,
+   "fig1_b_as_published": 2.324039253804418e+17,
+   "method": "LALSuite 8.0.2 F-statistic per Tdrift chunk (DemodBest, CFSv2 default) on CPU 10 + cjs_gpu CUDA Viterbi on RTX 5060 (GPU part 0.48 s of 30.7 s per T2 box). Figure box: 1.7e+07 chunks x 0.627 s fixed + 9.33e+10 cells x 739 ns. Fig. 1: time converted at the re-implementation's b/ns (no callgrind for LAL).",
+   "t2": {
+    "A1_pub_s": 340.7174640959129,
+    "A1_resamp_s": 855.1649313389789,
+    "A2_lib_s": 30.195782381808385,
+    "vit_exe_s": 23.719476904021576,
+    "vit_gpu_s": 0.4838682403564453,
+    "B_reimpl_s": 2.639867184916511,
+    "ccall0_s": 0.6270175627490971,
+    "c_cell_pub_ns": 2107.1157960130454,
+    "c_cell_lib_ns": 738.563444656955,
+    "ratio_lib_over_reimpl": 11.62166445246188,
+    "ratio_pub_over_reimpl": 138.05124101781666,
+    "D90_off": 48.39361573683599,
+    "D90_re": 47.50679963387685
+   }
+  },
+  {
+   "key": "FrequencyHough (public code, CPU)",
+   "fig2_core_h": 18622.043057536594,
+   "D90": 45.061992359591386,
+   "fig1_b": 5.331356111090403e+17,
+   "method": "gpu-frequencyhough 2.0 NPsearch.frequencyHough (NumPy, CPU 10) in place of fh_hough2; x0afd1 pass, peakmap and candidate code; map identical to ours to 4e-3 counts at its own grid phase; D90 from its own 100 noise boxes and 400 windows (x 1.035 of the re-implemented D90) [meas]. Hough C1/C2 = 9.08 (CPU 10 A/B). Fig. 1 converted at the re-implementation's b/ns.",
+   "t2": {
+    "C1_np_s": 153.65906677697785,
+    "C2_ours_s": 16.921208777464926,
+    "gpu_tf_s": 15.096144451992586,
+    "ratio_np": 9.08085638548563,
+    "ratio_gpu": 0.8921433835209872,
+    "D90_off": 45.687694305866046,
+    "D90_re": 44.16156989484745,
+    "ratio_full_np": 8.371460610425713,
+    "ratio_full_gpu": 0.9016118141417686
+   }
+  },
+  {
+   "key": "FrequencyHough (public code, GPU)",
+   "fig2_core_h": 2005.6062861027885,
+   "D90": 45.061992359591386,
+   "fig1_b": null,
+   "method": "TF2search.frequencyHough (TensorFlow 2.22 + XLA, float32) on RTX 5060, GPU wall; peakmap/cand on CPU",
+   "t2": {
+    "gpu_tf_s": 15.096144451992586,
+    "ratio_gpu": 0.8921433835209872
+   }
+  }
+ ]
+}

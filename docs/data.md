@@ -75,8 +75,19 @@ Vernier follows the LAL SFT convention $\mathbb{E}[|X_k|^2] = T_{\mathrm{sft}} S
 single-sided amplitude spectral density (ASD) in $\mathrm{Hz}^{-1/2}$.
 
 - **`noise="running_median"`** (default when `sqrt_sn` is omitted): estimates $S_n$ per SFT and frequency bin from a
-  running median of $|X_k|^2$ (default window 101 bins) divided by the LAL median-to-mean bias factor. Use this for
-  real detector data.
+  running median of $|X_k|^2$ (default window 101 bins). Use this for real detector data. The plan key
+  `prep.median_bias` selects the estimator:
+  - `"unbiased"` (default for running-median plans): the lower median of the window's other bins (the bin itself left
+    out), scaled by the exact order-statistic factor $1/\mathbb{E}[1/X_{(q:W-1)}]$ and a small correction for the
+    correlation of the per-SFT weight with the whitened powers. The statistic scale in Gaussian noise is
+    $0.9995 \pm 0.0007$, on 18 line-free O4a bands $0.9997$ (band scatter 0.0014).
+  - `"lal"`: the conventional median of the window including the bin, divided by the LAL median-to-mean bias. Its
+    statistic is $\approx 1.0115$ times too large (Jensen, self-inclusion, weight correlation), which raises the
+    false-alarm probability of a fixed coherent threshold by 1.3-1.6x (N = 1) to 2-3x (N = 47 segments). Set it only
+    to reproduce runs made before the default change.
+
+  The key has no effect with `noise="known"`; `vernier.plan_search(..., median_bias=...)` writes it into
+  running-median plans.
 - **`noise="known"`** (default when `sqrt_sn` is provided): divides by the supplied per-detector (or per-SFT) ASD floor.
   Required for stationary-noise pre-run certificates.
 
@@ -106,6 +117,23 @@ print("Layout hash changes with masks:", data.layout_sha256 != masked.layout_sha
 
 Masked bins are zeroed in the detector frame before barycentring. Masks are hashed into `data.layout_sha256`, so
 changing a mask invalidates any certificate computed for a different mask set.
+
+Two consequences matter for real data:
+
+- **Injections.** `inject=` / `vernier.inject` add the signal to the prepared (whitened, masked) band series with a
+  band-averaged amplitude: exact for `noise="known"` without masks, but the signal part inside masked bins is not
+  removed and the running-median whitening is not applied to it. For masked or running-median data, add the signal to
+  the SFT bins instead (`vernier.sftinject`: `read_band_arrays`, `SFTInjector(...).inject(injections)`, then run on
+  `Data.from_arrays` / a `source: arrays` data set without `inject=`); this is what a real signal sees.
+- **Noise normalisation.** Zeroed bins lower the noise of every template whose track crosses a mask, so these templates
+  run below the design false-alarm rate and lose detection probability (strongly in semi-coherent stages). The plan
+  key `prep.mask_fill = "noise"` (`vernier.plan_search(..., mask_fill="noise")`; CPU and GPU prep) fills masked bins
+  with deterministic unit-variance Gaussian noise, a function of the plan's `rng.seed`, the detector, the SFT start and
+  the bin (the same value in every tile, run and backend), which restores the unit-noise normalisation; the signal
+  inside masked bins stays removed. Use it consistently for the search and its upper-limit injections. Default:
+  `"zero"` (zero fill, unchanged); without masks both settings give identical results. The research switches
+  `VERNIER_MASK_FILL` / `VERNIER_MASK_FILL_SEED` were replaced by the plan key; a run that still sets one of them is
+  refused.
 
 ## Barycentring timing tables
 

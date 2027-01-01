@@ -1,0 +1,249 @@
+{
+  "schema": "vernier-plan/1",
+  "meta": {
+    "shape": "sc_bcc",
+    "family": "N4:SC-BCC",
+    "source": "N4_adapter",
+    "Tp_d": 236.95833333333334,
+    "nseg": 144,
+    "children_expected": {
+      "1": 71.039704,
+      "2": 138.706685,
+      "3": 6026.299628
+    },
+    "plan_fix": {
+      "version": 2,
+      "cap_size_share": 0.05,
+      "basis": [
+        "stage0",
+        "pair(0->1)",
+        "pair(0->2)",
+        "pair(0->3)"
+      ],
+      "cap_eps": 7.326007326007327e-06
+    }
+  },
+  "box": {
+    "sky": {
+      "ra": 2.3213897160254913,
+      "dec": -0.808053506715697
+    },
+    "ref_time_gps": 1379215818.0,
+    "f": [
+      80.0,
+      100.0
+    ],
+    "fd": {
+      "rule": "range",
+      "lo": -4.5924764947868046e-09,
+      "hi": 0.0
+    },
+    "fdd": {
+      "rule": "range",
+      "lo": 0.0,
+      "hi": 1.8454485310773133e-18
+    },
+    "rect_at_fmax": true,
+    "pad": "R2"
+  },
+  "data": {
+    "window_gps": [
+      1368975618.0,
+      1389456018.0
+    ],
+    "T_read": 20480400.0,
+    "T_sft": 1800.0,
+    "detectors": [
+      "H1",
+      "L1"
+    ],
+    "layout_sha256": null,
+    "noise": "running_median",
+    "line_mask_sha256": null
+  },
+  "prep": {
+    "resampler": {
+      "kind": "wls",
+      "taps": 12
+    },
+    "fs_over_band": 1.25,
+    "dechirp": "tile_centre",
+    "merge_detectors": true,
+    "tile": {
+      "df_hz": 0.2808,
+      "halo_hz": "auto"
+    }
+  },
+  "spectra": [
+    {
+      "id": "fine",
+      "kind": "fstat_seg",
+      "emit": "complex",
+      "T_seg": 118115.3173350255,
+      "segments": {
+        "select": "central",
+        "count": 173
+      },
+      "P": 4,
+      "cols": {
+        "fd": 65,
+        "fdd": 1
+      },
+      "pad_bins": 4,
+      "subbin_shift": "none",
+      "storage": "f32"
+    },
+    {
+      "id": "coarse",
+      "kind": "fstat_seg",
+      "emit": "power",
+      "T_seg": 236230.634670051,
+      "segments": {
+        "select": "central",
+        "count": 86
+      },
+      "P": 8,
+      "cols": {
+        "fd": 129,
+        "fdd": 1
+      },
+      "pad_bins": 2,
+      "subbin_shift": "none",
+      "storage": "f32"
+    }
+  ],
+  "stages": [
+    {
+      "k": 0,
+      "T": 236230.634670051,
+      "L": 20315834.581624385,
+      "N": 86,
+      "spectra": "coarse",
+      "combine": {
+        "kind": "INCOH_DIRECT",
+        "variant": "bcc"
+      },
+      "bank": {
+        "kind": "a3star",
+        "metric": "semi",
+        "mu": 0.25049788839263243,
+        "shift": "uniform_cell",
+        "rng_stream": 0,
+        "f_stride_q0": 3,
+        "contraction": 0.759702384
+      },
+      "select": {
+        "kind": "chi2_tail",
+        "dof": 344,
+        "q": 0.00014923139992464269,
+        "x": 447.001728,
+        "cap": {
+          "per_tile": 103886216746423,
+          "overflow": "declare"
+        }
+      }
+    },
+    {
+      "k": 1,
+      "T": 472461.269340102,
+      "L": 20315834.581624385,
+      "N": 43,
+      "spectra": "fine",
+      "combine": {
+        "kind": "COH_SEGCOMB",
+        "variant": "rec",
+        "G": 4
+      },
+      "bank": {
+        "kind": "children",
+        "lattice": "a3star",
+        "metric": "semi",
+        "mu": 0.14283109456744458,
+        "shift": "uniform_cell",
+        "enclosure": "minkowski_ellipsoid",
+        "m_max": 147,
+        "rng_stream": 1
+      },
+      "select": {
+        "kind": "chi2_tail",
+        "dof": 172,
+        "q": 8.240067523789494e-07,
+        "x": 275.942343,
+        "cap": {
+          "per_cluster": 52445109165495,
+          "overflow": "declare"
+        }
+      }
+    },
+    {
+      "k": 2,
+      "T": 1299268.4906852804,
+      "L": 19489027.360279206,
+      "N": 15,
+      "spectra": "fine",
+      "combine": {
+        "kind": "COH_SEGCOMB",
+        "variant": "rec",
+        "G": 11
+      },
+      "bank": {
+        "kind": "children",
+        "lattice": "a3star",
+        "metric": "semi",
+        "mu": 0.0780769205580615,
+        "shift": "uniform_cell",
+        "enclosure": "minkowski_ellipsoid",
+        "m_max": 252,
+        "rng_stream": 2
+      },
+      "select": {
+        "kind": "chi2_tail",
+        "dof": 60,
+        "q": 3.86439218677207e-11,
+        "x": 160.738251,
+        "cap": {
+          "per_cluster": 516693847351,
+          "overflow": "declare"
+        }
+      }
+    },
+    {
+      "k": 3,
+      "T": 20433949.89895941,
+      "L": 20433949.89895941,
+      "N": 1,
+      "spectra": "fine",
+      "combine": {
+        "kind": "COH_SEGCOMB",
+        "variant": "rec",
+        "G": 173
+      },
+      "bank": {
+        "kind": "children",
+        "lattice": "a3star",
+        "metric": "coh",
+        "mu": 0.025192856460952335,
+        "shift": "uniform_cell",
+        "enclosure": "minkowski_ellipsoid",
+        "m_max": 9072,
+        "rng_stream": 3
+      },
+      "select": {
+        "kind": "union_final",
+        "dof": 4,
+        "alpha": 0.0004395604395604396,
+        "x": 110.93489799980904
+      }
+    }
+  ],
+  "rng": {
+    "seed": 4711,
+    "generator": "philox4x32-10"
+  },
+  "cost": {
+    "price_set": "local-bench-002dd69e937e-2026-12-21",
+    "objective": "wall_s",
+    "budget": 1000000000000.0,
+    "max_ram_bytes": 36507222016
+  }
+}

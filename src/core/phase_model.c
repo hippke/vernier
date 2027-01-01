@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* BINARY B0: exported wrappers of the inline phase model (vernier/phase_model.h) for the Python twin and tests
+/* Exported wrappers of the inline phase model (vernier/phase_model.h) for the Python twin and tests
  * (python/vernier/phase_model.py, tests/unit/test_phase_model.py). Not part of the frozen ABI (vn_x_ prefix). */
 #include "vernier/phase_model.h"
 

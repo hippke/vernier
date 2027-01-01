@@ -8,7 +8,7 @@ import GwPaper.SbObs
 For `λ ≥ 0`, `t > 0`, `0 ≤ s ≤ sTan λ t`, `y ≥ 0`: `e^{-λ/2} ≤ capProf λ t s y ≤ ell λ y`, linear growth bound,
 `0 ≤ capProfD ≤ sbCapM` on `y > 0`; the degenerate profile `capProf λ 0 0 = e^{-λ/2}` on `y > 0`.
 
-Source: U4 PROOFS sect. 3 (feasibility: `Λ₄(y) - Λ₄(t) ≥ Λ₄'(t)(y-t)` and
+Source: the U4 smooth-cap notes, sect. 3 (feasibility: `Λ₄(y) - Λ₄(t) ≥ Λ₄'(t)(y-t)` and
 `H(y) - Λ₄(t) ≤ s(y-t)(t+2)/(2t²)`, hence `H ≤ Λ₄` for `0 ≤ s ≤ s_tan`).
 
 ## Proof plan

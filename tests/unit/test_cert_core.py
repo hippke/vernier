@@ -14,6 +14,14 @@ from vernier import mcverify as MC
 from vernier import twins as T
 from vernier.schema import SchemaError
 
+
+@pytest.fixture(autouse=True)
+def _offbin_audit_mode(monkeypatch):
+    """Off-bin shift law: per-detector fixture plans certify through the twins path only in the audit mode (product law); the
+    default fails closed there (tests/unit/test_offbin.py). This module tests other certificate machinery."""
+    monkeypatch.setenv("VERNIER_OFFBIN", "off")
+
+
 DATA = Path(__file__).resolve().parent / "test_cert_data" / "stored_designs.json"
 
 
@@ -322,3 +330,11 @@ def test_pass_mismatch_table():
     with pytest.raises(ValueError):
         T.pass_mismatch({"prep": {"resampler": {"kind": "wls", "taps": 12}, "fs_over_band": 1.1}})
     assert T.pass_mismatch(base, {"pass_mismatch": 1e-3}) == 1e-3          # explicit model value: only larger
+
+
+@pytest.fixture(autouse=True)
+def _certaudit_constant_rate_law(monkeypatch):
+    # The fixtures compared here (tests/unit/test_cert_data/stored_designs.json, constant-depth adapter fixtures) are
+    # historic certificates of the constant-rate stage law, not atlas rows: they reproduce under VERNIER_WINDOW_ANTENNA=off.
+    # (The atlas itself was regenerated under C-4 + C-5; regenerating these fixtures is a follow-up.)
+    monkeypatch.setenv("VERNIER_WINDOW_ANTENNA", "off")

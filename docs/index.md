@@ -17,12 +17,18 @@ or CUDA.
 | [Method and certificates](method.md) | Stage ladder (`Is`/`It`/`Cs`/`Ct` and max-plus tracking), the four budget regimes, planner optimisation, interval-arithmetic certificates, run conformance, and assumptions |
 | [Data, SFTs, and real-data workflows](data.md) | LAL SFT v2/v3 loading, running-median vs known noise floors, barycentring timing tables, detector-frame line masks, `vernier-data/1` format, and a GWOSC O4a workflow template |
 | [GPU execution](gpu.md) | Building with `make GPU=1`, VRAM budgets, the device-resident whole-tile executor, CPU/GPU parity, and GPU performance |
-| [Certified design atlas](atlas.md) | The 733 bundled certified designs, schema fields, filtering and selecting designs, and converting atlas rows into runnable `Design` objects |
+| [Certified design atlas](atlas.md) | The 781 bundled certified designs, schema fields, filtering and selecting designs, and converting atlas rows into runnable `Design` objects |
 | [Performance](performance.md) | Measured CPU (AMD EPYC 4565P) and GPU (RTX 5060, A100) sensitivity-versus-time benchmarks, speed-ups over published pipelines, host calibration, and FFTW wisdom |
-| [Lean 4 proofs](lean.md) | The 12 Lean 4 libraries (121 axiom-checked results), `GwReach.design_guarantee`, what `vernier lean-emit --check` verifies per certificate, setup, and licences |
+| [Lean 4 proofs](lean.md) | The 14 Lean 4 libraries (202 axiom-checked results in `Axioms.lean`), `GwReach.design_guarantee`, what `vernier lean-emit --check` verifies per certificate, setup, and licences |
 | [Testing](testing.md) | Test targets (`make test`, `make test-full`, `make test-gpu`, `make test-lean`, `make test-asan`), pytest markers, fixtures, and memory-limit notes |
 | [Citing](citing.md) | Citation details for the accompanying paper and foundational references |
 | [Changelog](changelog.md) | Release history |
+
+## Reproducing the paper
+
+The [`reproduction/`](../reproduction/README.md) folder of the repository holds the figure and table scripts, the derived
+data, the 29 benchmark plans of the sensitivity-versus-time figure, the published-pipeline benchmark configurations and
+the stored LIGO O4a upper-limit injection rows with their refit scripts. It is not part of the PyPI package.
 
 ## Runnable examples
 
@@ -31,7 +37,7 @@ or CUDA.
 - [`examples/quickstart.ipynb`](../examples/quickstart.ipynb): the same quickstart as a Jupyter notebook with output.
 - [`examples/budget_tradeoff.ipynb`](../examples/budget_tradeoff.ipynb): certified sensitivity depth vs. CPU/GPU compute
   budget, stage-structure evolution (`Is`/`It`/`Ct`/`Cs`), and when a GPU pays off.
-- [`examples/atlas.ipynb`](../examples/atlas.ipynb): browsing the 733 certified designs, plotting the Pareto frontier,
+- [`examples/atlas.ipynb`](../examples/atlas.ipynb): browsing the 781 certified designs, plotting the Pareto frontier,
   filtering by family/memory/span, and converting atlas rows into runnable designs.
 - [`examples/certificate_lean.ipynb`](../examples/certificate_lean.ipynb): reading a `vernier-cert/1` certificate,
   machine-checking it with Lean 4 (`vernier lean-emit --check`), and testing fail-closed rejection on a tampered `alpha`.

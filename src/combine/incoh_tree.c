@@ -391,14 +391,14 @@ typedef struct {
 } vn_radix64;
 
 static inline void tree_write_surv_out(vn_survivors *out, const vn_bank_tile *bank, int64_t dst_i,
-                                       const vn_tree_surv *r) {
+                                       const vn_tree_surv *r, const vn_tree_fexec *fx) {
     out->t.c[0][dst_i] = r->c0;
     out->t.c[1][dst_i] = r->c1;
     out->t.c[2][dst_i] = r->c2;
     out->t.c[3][dst_i] = r->c3;
     double lam[VN_NPHYS];
     vn_bank_eval_lam(bank, r->c0, r->c1, r->c2, lam);
-    out->t.lam[0][dst_i] = lam[0];
+    out->t.lam[0][dst_i] = lam[0] + vn_tree_fexec_shift(fx, r->c1, r->c2); /* executed track centre */
     out->t.lam[1][dst_i] = lam[1];
     out->t.lam[2][dst_i] = lam[2];
     out->t.parent[dst_i] = -1;
@@ -411,7 +411,8 @@ static inline void tree_write_surv_out(vn_survivors *out, const vn_bank_tile *ba
 
 /* Deterministic O(N) radix-sort survivor finalization (exact canonical (c0, c1, c2, c3) ascending order, aux = 0). */
 static vn_status tree_finalize_survivors(vn_survivors *out, vn_arena *arena, const vn_bank_tile *bank,
-                                         vn_tree_surv_vec *t_survs, int max_threads, int64_t total_surv) {
+                                         vn_tree_surv_vec *t_survs, int max_threads, int64_t total_surv,
+                                         const vn_tree_fexec *fx) {
     if (!out || !arena) return VN_EINVAL;
     if (!out->stat || out->t.cap < total_surv) {
         int32_t stage = out->stage;
@@ -447,7 +448,7 @@ static vn_status tree_finalize_survivors(vn_survivors *out, vn_arena *arena, con
     }
 
     if (total_surv == 1) {
-        tree_write_surv_out(out, bank, 0, &recs[0]);
+        tree_write_surv_out(out, bank, 0, &recs[0], fx);
         free(merged);
         return VN_OK;
     }
@@ -518,7 +519,7 @@ static vn_status tree_finalize_survivors(vn_survivors *out, vn_arena *arena, con
                 nxt = tmp;
             }
             for (uint32_t i = 0; i < n_u; i++) {
-                tree_write_surv_out(out, bank, (int64_t)i, &recs[cur[i].idx]);
+                tree_write_surv_out(out, bank, (int64_t)i, &recs[cur[i].idx], fx);
             }
             free(buf);
             free(merged);
@@ -563,7 +564,7 @@ static vn_status tree_finalize_survivors(vn_survivors *out, vn_arena *arena, con
                 nxt = tmp;
             }
             for (uint32_t i = 0; i < n_u; i++) {
-                tree_write_surv_out(out, bank, (int64_t)i, &recs[cur[i].idx]);
+                tree_write_surv_out(out, bank, (int64_t)i, &recs[cur[i].idx], fx);
             }
             free(buf);
             free(merged);
@@ -573,7 +574,7 @@ static vn_status tree_finalize_survivors(vn_survivors *out, vn_arena *arena, con
 
     qsort(recs, (size_t)total_surv, sizeof *recs, cmp_tree_surv);
     for (int64_t i = 0; i < total_surv; i++) {
-        tree_write_surv_out(out, bank, i, &recs[i]);
+        tree_write_surv_out(out, bank, i, &recs[i], fx);
     }
     free(merged);
     return VN_OK;
@@ -1802,6 +1803,76 @@ static vn_status tree_ws_init(vn_tree_ws *ws, vn_arena *arena, int32_t L_tree, i
     return VN_OK;
 }
 
+/* The executed-centre context of one INCOH_TREE call (same derivation as vn_incoh_tree_full: tree depth,
+ * CS width, bank bounds, rev_seg anchor and mid_slope, fdd_sh_scale; <t^2> over the call's N central segments). */
+vn_status vn_incoh_tree_fexec_init(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_bank_tile *bank,
+                                   vn_tree_fexec *out) {
+    if (!spec || !sp || !bank || !out) return VN_EINVAL;
+    memset(out, 0, sizeof *out);
+    const int32_t N = spec->N;
+    const int32_t G_inc = (spec->tree_G_inc > 0) ? spec->tree_G_inc : 1;
+    int32_t L_tree = spec->tree_L;
+    if (L_tree < 0 || L_tree > 15) return VN_EINVAL;
+    if (L_tree == 0) {
+        int32_t leaves = (N + G_inc - 1) / G_inc;
+        while ((1 << L_tree) < leaves && L_tree < 15) L_tree++;
+    }
+    const int32_t M_tree = 1 << L_tree;
+    int32_t M_s = 0;
+    if (spec->variant == VN_VAR_CS_FDMT) M_s = spec->tree_Ms;
+    else if (spec->variant != VN_VAR_FDMT && spec->variant != VN_VAR_MC_FDMT)
+        M_s = (L_tree >= 2 && spec->tree_Ms > 0 && spec->tree_Ms <= 3) ? spec->tree_Ms : 0;
+    if (M_s < 0 || M_s > 3) return VN_EINVAL;
+    vn_bank_bounds bb;
+    if (!vn_bank_bounds_init(bank, &bb)) return VN_OK;   /* empty bank: no survivors */
+    const int32_t s_start = (sp->n_seg - N) / 2;
+    const double df = 1.0 / ((double)sp->P * sp->T_seg);
+    const double inv_df = 1.0 / df;
+    const int rev_seg = (bank->gen[1][1] > 0.0) ? 1 : 0;
+    double t_leaf0 = 0.0;
+    {
+        int32_t c_cnt = 0;
+        for (int32_t g = 0; g < G_inc && g < N; g++) {
+            t_leaf0 += sp->t_mid[s_start + g];
+            c_cnt++;
+        }
+        if (c_cnt > 0) t_leaf0 /= (double)c_cnt;
+    }
+    double t_anchor = t_leaf0;
+    if (rev_seg && M_tree > 1) {
+        if (N == M_tree * G_inc) {
+            double t_last = 0.0;
+            int32_t c_cnt = 0;
+            for (int32_t g = 0; g < G_inc; g++) {
+                t_last += sp->t_mid[s_start + (M_tree - 1) * G_inc + g];
+                c_cnt++;
+            }
+            if (c_cnt > 0) t_anchor = t_last / (double)c_cnt;
+        } else {
+            double dt_seg = (N >= 2) ? (sp->t_mid[s_start + N - 1] - sp->t_mid[s_start]) / (double)(N - 1) : sp->T_seg;
+            t_anchor = t_leaf0 + (double)(M_tree - 1) * (double)G_inc * dt_seg;
+        }
+    }
+    out->active = 1;
+    out->mod_t = (M_tree > 1) ? (M_tree - 1) : 0;
+    out->L_tree = L_tree;
+    out->lo1 = bb.lo[1];
+    out->hi1 = bb.hi[1];
+    out->lo2 = bb.lo[2];
+    out->hi2 = bb.hi[2];
+    out->R_cs = 2 * M_s + 1;
+    out->mid_slope = (bank->gen[0][1] + bank->gen[1][1] * t_anchor) * inv_df;
+    out->fdd_sh_scale = (bank->gen[2][2] != 0.0) ? (2.0 / 3.0 + bank->gen[0][2] * inv_df) : 0.0;
+    out->df = df;
+    double t2 = 0.0;
+    for (int32_t s_loc = 0; s_loc < N; s_loc++) {
+        double t = sp->t_mid[s_start + s_loc];
+        t2 += t * t;
+    }
+    out->par_m_hz = 0.5 * bank->gen[2][2] * ((N > 0) ? t2 / (double)N : 0.0) + bank->gen[0][2];
+    return VN_OK;
+}
+
 vn_status vn_incoh_tree_full(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_bank_tile *bank,
                              const vn_box *box, const vn_tile_geom *tile, const vn_select_spec *sel,
                              vn_arena *arena, vn_survivors *out, vn_counters *cnt) {
@@ -1973,6 +2044,11 @@ vn_status vn_incoh_tree_full(const vn_combine_spec *spec, const vn_segspectra *s
         n_layers++;
         c2 += nsub;
     }
+
+    /* Survivor frequency = executed track centre (vn_tree_fexec_shift; one context derivation for CPU,
+     * GPU and tests) */
+    vn_tree_fexec fexec;
+    if (vn_incoh_tree_fexec_init(spec, sp, bank, &fexec) != VN_OK) memset(&fexec, 0, sizeof fexec);
 
     /* Compute maximum midpoint shift across strips for halo sizing. */
     int32_t max_mid_shift = 0;
@@ -3145,7 +3221,7 @@ vn_status vn_incoh_tree_full(const vn_combine_spec *spec, const vn_segspectra *s
     } else if (oom_flag) {
         st = VN_ENOMEM;
     } else {
-        st = tree_finalize_survivors(out, arena, bank, t_survs, max_threads, total_surv);
+        st = tree_finalize_survivors(out, arena, bank, t_survs, max_threads, total_surv, &fexec);
     }
 
     for (int t = 0; t < max_threads; t++) tree_surv_vec_free(&t_survs[t]);

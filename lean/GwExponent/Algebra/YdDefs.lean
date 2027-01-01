@@ -4,8 +4,7 @@ import GwExponent.Algebra.YeDefs
 /-!
 # Part Yd: shared definitions (no sorry)
 
-Designer Yd (r54_arch, 2026-12-23).
-Interface (frozen by the Ye architect): `YdMain.lean`. Shared group definitions: `YeDefs.lean`.
+Interface (frozen with group Ye): `YdMain.lean`. Shared group definitions: `YeDefs.lean`.
 
 Surface part (copy of `Footprint/TripleDensity.lean`, whose helpers are private):
 * `ydKap t = 1/√t` on `t > 0`, `0` otherwise (`kap` there); `ydIota` = indicator of `h > 0` (`iota` there).

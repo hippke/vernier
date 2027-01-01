@@ -47,6 +47,13 @@ def _run(a):
         if data.get("schema") == "vernier-data/1":
             data = a.data  # B7: resolved by vernier.ephem.load_data_description (paths relative to the file)
     tiles = [int(t) for t in a.tiles.split(",")] if a.tiles else None
+    with open(a.plan) as f:
+        if json.load(f).get("box", {}).get("source") == "binary_circ":  # binary module, measured only
+            from .binary.run import run_files
+            rep, _ = run_files(a.plan, data, out_dir=a.out, tiles=tiles, nthreads=a.threads)
+            print(f"{rep['status']}: {rep['candidates']['n']} candidates (loudest {rep['candidates']['loudest']}), "
+                  f"{len(rep['tiles'])} tiles, wall {rep['wall_s']:.2f} s")
+            return 0
     res = run(a.plan, data=data, certificate=a.cert, nthreads=a.threads, processes=a.processes, out_dir=a.out,
               uncertified=a.uncertified, tiles=tiles, arena_bytes=a.arena_bytes, price_table=a.prices, mock=a.mock)
     rep = res.report

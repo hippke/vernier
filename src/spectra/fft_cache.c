@@ -571,7 +571,7 @@ void vn_fft_4step_pass1_w1(const vn_fft_4step *p, const fftwf_complex *in, fftwf
     double cj2_r = 1.0, cj2_i = 0.0;
 
     /* Pass 1: 4-row-major column gather -> optional L1 W1_R -> R-pt FFT -> 2-stream AVX2 twiddle -> work_out */
-    _Alignas(32) fftwf_complex tmp_col[4096];
+    _Alignas(64) fftwf_complex tmp_col[4096];
     float *tmp_f = (float *)tmp_col;
 
     for (int64_t j2_0 = 0; j2_0 < C; j2_0 += BLK) {
@@ -829,7 +829,7 @@ void vn_fft_4step_pass1_w1_multi(const vn_fft_4step *p, const fftwf_complex *in,
     double d1r_col = 1.0, d1i_col = 0.0;
     double cj2_cur_r[4] = {1.0, 1.0, 1.0, 1.0};
     double cj2_cur_i[4] = {0.0, 0.0, 0.0, 0.0};
-    _Alignas(32) fftwf_complex tmp_col[4096];
+    _Alignas(64) fftwf_complex tmp_col[4096];
     float *tmp_f = (float *)tmp_col;
 
     int any_nt = 0;
@@ -1109,7 +1109,7 @@ void vn_fft_4step_pass1_w1_multi_split(const vn_fft_4step *p, const float *xr, c
     double d1r_col = 1.0, d1i_col = 0.0;
     double cj2_cur_r[4] = {1.0, 1.0, 1.0, 1.0};
     double cj2_cur_i[4] = {0.0, 0.0, 0.0, 0.0};
-    _Alignas(32) fftwf_complex tmp_col[4096];
+    _Alignas(64) fftwf_complex tmp_col[4096];
     float *tmp_f = (float *)tmp_col;
 
     int any_nt = 0;

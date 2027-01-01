@@ -10,7 +10,7 @@ import GwPaper.MxDefs
 (stated as: every track ending at `j` sums to at most `V_N(j)`, and one attains it). Consequently
 `max_j V_N(j) ≥ τ` iff some admissible track has `Σ ≥ τ`.
 
-Source: paper Sect. 3.1 and Sect. 5.3 Eq. (maxplus); UNIFY2 THEORY §7.1.
+Source: paper Sect. 3.1 and Sect. 5.3 Eq. (maxplus); the max-plus ladder notes, §7.1.
 
 **Proof plan.**
 * `mx_trackSum_le_maxplusV`: induction on `N`.

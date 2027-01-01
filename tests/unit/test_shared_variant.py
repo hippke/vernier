@@ -72,7 +72,7 @@ def test_shared_variant_counts_equal_child_batch(vernier_lib, shared_slice, monk
 
 
 def test_shared_tile_multistrip_exact(vernier_lib, shared_slice, monkeypatch, capfd):
-    """SHARED1-TILE: forced small strip cap (multi-strip tiling along c0) is bit-identical to list (v2 and plain)."""
+    """Shared-stage tiling: forced small strip cap (multi-strip tiling along c0) is bit-identical to list (v2 and plain)."""
     ll = vernier_lib
     p, k, data = shared_slice
     q = copy.deepcopy(p)

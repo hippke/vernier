@@ -26,7 +26,9 @@ class AtlasEntry:
     certified : bool
         ``True`` if certified on current Vernier ``main``.
     depth : float
-        Certified sensitivity depth ``D90`` on the Cas A reference box.
+        Sensitivity depth ``D90`` on the Cas A reference box: for certified rows the certified depth of the row's
+        certificate (``cert.power.D_P``, the depth :meth:`to_design` returns); for uncertified rows the design
+        estimate ``D``. ``raw["D"]`` keeps the design-family value before the certification-time caps.
     cost_incl : float
         Inclusive cost ``C_incl`` in abstract operations ``b`` (including barycentring pass).
     cost_excl : float
@@ -71,12 +73,18 @@ class AtlasEntry:
         rec = row.get("recert") or row.get("atlas2") or {}
         ram = rec.get("ram_GiB")
         lad = tuple((float(a), float(b)) for a, b in (row.get("ladder") or ()))
+        c = row.get("cert")
+        certified = bool(row.get("certified", False))
+        if certified and isinstance(c, dict) and isinstance(c.get("power"), dict) and c["power"].get("D_P") is not None:
+            depth = float(c["power"]["D_P"])
+        else:
+            depth = float(row.get("D", 0.0))
         return cls(
             id=str(row["id"]),
             shape=str(row.get("shape", "")),
             family=str(row.get("family", "")),
-            certified=bool(row.get("certified", False)),
-            depth=float(row.get("D", 0.0)),
+            certified=certified,
+            depth=depth,
             cost_incl=float(row.get("C_incl", 0.0)),
             cost_excl=float(row.get("C_excl", 0.0)),
             T_read=float(row.get("T_read", 0.0)),
@@ -88,6 +96,13 @@ class AtlasEntry:
             ram_gib=None if ram is None else float(ram),
             raw=row,
         )
+
+    @property
+    def executable(self) -> bool:
+        """``False`` for rows flagged certified-but-not-executable: the conformed reference plan exceeds the
+        executor's int32 children-bank index range, so :meth:`to_design` raises and the planner skips the row. Their
+        ``depth`` and certificate stay valid as design points."""
+        return self.raw.get("executable", True) is not False
 
     @property
     def n_stages(self) -> int:
@@ -130,21 +145,27 @@ class AtlasEntry:
         from . import prices as _prices
         if not isinstance(self.raw.get("plan"), dict):
             raise ValueError(f"atlas entry {self.id!r} does not carry an embedded plan")
+        if self.raw.get("executable", True) is False:
+            raise ValueError(
+                f"atlas entry {self.id!r} is certified but not executable: {self.raw.get('executable_note', '')} "
+                "Its depth and certificate stay valid as a design point; the executor cannot run it (int32 "
+                "children-bank index range, see docs/atlas.md). Use vernier.plan() for an executable design.")
         row = {k: v for k, v in self.raw.items() if k not in ("cert", "cert_linear", "cert_v010")}
         tab = _prices.resolve_table("paper-V2")
         ad = _pa.AtlasShapeAdapter(row["shape"])
-        ev = ad.evaluate({"atlas_row": row}, 1e40, _shapes.REF_BOX, _shapes.REF_DATA_LAYOUT, tab, objective="b_incl",
+        ev = ad.evaluate({"atlas_row": row}, 1e40, _shapes.ATLAS_BOX, _shapes.REF_DATA_LAYOUT, tab, objective="b_incl",
                          alpha=alpha, p_det=p_det, max_ram_bytes=int(59.0 * (1 << 30)))
         if not ev or not ev.get("feas"):
             raise ValueError(f"atlas entry {self.id!r}: the planner cannot conform its plan at the reference box")
         plan_doc = ev["plan"]
         stored = self.raw.get("cert")
         cert = None
-        if (isinstance(stored, dict) and stored.get("plan_sha256") == _plan.sha256(plan_doc)
+        # only certified rows carry a valid stored certificate (withdrawn rows keep their old one as a record)
+        if (self.certified and isinstance(stored, dict) and stored.get("plan_sha256") == _plan.sha256(plan_doc)
                 and float(stored.get("alpha", -1)) == float(alpha) and float(stored.get("p_det", -1)) == float(p_det)):
             cert = stored
         elif certify and data is None:
-            _, _, cert = ad.certify({"atlas_row": row}, plan_doc, _shapes.REF_BOX, _shapes.REF_DATA_LAYOUT, tab,
+            _, _, cert = ad.certify({"atlas_row": row}, plan_doc, _shapes.ATLAS_BOX, _shapes.REF_DATA_LAYOUT, tab,
                                     objective="b_incl", alpha=alpha, p_det=p_det)
         report = {
             "shape": self.shape,
@@ -267,8 +288,12 @@ class Atlas:
         shape: str | Sequence[str] | None = None,
         certified_only: bool = True,
         max_ram_gib: float | None = None,
+        executable_only: bool = True,
     ) -> AtlasEntry:
         """Return the deepest entry matching the given constraints.
+
+        ``executable_only`` (default) skips rows flagged certified-but-not-executable (:attr:`AtlasEntry.executable`),
+        whose :meth:`AtlasEntry.to_design` raises.
 
         Raises
         ------
@@ -276,12 +301,14 @@ class Atlas:
             If no atlas entry satisfies the constraints.
         """
         sub = self.filter(shape=shape, max_cost=max_cost, certified_only=certified_only, max_ram_gib=max_ram_gib)
+        if executable_only:
+            sub = [e for e in sub if e.executable]
         if not sub:
             raise ValueError(
                 f"no atlas entry matches shape={shape!r}, max_cost={max_cost!r}, "
                 f"certified_only={certified_only!r}, max_ram_gib={max_ram_gib!r}"
             )
-        return max(sub._entries, key=lambda e: (e.depth, -e.cost_incl))
+        return max(sub, key=lambda e: (e.depth, -e.cost_incl))
 
     def frontier(
         self,
@@ -307,7 +334,7 @@ class Atlas:
             raise ValueError(f"objective must be 'b_incl' or 'b_excl', got {objective!r}")
         if budgets is None:
             budgets = [10.0**k for k in range(9, 23)]
-        raw_rows = [e.raw for e in self._entries]
+        raw_rows = [dict(e.raw, D=e.depth) for e in self._entries]   # rank by the certified depth
         return list(_pa.frontier_curve(raw_rows, [float(b) for b in budgets], objective=objective, certified_only=certified_only))
 
     def to_dataframe(self) -> Any:

@@ -43,14 +43,20 @@ class PrepSpec(C.Structure):
     _fields_ = [("resampler", C.c_int), ("taps", C.c_int32), ("fs_over_band", C.c_double), ("dechirp", C.c_int),
                 ("merge_detectors", C.c_int32), ("noise", C.c_int), ("median_bins", C.c_int32),
                 ("tile_df_hz", C.c_double), ("tile_dfd", C.c_double), ("tile_dfdd", C.c_double),
-                ("halo_hz", C.c_double), ("resampler_impl", C.c_int32)]
+                ("halo_hz", C.c_double), ("resampler_impl", C.c_int32),
+                # ABI 5 additive fields (zero-initialised): binary tile sizes, median_bias, mask fill
+                ("tile_da_lts", C.c_double), ("tile_dtasc_s", C.c_double), ("median_bias", C.c_int32),
+                ("mask_fill", C.c_int32), ("mask_fill_seed", C.c_uint64)]
 
 
 class Box(C.Structure):
     _fields_ = [("sky", C.c_double * 2), ("ref_time_gps", C.c_double), ("f", C.c_double * 2), ("fd_rule", C.c_int),
                 ("fd", C.c_double * 2), ("tau_s", C.c_double), ("fdd_rule", C.c_int), ("fdd", C.c_double * 2),
                 ("fdd_k_hi", C.c_double), ("fdd_n", C.c_double * 2), ("rect_at_fmax", C.c_int32),
-                ("pad_r2", C.c_int32), ("tau_fdd_s", C.c_double)]
+                ("pad_r2", C.c_int32), ("tau_fdd_s", C.c_double),
+                # full vn_box (ABI 5 source / orbit, curved region, age-consistent cap): zero-initialised, so C never reads past the struct
+                ("source", C.c_int), ("orb_a", C.c_double * 2), ("orb_tasc", C.c_double * 2),
+                ("orb_porb", C.c_double * 2), ("fdd_curved", C.c_int32), ("fdd_age_tau_s", C.c_double)]
 
 
 class TileGeom(C.Structure):
@@ -185,10 +191,11 @@ class Data:
 
 
 def prep(lib, data, f_c, band_hz, ref_time, fd_c=0.0, fdd_c=0.0, fs_over_band=1.25, taps=12, resampler=0,
-         dechirp=1, merge=0, noise=0, median_bins=101, halo_hz=-1.0, opts=None, arena_bytes=0, resampler_impl=0):
+         dechirp=1, merge=0, noise=0, median_bins=101, halo_hz=-1.0, opts=None, arena_bytes=0, resampler_impl=0,
+         median_bias=0, mask_fill=0, mask_fill_seed=0):
     """Runs the pass; returns (status, dict of numpy copies, counters dict)."""
     spec = PrepSpec(resampler, taps, fs_over_band, dechirp, merge, noise, median_bins, 0.0, 0.0, 0.0, halo_hz,
-                    resampler_impl)
+                    resampler_impl, 0.0, 0.0, median_bias, mask_fill, mask_fill_seed)
     box = Box()
     box.ref_time_gps = ref_time
     tile = TileGeom()

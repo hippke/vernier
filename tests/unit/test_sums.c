@@ -11,6 +11,7 @@
 #endif
 
 #include "vernier.h"
+#include "../../src/combine/combine_internal.h" /* executed-track centre: vn_incoh_tree_fexec_init / vn_tree_fexec_shift */
 
 static int n_fail = 0, n_check = 0;
 #define CHECK(cond)                                                                    \
@@ -1422,7 +1423,10 @@ static void test_lever_19(void) {
         }
         check_surv_bit_equal(&s_avx, &s_scal);
 
-        /* Verify strict canonical ascending (c0, c1, c2, c3) order and exact deferred lam evaluation. */
+        /* Verify strict canonical ascending (c0, c1, c2, c3) order and exact deferred lam evaluation (lam0 is
+         * the executed track centre = bank point + vn_tree_fexec_shift of this call's context). */
+        vn_tree_fexec fx;
+        CHECK(vn_incoh_tree_fexec_init(&spec, &sp, &bank, &fx) == VN_OK);
         for (int64_t i = 0; i < s_avx.t.n; i++) {
             if (i > 0) {
                 int lt = 0;
@@ -1439,6 +1443,7 @@ static void test_lever_19(void) {
             double x2 = (double)s_avx.t.c[2][i] + bank.shift[2];
             for (int d = 0; d < VN_NPHYS; d++) {
                 double expect = bank.origin[d] + bank.gen[d][0] * x0 + bank.gen[d][1] * x1 + bank.gen[d][2] * x2;
+                if (d == 0) expect += vn_tree_fexec_shift(&fx, s_avx.t.c[1][i], s_avx.t.c[2][i]);
                 CHECK(s_avx.t.lam[d][i] == expect);
             }
             CHECK(s_avx.t.parent[i] == -1);

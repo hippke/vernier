@@ -61,10 +61,10 @@ def test_stagesweep_dense_quarter_decade_rows_valid_and_monotone():
     # Dense frontier monotonicity from 1e22 to 1e26 (quarter decades)
     buds = [10.0 ** (22.0 + 0.25 * i) for i in range(17)]
     fc = planner_atlas.frontier_curve(rows, buds, objective="b_incl", certified_only=True)
-    assert fc[0]["D"] >= 132.30   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert fc[4]["D"] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert fc[8]["D"] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert fc[12]["D"] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert fc[16]["D"] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert fc[0]["D"] >= 125.22   # executed-provider sigma + window antenna factor (was 132.30); re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert fc[4]["D"] >= 131.74   # executed-provider sigma + window antenna factor (was 133.69); re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert fc[8]["D"] >= 131.74   # executed-provider sigma + window antenna factor (was 133.69); re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert fc[12]["D"] >= 131.74   # executed-provider sigma + window antenna factor (was 133.69); re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert fc[16]["D"] >= 131.74   # executed-provider sigma + window antenna factor (was 133.69); re-certified, 59 GiB reference RAM, label-only estimates uncertified
     for a, b in zip(fc, fc[1:]):
         assert b["D"] >= a["D"] - 1e-12

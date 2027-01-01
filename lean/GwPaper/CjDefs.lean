@@ -10,7 +10,7 @@ Normalised coordinates `y = (a, b, c)` of `CdDefs`: `cdG y = ½∫_{-1}^{1} e^{i
 * `cjm k y = ½ ∫_{-1}^{1} φ_y^k` (moments of the phase), `cjP16 y = Σ_{j ≤ 8} (-1)^j/(2j)! · E(φ_y(s) - φ_y(t))^{2j}`
   written through `cjm` (binomial expansion, `s, t` iid uniform): the directional main-lobe bound `‖cdG y‖² ≤ cjP16 y`
   (`cos ≤ T₁₆`).
-* `CjPieceOK y α β ℓ`: the six piece types of Lemma S (U6 PROOFS §1): on `[α, β]` the integral `∫_α^β e^{iφ_y}` has norm
+* `CjPieceOK y α β ℓ`: the six piece types of Lemma S (the U6 overlap-integral notes, §1): on `[α, β]` the integral `∫_α^β e^{iφ_y}` has norm
   `≤ ℓ` (trivial; monotone `|φ'|` with a 2-sublevel certificate, four orientations; root piece with `|φ''| ≥ λ`,
   `λ ℓ² ≥ 16`). All conditions are explicit polynomial inequalities in `v` (no hidden input).
 * `CjBoxSupCert lo hi`: on the closed box `[lo, hi]` every point is inside the radial shell bound region

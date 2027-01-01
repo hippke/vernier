@@ -6,7 +6,7 @@ import GwPaper.TgMonoExp
 # Tg: downward rebinning of a pmf (R8 Lemma S7)
 
 Sub-part Tg (group Ct), package `TgRebin`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 ("rebinned downward to <= 512 points"), `cert.ncx2_cdf_table` floor lookup.
+Source: the R8 segment-law notes, Lemma S7 ("rebinned downward to <= 512 points"), `cert.ncx2_cdf_table` floor lookup.
 
 ## Statement
 If the upper tails of the pmf `q` are dominated by those of `p` (both summing to 1), then for monotone `g`,

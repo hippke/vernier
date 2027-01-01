@@ -5,8 +5,8 @@ import GwExponent.Footprint.OneSided
 /-!
 # Part Yh: shared definitions (balanced fourth order `(+,-,+,-)`, level-set route)
 
-Designer Yh (r54_arch, 2026-12-23). Target: `yh_ext_balanced` (`YhMain.lean`). Source: `
-EXTENSION.md` sect. C, second and third paragraphs; architect plan in the docstring of `YhMain.lean`; report
+Target: `yh_ext_balanced` (`YhMain.lean`). Source: `
+EXTENSION.md` sect. C, second and third paragraphs; group plan in the docstring of `YhMain.lean`; report
 the design report.
 
 Route (decided first, as the brief asks): the whole level-set argument runs on the DUAL side, so no pushforward density is

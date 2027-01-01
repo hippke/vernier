@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`vernier bench` (PANEL): frontier panel, kernel prices at the panel's shapes, smoke and merge levels, time shares.
+"""`vernier bench`: frontier panel, kernel prices at the panel's shapes, smoke and merge levels, time shares.
 
     vernier bench panel                       rebuild bench/panel/frontier.json from the frozen plans + T1 anchors
     vernier bench kernels [--threads 1,8]     fingerprint + reference benchmark, then every (kernel, shape) of the
@@ -50,7 +50,7 @@ NOISE_FLOOR_DEVICE = {"cpu:ref": 0.05}   # pinned reference CPU: A/A per-shape B
 def noise_floor_for(device, rounds=3):
     """Per-shape noise floor of the A/B bootstrap for a timing device, shrinking as 1/sqrt(rounds)."""
     return NOISE_FLOOR_DEVICE.get(device, NOISE_FLOOR) * math.sqrt(3.0 / max(1, int(rounds)))
-# WORK MODE (user 2026-12-19, INT-WM-1): loaded machines, fixed cores, interleaved A/B against the anchor build.
+# WORK MODE: loaded machines, fixed cores, interleaved A/B against the anchor build.
 WORKMODE_ENV = {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1", "OPENBLAS_NUM_THREADS": "1"}
 
 
@@ -344,7 +344,7 @@ class DeviceSession:
                 self.readings.append({"t": _now(), "at": sid, "src": "worker", **r["gpu_clocks"]})
 
     def validity(self, ref_score=None):
-        """ref_score: the reference micro-benchmark score measured ON the device's CPUs (price tables). PANEL-5: on the
+        """ref_score: the reference micro-benchmark score measured ON the device's CPUs (price tables). Gate: on the
         reference CPU a table below min_ref_score was taken under host contention (desktop processes on CPUs 10/11
         pass the clock gate) and is invalid. A/B smoke/merge runs do not pass it: their session benchmark runs in the
         parent off the reference core, and interleaved A/B ratios are robust to contention."""
@@ -438,7 +438,7 @@ class Worker:
         env["OMP_NUM_THREADS"] = str(int(threads))
         env["OMP_PROC_BIND"] = env.get("OMP_PROC_BIND", "false")
         env.setdefault("GLIBC_TUNABLES", "glibc.malloc.hugetlb=1")   # hugepage default (EXACT)
-        env.setdefault("OPENBLAS_NUM_THREADS", "1")   # run environment (WORK MODE, user 2026-12-19)
+        env.setdefault("OPENBLAS_NUM_THREADS", "1")   # run environment (WORK MODE)
         env["PYTHONPATH"] = str(python_dir or ROOT / "python")
         # kernel prices are the steady state of long runs: FFTW_MEASURE plans from the first call (the adaptive
         # default plans ESTIMATE until a size's break-even count, which a probe's few reps never reach)
@@ -516,7 +516,7 @@ def measure_kernels(shapes, lib=None, threads=(1,), reps=5, rounds=1, quick_ref=
 
 
 def _measure_kernels(shapes, lib, threads, reps, rounds, quick_ref, cpus, log, only, session, device, idev, dsess):
-    own_session = session is None   # PANEL-5 gates only a score measured here, pinned to the device's CPUs
+    own_session = session is None   # the ref_score gate applies only to a score measured here, pinned to the device's CPUs
     if session is None:   # the reference micro-benchmark on the device's CPUs too
         old_aff = os.sched_getaffinity(0)
         if cpus:
@@ -581,7 +581,7 @@ def anchor_entries(anchor_doc, threads=1):
 def measure_kernels_anchor(shapes, lib, anchor_lib, anchor_doc, threads=1, reps=2, cpus=None, log=print, only=None,
                            device="cpu", tol=WORKMODE_TOL, min_pairs=WORKMODE_MIN_PAIRS, max_pairs=WORKMODE_MAX_PAIRS,
                            include_a=None, python_a=None, worker_cls=None):
-    """WORK MODE price table (INT-WM-1 a/b): every kernel shape measured interleaved on ONE fixed core for the anchor
+    """WORK MODE price table: every kernel shape measured interleaved on ONE fixed core for the anchor
     build (A) and the candidate (B), A B B A ... until the 95 % CI of B/A is within +-tol; candidate price = anchor
     price (frozen absolute table, quiet machine) x B/A. Validity = every shape's CI within +-tol (flagged per
     shape); the clock readings and the reference score are diagnostics only."""
@@ -644,7 +644,7 @@ def measure_kernels_anchor(shapes, lib, anchor_lib, anchor_doc, threads=1, reps=
     doc["threads"][str(threads)] = ent
     doc["device_log"] = dsess.readings
     diag = dsess.validity()
-    doc["diagnostics"] = {"clock": diag, "note": "clock / reference score are diagnostics in work mode (INT-WM-1 b)"}
+    doc["diagnostics"] = {"clock": diag, "note": "clock / reference score are diagnostics in work mode"}
     doc["valid"] = not flagged
     doc["flagged"] = flagged
     doc["rule"] = f"every per-shape B/A 95 % CI within +-{tol:.0%} and an anchor price for the shape (work mode)"
@@ -799,7 +799,7 @@ def ab_measure(shapes, lib_a, lib_b, include_a=None, include_b=None, python_a=No
                 out["skipped"].append(sid)
                 continue
             ra, rb = [], []
-            if ci_tol:   # WORK MODE: sequential stop on the per-shape B/A interval (INT-WM-1 c)
+            if ci_tol:   # WORK MODE: sequential stop on the per-shape B/A interval
                 ra, rb, info = ab_pairs_until_ci(wa, wb, key, reps=reps, tol=ci_tol, min_pairs=min_pairs,
                                                  max_pairs=max_pairs, dsess=dsess, sid=sid)
                 out["ratio"][sid] = {k: v for k, v in info.items() if k != "log_ratios"}
@@ -959,7 +959,7 @@ def t0_gate(lib_a, lib_b, mode="absolute", log=print):
             continue
         env = dict(os.environ, VERNIER_LIB=str(lib), PYTHONPATH=str(ROOT / "python"))
         env.setdefault("GLIBC_TUNABLES", "glibc.malloc.hugetlb=1")   # hugepage default
-        env.setdefault("OPENBLAS_NUM_THREADS", "1")   # run environment (WORK MODE, user 2026-12-19)
+        env.setdefault("OPENBLAS_NUM_THREADS", "1")   # run environment (WORK MODE)
         r = subprocess.run([sys.executable, "-m", "vernier.bench", "t0", "--lib", str(lib)], capture_output=True,
                            text=True, env=env)
         try:
@@ -1016,7 +1016,7 @@ def smoke(baseline, panel_path=None, threads=1, rounds=3, reps=2, tests="quick",
                                reps=reps, cpus=cpus or dsess.cpus, log=log, device=device, budget_s=budget_s,
                                importance=imp, dsess=dsess, ci_tol=ci_tol, max_pairs=max_pairs)
     dev_valid = dsess.validity()
-    if ci_tol:   # WORK MODE: the clock is a diagnostic; validity = the per-shape B/A intervals (INT-WM-1 b, c)
+    if ci_tol:   # WORK MODE: the clock is a diagnostic; validity = the per-shape B/A intervals
         nc = [i for i, r in ab["ratio"].items() if not r["converged"]]
         dev_valid = {"valid": True, "clock_diagnostic": dev_valid, "not_converged": nc,
                      "rule": f"work mode: B/A CI within +-{ci_tol:.0%} per shape (not converged shapes listed)"}
@@ -1226,10 +1226,11 @@ def derived_price_table(prices, threads="1", name=None, panel=None):
         fft.append(r)
     rs = prices["reference"]["score"]
     fp = prices["machine"]
-    tab = {"schema": "vernier-prices/1", "name": name or f"local-bench-{fp['fingerprint_id']}-{datetime.date.today()}",
+    day = _prices.bench_doc_date(prices)
+    tab = {"schema": "vernier-prices/1", "name": name or f"local-bench-{fp['fingerprint_id']}-{day}",
            "kind": "local", "source": f"vernier.bench derived (family ns/b {json.dumps({k: round(v, 4) for k, v in nspb.items()})}) "
                                      f"| ref_cpu={_prices.REFERENCE_CPU} | ref_score={rs:.6f}",
-           "host": fp["host_key"], "date": datetime.date.today().isoformat(), "units": units, "fft": fft,
+           "host": fp["host_key"], "date": day, "units": units, "fft": fft,
            "kernels": kernel_price_entries(prices, threads)}
     return _prices.check_table(tab)
 
@@ -1352,7 +1353,7 @@ def cli_bench(argv=None):
     s.add_argument("--only", default="", help="restrict the A/B to these kernels (comma-separated)")
     s.add_argument("--cpus", default=None)
     s.add_argument("--out", default=str(REPORT_DIR / "smoke.json"))
-    s.add_argument("--workmode", action="store_true", help="WORK MODE (INT-WM-1): CI-driven pairs per shape "
+    s.add_argument("--workmode", action="store_true", help="WORK MODE: CI-driven pairs per shape "
                    "(stop at +-5 %%), no device lock, the clock is a diagnostic")
     s.add_argument("--max-pairs", type=int, default=WORKMODE_MAX_PAIRS)
     s = sub.add_parser("t0", help="Tier-0 checks of one library (JSON on stdout; used by smoke)")

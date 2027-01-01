@@ -4,7 +4,7 @@ import GwPaper.SbBesDeriv
 /-!
 # SbEll: basic facts on `ell` and its derivative `sbEll1`
 
-Source: SgDefs (`ell`), the design notes of part Sb step 2; U4 PROOFS sect. 2 (`Λ₄' = e^{-λ/2} I₂(√(λy))/y`).
+Source: SgDefs (`ell`), the design notes of part Sb step 2; the U4 smooth-cap notes, sect. 2 (`Λ₄' = e^{-λ/2} I₂(√(λy))/y`).
 
 ## Proof plan
 * `sbEll_eq`: `unfold ell sbBesF`; the two `tsum`s are syntactically equal up to `mul_div_assoc`/`rfl`

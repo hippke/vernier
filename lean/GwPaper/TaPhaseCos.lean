@@ -2,7 +2,7 @@
 import Mathlib
 
 /-!
-# Ta: port of the cos² retained-power law (COS2)
+# Ta: port of the cos² retained-power law
 
 Verbatim port of `PruneTree/PhaseCos.lean` (proved in Vernier's `PruneTree` library), with the
 namespace changed to `GwPaper.Ct` and every name prefixed `ta_` (no clash with `PruneTree`). Status: proved (complete),

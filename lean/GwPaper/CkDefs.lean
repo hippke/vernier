@@ -7,7 +7,7 @@ import GwPaper.CkData
 # Ck: shared definitions for the local-maximisation gain of the supremum test (stretch `D90 ≥ 141`)
 
 Population bound 0.901676 at `D = 141` before the
-boundary term `4·10⁻⁵`, margin 1.64e-3. Source: U6 PROOFS Sect. 3.2 (Lemma R'1, Theorem R'), U6 R'' (Taylor
+boundary term `4·10⁻⁵`, margin 1.64e-3. Source: the U6 overlap-integral notes, Sect. 3.2 (Lemma R'1, Theorem R'), U6 R'' (Taylor
 bounds), the design notes of part Ci Sect. 5. All definitions are complete (no sorry).
 
 ## Route (derivative at the true template, ONE extra field value per step, finitely many cells)

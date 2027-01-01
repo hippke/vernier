@@ -214,7 +214,7 @@ ll = lowlevel.load(sys.argv[1]); plan = json.load(open(sys.argv[2])); kind = sys
 cp = lowlevel.Plan(ll, planmod.canonical_bytes(plan)); ti = cp.tile(0)
 w0, w1 = plan["data"]["window_gps"]
 data = Data.synthetic(
-    (float(ti["f_read_lo"]), float(ti["f_read_hi"])),
+    (float(ti["read_lo_hz"]), float(ti["read_hi_hz"])),
     duration_days=max((w1 - w0) / 86400.0, float(plan["data"]["T_sft"]) / 86400.0),
     detectors=tuple(plan["data"]["detectors"]),
     T_sft=float(plan["data"]["T_sft"]),
@@ -222,7 +222,7 @@ data = Data.synthetic(
     duty=0.7 if kind == "gap" else 1.0,
     seed=42,
     pad_hz=0.02,
-).to_lowlevel_dict(plan["box"]["sky"])
+)._to_lowlevel_desc((float(plan["box"]["sky"]["ra"]), float(plan["box"]["sky"]["dec"])))
 with tempfile.TemporaryDirectory() as td:
     vrun.run(plan, data, uncertified=True, nthreads=1, processes=1, out_dir=td, tiles=[0],
              price_table=prices.load_builtin("paper-M2"), lib=str(ll.path))

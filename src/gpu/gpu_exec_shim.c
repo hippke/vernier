@@ -80,6 +80,7 @@ int vn_gpu_plan_eligible(const vn_plan *p) {
 #else
     if (!p || !vn_gpu_available()) return 0;
     if (p->n_stages < 1 || p->n_spectra < 1) return 0;
+    if (p->box.fdd_curved) return 0; /* the curved braking region is CPU-only */
 
     /* Prep may be WLS (runs on GPU) or sinc_ref (CPU prep, bandseries uploaded once per tile).
      * However, if an explicit CPU-only impl was requested on WLS, honor it. */
@@ -96,11 +97,22 @@ int vn_gpu_plan_eligible(const vn_plan *p) {
         if (SS->min_valid_frac > 0.0 &&
             ((SS->kind != VN_SPEC_FFT_SEG && SS->kind != VN_SPEC_SC_A) || SS->emit != VN_EMIT_POWER))
             return 0;
+        /* Antenna 'ab': CPU only. Antenna 'f': cuda_sc_a (sc_a power, f32, unmerged detectors, fixed sc_R within the
+         * GPU tap limit), so that the whole-tile executor never needs the host fallback for it. */
+        if (SS->antenna != VN_ANT_PER_DETECTOR &&
+            !(SS->antenna == VN_ANT_F && SS->kind == VN_SPEC_SC_A && SS->emit == VN_EMIT_POWER &&
+              SS->storage == VN_STORE_F32 && !p->prep.merge_detectors && SS->sc_R >= 1 && SS->sc_R <= 32)) return 0;
+        if (SS->keep_n > 0) return 0;                       /* term keep mask: CPU only */
+        if (SS->weight_n > 0) return 0;                     /* term weights: CPU only */
         if (SS->storage != VN_STORE_F32 && !(SS->storage == VN_STORE_F16C && SS->emit == VN_EMIT_POWER)) return 0;
         const char *sk = vn_gpu_spec_kind_str(SS->kind);
         if (!vn_gpu_has_cuda_impl("spectra", sk)) return 0;
         if (SS->impl > 0 && vn_impl_device("spectra", sk, SS->impl) != 1) return 0;
 
+        if (S->combine.stat != 0 &&
+            !(S->combine.stat == 1 && S->combine.kind == VN_COMB_COH_SEGCOMB && S->combine.bt_P == 0 &&
+              (S->combine.variant == VN_VAR_AUTO || S->combine.variant == VN_VAR_SEG_REC)))
+            return 0;
         const char *ck = vn_gpu_comb_kind_str(S->combine.kind);
         const char *cv = vn_gpu_comb_var_str(S->combine.variant);
         if (!vn_gpu_has_cuda_impl(ck, cv)) return 0;

@@ -5,3 +5,4 @@ graft src
 graft python/vernier/schemas
 graft python/vernier/data
 global-exclude __pycache__ *.py[co] *.o *.so
+prune reproduction

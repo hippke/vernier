@@ -1,0 +1,1241 @@
+{
+ "points": [
+  {
+   "key": "2nd_ntrial40960",
+   "code": "PreferredWave (2nd)",
+   "setting": "n_trial=40960",
+   "D90": 23.367191539070287,
+   "D90_ci95": [
+    21.44766136113812,
+    25.32318349530469
+   ],
+   "t_code_cpu_s": 16.202666742631806,
+   "t_code_cpu_ci95": [
+    14.641364322203156,
+    16.74001952410826
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": 2.4209,
+   "t_vernier_cpu_s_at_D90": 0.3974838552852668,
+   "S": 40.763081386043844,
+   "S_step_lower": 31.46759903404896,
+   "step_design": {
+    "name": "kc_w15_b1",
+    "D90": 36.524562687440024,
+    "t_s": 0.5148999999999999
+   },
+   "S_ci95": [
+    36.48554513015735,
+    43.76441171587123
+   ],
+   "method": "CPU re-time: their predict.py unmodified via import shim cupy->numpy, native numpy RNG, one reference host EPYC core; time minus the shim's wrap-index emulation; Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w3_b0.2 and kc_w15_b1",
+   "check": {
+    "n_boxes": 30,
+    "n_noise": 20,
+    "n_signal": 10,
+    "max_rel_diff": 8.12513442477309e-15,
+    "median_rel_diff": 7.133089053547783e-17,
+    "n_rel_diff_gt_1e-4": 0,
+    "detection_flips_at_KBENCH_threshold": 0
+   },
+   "notes": "raw CPU median incl. wrap emulation 19.18 s (n_batch 8192); n_batch 1024 / 8192 time ratio 0.930 (10 boxes, 163840 trials); applied (faster)"
+  },
+  {
+   "key": "2nd_ntrial163840",
+   "code": "PreferredWave (2nd)",
+   "setting": "n_trial=163840",
+   "D90": 24.395473933532294,
+   "D90_ci95": [
+    22.853317101389937,
+    26.681544223441946
+   ],
+   "t_code_cpu_s": 56.278698401531244,
+   "t_code_cpu_ci95": [
+    55.003850889176235,
+    58.28634618659257
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": 4.59605,
+   "t_vernier_cpu_s_at_D90": 0.40752761512719843,
+   "S": 138.09787683704675,
+   "S_step_lower": 109.30024937178337,
+   "step_design": {
+    "name": "kc_w15_b1",
+    "D90": 36.524562687440024,
+    "t_s": 0.5148999999999999
+   },
+   "S_ci95": [
+    130.19777631933573,
+    147.5852889030142
+   ],
+   "method": "CPU re-time: their predict.py unmodified via import shim cupy->numpy, native numpy RNG, one reference host EPYC core; time minus the shim's wrap-index emulation; Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w3_b0.2 and kc_w15_b1",
+   "check": {
+    "n_boxes": 30,
+    "n_noise": 20,
+    "n_signal": 10,
+    "max_rel_diff": 1.2520699727567874e-14,
+    "median_rel_diff": 0.0,
+    "n_rel_diff_gt_1e-4": 0,
+    "detection_flips_at_KBENCH_threshold": 0
+   },
+   "notes": "raw CPU median incl. wrap emulation 67.12 s (n_batch 8192); n_batch 1024 / 8192 time ratio 0.930 (10 boxes, 163840 trials); applied (faster)"
+  },
+  {
+   "key": "1st_N4",
+   "code": "Koda (1st)",
+   "setting": "N_tmpl=4",
+   "D90": 29.27790747255564,
+   "D90_ci95": [
+    26.681544223441946,
+    31.30495168499705
+   ],
+   "t_code_cpu_s": 8.956499999999998,
+   "t_code_cpu_ci95": [
+    8.6999,
+    9.553049999999999
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": 0.41885,
+   "t_vernier_cpu_s_at_D90": 0.45296887152889753,
+   "S": 19.772881897533683,
+   "S_step_lower": 17.394639735871042,
+   "step_design": {
+    "name": "kc_w15_b1",
+    "D90": 36.524562687440024,
+    "t_s": 0.5148999999999999
+   },
+   "S_ci95": [
+    18.74009963166857,
+    21.455815442656796
+   ],
+   "method": "CPU re-time: their PyTorch code on device cpu, torch.set_num_threads(1), one reference host EPYC core; Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w3_b0.2 and kc_w15_b1",
+   "check": {
+    "n_boxes": 30,
+    "n_noise": 20,
+    "n_signal": 10,
+    "max_rel_diff": 6.639929882340442e-06,
+    "median_rel_diff": 2.0154798444516826e-06,
+    "n_rel_diff_gt_1e-4": 0,
+    "detection_flips_at_KBENCH_threshold": 0
+   },
+   "notes": ""
+  },
+  {
+   "key": "1st_N16",
+   "code": "Koda (1st)",
+   "setting": "N_tmpl=16",
+   "D90": 29.990002149227795,
+   "D90_ci95": [
+    27.25968105485143,
+    32.9335116094283
+   ],
+   "t_code_cpu_s": 33.214,
+   "t_code_cpu_ci95": [
+    32.07715,
+    34.150450000000006
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": 1.13545,
+   "t_vernier_cpu_s_at_D90": 0.45932057908704005,
+   "S": 72.31115154042779,
+   "S_step_lower": 64.505729267819,
+   "step_design": {
+    "name": "kc_w15_b1",
+    "D90": 36.524562687440024,
+    "t_s": 0.5148999999999999
+   },
+   "S_ci95": [
+    67.78235616491654,
+    77.43800302491192
+   ],
+   "method": "CPU re-time: their PyTorch code on device cpu, torch.set_num_threads(1), one reference host EPYC core; Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w3_b0.2 and kc_w15_b1",
+   "check": {
+    "n_boxes": 23,
+    "n_noise": 20,
+    "n_signal": 3,
+    "max_rel_diff": 0.1916029592080251,
+    "median_rel_diff": 1.5843095056352305e-06,
+    "n_rel_diff_gt_1e-4": 1,
+    "detection_flips_at_KBENCH_threshold": 0
+   },
+   "notes": ""
+  },
+  {
+   "key": "1st_N32",
+   "code": "Koda (1st)",
+   "setting": "N_tmpl=32",
+   "D90": 30.809942943933816,
+   "D90_ci95": [
+    28.977923669206838,
+    34.03723653631254
+   ],
+   "t_code_cpu_s": 64.45375,
+   "t_code_cpu_ci95": [
+    62.46985,
+    66.88235
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": 2.0311500000000002,
+   "t_vernier_cpu_s_at_D90": 0.46655620023474115,
+   "S": 138.14788007869365,
+   "S_step_lower": 125.17721887745195,
+   "step_design": {
+    "name": "kc_w15_b1",
+    "D90": 36.524562687440024,
+    "t_s": 0.5148999999999999
+   },
+   "S_ci95": [
+    129.04426625037007,
+    147.91808665874473
+   ],
+   "method": "CPU re-time: their PyTorch code on device cpu, torch.set_num_threads(1), one reference host EPYC core; Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w3_b0.2 and kc_w15_b1",
+   "check": {
+    "n_boxes": 23,
+    "n_noise": 20,
+    "n_signal": 3,
+    "max_rel_diff": 0.03927802953854811,
+    "median_rel_diff": 1.323812724374437e-06,
+    "n_rel_diff_gt_1e-4": 1,
+    "detection_flips_at_KBENCH_threshold": 0
+   },
+   "notes": ""
+  },
+  {
+   "key": "8th_trials100",
+   "code": "MC Digital PyFstat (8th)",
+   "setting": "trials=100",
+   "D90": 5.771779875645211,
+   "D90_ci95": [
+    4.69041575982343,
+    7.124650667448222
+   ],
+   "t_code_cpu_s": 1.0510000000000002,
+   "t_code_cpu_ci95": [
+    1.0425,
+    1.0699999999999998
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": null,
+   "t_vernier_cpu_s_at_D90": 0.0913330046067768,
+   "S": 11.50734068724612,
+   "S_step_lower": 11.473799126637557,
+   "step_design": {
+    "name": "kc_w0.4_b0.05",
+    "D90": 7.037766289659978,
+    "t_s": 0.0916
+   },
+   "S_ci95": [
+    11.38643562987055,
+    11.744386414708178
+   ],
+   "method": "xa70d6 CPU time (PyFstat, one reference host EPYC core); Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w0.2_b0.02 and kc_w0.4_b0.05",
+   "check": null,
+   "notes": "1.1 % of MC replicates fall outside the Vernier curve (dropped)"
+  },
+  {
+   "key": "8th_trials300",
+   "code": "MC Digital PyFstat (8th)",
+   "setting": "trials=300",
+   "D90": 7.56530417654383,
+   "D90_ci95": [
+    6.379329034057395,
+    8.852464509219427
+   ],
+   "t_code_cpu_s": 1.352,
+   "t_code_cpu_ci95": [
+    1.3425,
+    1.3665
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": null,
+   "t_vernier_cpu_s_at_D90": 0.09216865968893727,
+   "S": 14.668760558772416,
+   "S_step_lower": 14.216614090431126,
+   "step_design": {
+    "name": "kc_w0.7_b0.1",
+    "D90": 10.905170079118367,
+    "t_s": 0.0951
+   },
+   "S_ci95": [
+    14.433267155268698,
+    14.880133594460302
+   ],
+   "method": "xa70d6 CPU time (PyFstat, one reference host EPYC core); Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w0.4_b0.05 and kc_w0.7_b0.1",
+   "check": null,
+   "notes": "0.1 % of MC replicates fall outside the Vernier curve (dropped)"
+  },
+  {
+   "key": "8th_trials600",
+   "code": "MC Digital PyFstat (8th)",
+   "setting": "trials=600",
+   "D90": 10.230518752204631,
+   "D90_ci95": [
+    8.5,
+    12.0
+   ],
+   "t_code_cpu_s": 2.0214999999999996,
+   "t_code_cpu_ci95": [
+    2.0140000000000002,
+    2.0365
+   ],
+   "t_code_cpu_n": 20,
+   "t_code_gpu_s_rtx5060": null,
+   "t_vernier_cpu_s_at_D90": 0.09458141718770235,
+   "S": 21.37312021861773,
+   "S_step_lower": 21.256572029442687,
+   "step_design": {
+    "name": "kc_w0.7_b0.1",
+    "D90": 10.905170079118367,
+    "t_s": 0.0951
+   },
+   "S_ci95": [
+    20.432657845567153,
+    21.785030545437177
+   ],
+   "method": "xa70d6 CPU time (PyFstat, one reference host EPYC core); Vernier: windowed planner designs on the same box, measured D90, log-log interpolation of the Vernier cost-depth frontier between kc_w0.4_b0.05 and kc_w0.7_b0.1",
+   "check": null,
+   "notes": ""
+  }
+ ],
+ "vernier_curve": [
+  {
+   "name": "kc_w0.1_b0.01",
+   "D90": 2.98496231131986,
+   "D90_ci95": [
+    2.745530538994166,
+    3.4075189661698184
+   ],
+   "fraction": [
+    0.95,
+    0.85,
+    0.725,
+    0.5625,
+    0.3375,
+    0.2375
+   ],
+   "depths": [
+    2.7,
+    3.3,
+    4.0,
+    4.8,
+    5.8,
+    7.0
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 0,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.09090000000000001,
+    "ci95": [
+     0.09025,
+     0.09175
+    ],
+    "mean": 0.090965,
+    "p10_p90": [
+     0.08889000000000001,
+     0.09308
+    ]
+   },
+   "info": {
+    "name": "kc_w0.1_b0.01",
+    "kbench": false,
+    "win_d": 0.1,
+    "window_gps": [
+     1243345698.0,
+     1243354338.0
+    ],
+    "budget": "0.01 core-s",
+    "D_cert_invalid": 2.21,
+    "planned_cost_core_s": 0.000174039881,
+    "ram_gib": 0.12715583015233278,
+    "stages": [
+     [
+      8640,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      8640,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      8640,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      8640,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.09185,
+   "t_median_core4": 0.08985,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "kc_w0.2_b0.02",
+   "D90": 4.503378729642355,
+   "D90_ci95": [
+    4.2076201086851555,
+    4.909077050732579
+   ],
+   "fraction": [
+    1.0,
+    0.8875,
+    0.75,
+    0.5625,
+    0.3875,
+    0.3
+   ],
+   "depths": [
+    3.8,
+    4.6,
+    5.5,
+    6.6,
+    8.0,
+    9.6
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 0,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.091,
+    "ci95": [
+     0.0891,
+     0.0915
+    ],
+    "mean": 0.0906425,
+    "p10_p90": [
+     0.08829000000000001,
+     0.09249
+    ]
+   },
+   "info": {
+    "name": "kc_w0.2_b0.02",
+    "kbench": false,
+    "win_d": 0.2,
+    "window_gps": [
+     1243341378.0,
+     1243358658.0
+    ],
+    "budget": "0.02 core-s",
+    "D_cert_invalid": 3.13,
+    "planned_cost_core_s": 0.00046345552399999995,
+    "ram_gib": 0.12725092004984617,
+    "stages": [
+     [
+      17280,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      17280,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      17280,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      17280,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.09175,
+   "t_median_core4": 0.08875,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "kc_w0.4_b0.05",
+   "D90": 7.037766289659978,
+   "D90_ci95": [
+    6.572670690061993,
+    7.54465398169754
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.9875,
+    0.9875,
+    0.8875,
+    0.6875,
+    0.5875,
+    0.4,
+    0.2875
+   ],
+   "depths": [
+    2.4,
+    2.9,
+    3.5,
+    4.2,
+    5.0,
+    6.0,
+    7.2,
+    8.6,
+    10.3,
+    12.4,
+    14.9
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 0,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.0916,
+    "ci95": [
+     0.0914,
+     0.09195
+    ],
+    "mean": 0.091915,
+    "p10_p90": [
+     0.09108,
+     0.09330999999999999
+    ]
+   },
+   "info": {
+    "name": "kc_w0.4_b0.05",
+    "kbench": false,
+    "win_d": 0.4,
+    "window_gps": [
+     1243332738.0,
+     1243367298.0
+    ],
+    "budget": "0.05 core-s",
+    "D_cert_invalid": 4.43,
+    "planned_cost_core_s": 0.001388414096,
+    "ram_gib": 0.12767361104488373,
+    "stages": [
+     [
+      34560,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      34560,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      34560,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      34560,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.0916,
+   "t_median_core4": 0.0916,
+   "t_median_core8_A": 0.09885
+  },
+  {
+   "name": "kc_w0.7_b0.1",
+   "D90": 10.905170079118367,
+   "D90_ci95": [
+    10.299999999999999,
+    11.759735497445654
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    0.975,
+    0.95,
+    0.7875,
+    0.65
+   ],
+   "depths": [
+    5.9,
+    7.1,
+    8.6,
+    10.3,
+    12.4,
+    14.8
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 0,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.0951,
+    "ci95": [
+     0.094,
+     0.09545000000000001
+    ],
+    "mean": 0.09531750000000001,
+    "p10_p90": [
+     0.0933,
+     0.09777999999999999
+    ]
+   },
+   "info": {
+    "name": "kc_w0.7_b0.1",
+    "kbench": false,
+    "win_d": 0.7,
+    "window_gps": [
+     1243319778.0,
+     1243380258.0
+    ],
+    "budget": "0.1 core-s",
+    "D_cert_invalid": 5.87,
+    "planned_cost_core_s": 0.0036411701699999998,
+    "ram_gib": 0.1293813930824399,
+    "stages": [
+     [
+      60480,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      60480,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      60480,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      60480,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.09584999999999999,
+   "t_median_core4": 0.0938,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "kc_w1_b0.1",
+   "D90": 12.2,
+   "D90_ci95": [
+    11.232353354973604,
+    12.887564779531532
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    0.9875,
+    0.9,
+    0.6875,
+    0.575
+   ],
+   "depths": [
+    7.0,
+    8.4,
+    10.2,
+    12.2,
+    14.7,
+    17.5
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 1,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.09975,
+    "ci95": [
+     0.0993,
+     0.10035
+    ],
+    "mean": 0.10000749999999999,
+    "p10_p90": [
+     0.0985,
+     0.10154
+    ]
+   },
+   "info": {
+    "name": "kc_w1_b0.1",
+    "kbench": false,
+    "win_d": 1.0,
+    "window_gps": [
+     1243306818.0,
+     1243393218.0
+    ],
+    "budget": "0.1 core-s",
+    "D_cert_invalid": 7.01,
+    "planned_cost_core_s": 0.0069323081,
+    "ram_gib": 0.13308629672974348,
+    "stages": [
+     [
+      86400,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      86400,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      86400,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      86400,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.10075,
+   "t_median_core4": 0.0989,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "kc_w2_b0.3",
+   "D90": 15.91571962580938,
+   "D90_ci95": [
+    15.074889517192457,
+    17.529394424505632
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    0.975,
+    0.8375,
+    0.6125,
+    0.475
+   ],
+   "depths": [
+    9.9,
+    11.9,
+    14.4,
+    17.3,
+    20.8,
+    24.8
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 2,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.1695,
+    "ci95": [
+     0.1692,
+     0.1701
+    ],
+    "mean": 0.1694975,
+    "p10_p90": [
+     0.16708,
+     0.17151000000000002
+    ]
+   },
+   "info": {
+    "name": "kc_w2_b0.3",
+    "kbench": false,
+    "win_d": 2.0,
+    "window_gps": [
+     1243263618.0,
+     1243436418.0
+    ],
+    "budget": "0.3 core-s",
+    "D_cert_invalid": 9.92,
+    "planned_cost_core_s": 0.025402192400000002,
+    "ram_gib": 0.17111630458384752,
+    "stages": [
+     [
+      172800,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      172800,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      172800,
+      1,
+      "INCOH_DIRECT"
+     ],
+     [
+      172800,
+      1,
+      "INCOH_DIRECT"
+     ]
+    ]
+   },
+   "t_median_core8": 0.17020000000000002,
+   "t_median_core4": 0.16820000000000002,
+   "t_median_core8_A": 0.17985
+  },
+  {
+   "name": "kc_w3_b0.2",
+   "D90": 19.41327313070829,
+   "D90_ci95": [
+    18.785927175463105,
+    20.84197074121977
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.9875,
+    0.8,
+    0.625,
+    0.5,
+    0.3125
+   ],
+   "depths": [
+    7.2,
+    8.6,
+    10.3,
+    12.4,
+    14.9,
+    17.9,
+    21.3,
+    25.6,
+    30.5,
+    36.6
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 1,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.357,
+    "ci95": [
+     0.3523,
+     0.36024999999999996
+    ],
+    "mean": 0.357345,
+    "p10_p90": [
+     0.34808,
+     0.36582000000000003
+    ]
+   },
+   "info": {
+    "name": "kc_w3_b0.2",
+    "kbench": false,
+    "win_d": 3.0,
+    "window_gps": [
+     1243220418.0,
+     1243479618.0
+    ],
+    "budget": "0.2 core-s",
+    "D_cert_invalid": 12.15,
+    "planned_cost_core_s": 0.055409652899999995,
+    "ram_gib": 0.7086317865177989,
+    "stages": [
+     [
+      129600,
+      2,
+      "INCOH_DIRECT"
+     ],
+     [
+      259200,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      259200,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      259200,
+      1,
+      "COH_SEGCOMB"
+     ]
+    ]
+   },
+   "t_median_core8": 0.3634,
+   "t_median_core4": 0.3504,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "kc_w6_b0.3",
+   "D90": 27.62955146509522,
+   "D90_ci95": [
+    25.800000000000004,
+    30.466966100685337
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.95,
+    0.8375,
+    0.6125,
+    0.5125,
+    0.325
+   ],
+   "depths": [
+    10.3,
+    12.4,
+    14.9,
+    17.9,
+    21.5,
+    25.8,
+    30.1,
+    36.1,
+    43.0,
+    51.6
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 2,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.6371,
+    "ci95": [
+     0.6233500000000001,
+     0.6412
+    ],
+    "mean": 0.635,
+    "p10_p90": [
+     0.61665,
+     0.6567299999999999
+    ]
+   },
+   "info": {
+    "name": "kc_w6_b0.3",
+    "kbench": false,
+    "win_d": 6.0,
+    "window_gps": [
+     1243090818.0,
+     1243609218.0
+    ],
+    "budget": "0.3 core-s",
+    "D_cert_invalid": 17.18,
+    "planned_cost_core_s": 0.21465749161666667,
+    "ram_gib": 1.3065368821844459,
+    "stages": [
+     [
+      129600,
+      4,
+      "INCOH_DIRECT"
+     ],
+     [
+      518400,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      518400,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      518400,
+      1,
+      "COH_SEGCOMB"
+     ]
+    ]
+   },
+   "t_median_core8": 0.6445,
+   "t_median_core4": 0.6193500000000001,
+   "t_median_core8_A": 0.71035
+  },
+  {
+   "name": "kc_w10_b0.5",
+   "D90": 33.222492728506566,
+   "D90_ci95": [
+    31.799999999999997,
+    34.898997120261214
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    0.95,
+    0.7375,
+    0.5625,
+    0.4
+   ],
+   "depths": [
+    21.9,
+    26.3,
+    31.8,
+    38.3,
+    46.0,
+    54.8
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 1,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.9338,
+    "ci95": [
+     0.9236,
+     0.9394
+    ],
+    "mean": 0.93421,
+    "p10_p90": [
+     0.9068900000000001,
+     0.95637
+    ]
+   },
+   "info": {
+    "name": "kc_w10_b0.5",
+    "kbench": false,
+    "win_d": 10.0,
+    "window_gps": [
+     1242918018.0,
+     1243782018.0
+    ],
+    "budget": "0.5 core-s",
+    "D_cert_invalid": 21.93,
+    "planned_cost_core_s": 0.4732770952833333,
+    "ram_gib": 2.5477507701143622,
+    "stages": [
+     [
+      144000,
+      6,
+      "INCOH_DIRECT"
+     ],
+     [
+      432000,
+      2,
+      "COH_SEGCOMB"
+     ],
+     [
+      864000,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      864000,
+      1,
+      "COH_SEGCOMB"
+     ]
+    ]
+   },
+   "t_median_core8": 0.94245,
+   "t_median_core4": 0.9141,
+   "t_median_core8_A": 1.08285
+  },
+  {
+   "name": "kc_w15_b1",
+   "D90": 36.524562687440024,
+   "D90_ci95": [
+    34.86756768207766,
+    39.63436690799025
+   ],
+   "fraction": [
+    1.0,
+    1.0,
+    0.85,
+    0.625,
+    0.525,
+    0.375
+   ],
+   "depths": [
+    26.8,
+    32.2,
+    38.9,
+    46.9,
+    56.3,
+    67.0
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 4,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 0.5148999999999999,
+    "ci95": [
+     0.511,
+     0.51725
+    ],
+    "mean": 0.515525,
+    "p10_p90": [
+     0.50208,
+     0.52827
+    ]
+   },
+   "info": {
+    "name": "kc_w15_b1",
+    "kbench": false,
+    "win_d": 15.0,
+    "window_gps": [
+     1242702018.0,
+     1243998018.0
+    ],
+    "budget": "1 core-s",
+    "D_cert_invalid": 26.81,
+    "planned_cost_core_s": 0.9716184700166667,
+    "ram_gib": 0.3119729654863477,
+    "stages": [
+     [
+      132000,
+      9,
+      "INCOH_DIRECT"
+     ],
+     [
+      429000,
+      3,
+      "COH_SEGCOMB"
+     ],
+     [
+      1295250,
+      1,
+      "COH_SEGCOMB"
+     ],
+     [
+      1295250,
+      1,
+      "COH_SEGCOMB"
+     ]
+    ]
+   },
+   "t_median_core8": 0.51865,
+   "t_median_core4": 0.50825,
+   "t_median_core8_A": null
+  },
+  {
+   "name": "v18_10",
+   "D90": 57.216262990462376,
+   "D90_ci95": [
+    54.00411491276454,
+    63.63091120857909
+   ],
+   "fraction": [
+    0.9875,
+    0.8375,
+    0.5625,
+    0.4125,
+    0.225
+   ],
+   "depths": [
+    50.0,
+    63.0,
+    80.0,
+    100.0,
+    125.0
+   ],
+   "n_noise": 1000,
+   "n_src": 80,
+   "thr": null,
+   "n_noise_with_final_survivor": 0,
+   "n_noise_over_thr": 0,
+   "t_cpu": {
+    "n": 40,
+    "median": 1.98115,
+    "ci95": [
+     1.95265,
+     1.99875
+    ],
+    "mean": 1.9716749999999998,
+    "p10_p90": [
+     1.9022100000000002,
+     2.04069
+    ]
+   },
+   "info": {
+    "name": "v18_10",
+    "kbench": true,
+    "win_d": 120,
+    "budget": "10 core-s",
+    "D_cert_invalid": 53.74,
+    "planned_cost_core_s": 3.615132640166667,
+    "stages": [
+     [
+      98846,
+      54,
+      "INCOH_DIRECT"
+     ],
+     [
+      98846,
+      70,
+      "COH_SEGCOMB"
+     ],
+     [
+      345962,
+      20,
+      "COH_SEGCOMB"
+     ],
+     [
+      6919233,
+      1,
+      "COH_SEGCOMB"
+     ]
+    ]
+   },
+   "t_median_core8": 2.0057,
+   "t_median_core4": 1.92115,
+   "t_median_core8_A": null
+  }
+ ],
+ "frontier": [
+  [
+   2.98496231131986,
+   0.09090000000000001
+  ],
+  [
+   4.503378729642355,
+   0.091
+  ],
+  [
+   7.037766289659978,
+   0.0916
+  ],
+  [
+   10.905170079118367,
+   0.0951
+  ],
+  [
+   12.2,
+   0.09975
+  ],
+  [
+   15.91571962580938,
+   0.1695
+  ],
+  [
+   19.41327313070829,
+   0.357
+  ],
+  [
+   36.524562687440024,
+   0.5148999999999999
+  ],
+  [
+   57.216262990462376,
+   1.98115
+  ]
+ ],
+ "alpha": 0.01,
+ "n_mc": 4000
+}

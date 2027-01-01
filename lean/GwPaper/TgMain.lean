@@ -24,7 +24,7 @@ import GwPaper.TgDepthScale
 
 No `sorry` here: every headline is an `alias` of a frozen package theorem (the design notes of part Tg has the table).
 The headlines are the R8 "Theorem S" ingredients shared by the fftgrid family certifiers (N2, N3/MTF, SS-chain, H, G-ib,
-R9-FDMT, R15) and the AZF/zoom and N3DIAG laws:
+R9-FDMT, R15) and the AZF/zoom and depth-scaling laws:
 
 * segment amplitude (R8 Lemma S4, N2 SC-A): `tg_main_amp_lip_R8`, `tg_main_amp_lip_N2`, `tg_main_amp_cubic`,
   `tg_main_grid_env` (cell minima minus Lipschitz margins), `tg_main_ib_window`;
@@ -34,7 +34,7 @@ R9-FDMT, R15) and the AZF/zoom and N3DIAG laws:
 * coherent blocks and zoom (R9 Lemmas C2, Z2 / R5 Lemma S4): `tg_main_block_amp`, `tg_main_phase_amp`, `tg_main_block_sigma`;
 * Brady FDMT (R9 Lemma FDMT-1 with the R9 audit notes, m1, N2 Lemma CS-1): `tg_main_brady_resid`, `tg_main_brady_residue`,
   `tg_main_interval_image_card`;
-* N3DIAG depth scaling: `tg_main_depth_scale`.
+* depth scaling: `tg_main_depth_scale`.
 -/
 
 namespace GwPaper.Ct

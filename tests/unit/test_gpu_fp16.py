@@ -534,3 +534,56 @@ def test_fp16_opt_in_allow_approximate_default_off_and_opt_in_on():
     wc_meta = prices.plan_wall_cost(p_meta, ptab, objective="core_s", pick_variants=True)
     assert wc_meta["plan"]["spectra"][0].get("impl") == "cuda_fstat_seg_fp16"
     assert wc_meta["plan"]["spectra"][0].get("storage") == "f16c"
+
+
+def test_plan_law_applies_fp16_rel_err():
+    """plan_law.plan_ladder_stages must fold stage_fp16_rel_err outward into stage threshold x (soundness)."""
+    from vernier import plan_law as pl
+    p32 = json.loads((PANEL_PLANS / "b1e20.plan.json").read_text())
+    if not pl.plan_has_closed_form_law(p32):
+        pytest.skip("b1e20 lacks closed-form plan_law")
+    p16 = _to_fp16_plan(p32)
+    st32 = pl.plan_ladder_stages(p32, c2=True)
+    st16 = pl.plan_ladder_stages(p16, c2=True)
+    eps0 = twins.stage_fp16_rel_err(p16, 0)
+    assert eps0 > 0.0
+    assert st16[0]["fp16_rel_err"] == pytest.approx(eps0)
+    assert st16[0]["x"] >= cert.x_power_eff(st32[0]["x"], st32[0]["dof"], eps0)
+    assert st16[0]["x"] > st32[0]["x"]
+    d32, d32_raw = pl.certify_ladder(st32, p_det=0.9)
+    d16, d16_raw = pl.certify_ladder(st16, p_det=0.9)
+    assert d16_raw <= d32_raw
+    assert d16 <= d32
+
+
+@pytest.mark.parametrize("plan_name", ["b1e20", "b1e22", "b1e25"])
+def test_plan_law_fp16_threshold_matches_cert_and_fp32_unchanged(plan_name):
+    """fp16 plans: every closed-form ladder row of an f16c plan carries x = cert.x_power_eff(x_plan, dof,
+    eps_k) (outward, never below the arb bound, at most 1e-9 relative above it); fp32 rows stay bit-identical to
+    select.x; the C-1/C-2 depth of the fp16 plan never exceeds the fp32 one (also on the gap-aware ladder)."""
+    from vernier import plan_law as pl
+    p32 = json.loads((PANEL_PLANS / f"{plan_name}.plan.json").read_text())
+    if not pl.plan_has_closed_form_law(p32):
+        pytest.skip(f"{plan_name} lacks a closed-form plan_law")
+    p16 = _to_fp16_plan(p32)
+    st32 = pl.plan_ladder_stages(p32, c2=True)
+    st16 = pl.plan_ladder_stages(p16, c2=True)
+    n_fp16 = 0
+    for k, (r32, r16) in enumerate(zip(st32, st16)):
+        assert "fp16_rel_err" not in r32
+        assert r32["x"] == float(p32["stages"][k]["select"]["x"])        # fp32 plans: no change at all
+        eps = twins.stage_fp16_rel_err(p16, k)
+        if eps <= 0.0:
+            assert r16["x"] == r32["x"] and "fp16_rel_err" not in r16
+            continue
+        n_fp16 += 1
+        xb = cert.x_power_eff(r32["x"], r32["dof"], eps)
+        assert r16["fp16_rel_err"] == eps
+        assert r16["x"] >= xb
+        assert r16["x"] <= xb * (1.0 + 1e-9)
+    assert n_fp16 >= 1
+    D_row = 1e6
+    c32 = pl.c1_c2_depth(p32, D_row)
+    c16 = pl.c1_c2_depth(p16, D_row)
+    assert c16["D_plan_raw"] <= c32["D_plan_raw"]
+    assert c16["D_plan"] <= c32["D_plan"]

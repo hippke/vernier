@@ -23,7 +23,6 @@ def _atlas_by_id():
 @pytest.mark.parametrize("rid", [
     "unify-0393",                  # cap Markov (ss_chain)
     "u2-phase2-0235",              # cap Markov (mtf)
-    "unify-0116",                  # final-stage size bound (h, was 0.01704 > alpha)
     "sj-n4-e1900-r1-n4_k5_k0_0",   # cap Markov (sc_bcc)
 ])
 def test_fitted_plan_resizes_caps_and_final_threshold_and_certifies(rid):

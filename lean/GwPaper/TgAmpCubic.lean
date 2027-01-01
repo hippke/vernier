@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: the cubic (fdd) term of the segment amplitude (R8 Lemma S4, R3 Lemma M)
 
 Sub-part Tg (group Ct), package `TgAmpCubic`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S4: `|E_u e^{i(2pi x u + pi y u^2 + pi z u^3/3)}| >= a(x, y) - zeta`.
+Source: the R8 segment-law notes, Lemma S4: `|E_u e^{i(2pi x u + pi y u^2 + pi z u^3/3)}| >= a(x, y) - zeta`.
 
 ## Statement
 For a probability law `ν` carried by `[-1/2, 1/2]` and a bounded measurable window `w`,

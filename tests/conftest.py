@@ -155,9 +155,19 @@ def n4_cert_shared(stored_designs):
     ][0]
     from vernier import retained as R
 
-    # stored designs are linear/1 (pre-COS2) certificates: reproduce them under their own law
-    with R.use(R.LINEAR):
-        return d, C.certify(d["plan"], price_table=d["price_table"])
+    # stored designs are linear/1 (pre-cos^2-law) certificates: reproduce them under their own law
+    # (and before the window antenna factor: constant-rate stage law, VERNIER_WINDOW_ANTENNA=off)
+    import os
+    old = os.environ.get("VERNIER_WINDOW_ANTENNA")
+    os.environ["VERNIER_WINDOW_ANTENNA"] = "off"
+    try:
+        with R.use(R.LINEAR):
+            return d, C.certify(d["plan"], price_table=d["price_table"])
+    finally:
+        if old is None:
+            os.environ.pop("VERNIER_WINDOW_ANTENNA", None)
+        else:
+            os.environ["VERNIER_WINDOW_ANTENNA"] = old
 
 # ---- gpu_mem(gib): GPU tests sized for a 4 GB budget skip when the device has less free memory
 # (desktop GPUs may reserve several GiB for the display server). VERNIER_GPU_MEM_SKIP=0 runs them anyway;

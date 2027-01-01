@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: detection from a lower tail of the retained power (law_tail_bound)
 
 Sub-part Tg (group Ct), package `TgTailComb`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Theorem S; `twins.law_tail_bound` ("Per cell i and node c: P(detect | i, c) >= max_j [ p_{i,j} * Q_dof(x; lam(D, c) * r_{i,j}) ]"); `cert.PowerCertifier.stage_miss` (tail_bound mode).
+Source: the R8 segment-law notes, Theorem S; `twins.law_tail_bound` ("Per cell i and node c: P(detect | i, c) >= max_j [ p_{i,j} * Q_dof(x; lam(D, c) * r_{i,j}) ]"); `cert.PowerCertifier.stage_miss` (tail_bound mode).
 
 ## Statement
 For a random retained power `R`, a monotone `Q` with values in `[0,1]` (the non-central chi-square survival

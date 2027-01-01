@@ -6,11 +6,11 @@ import GwPaper.CfMuAnti
 /-!
 # Cf: numbers of the upper bound at D = 143 (frozen interface)
 
-Source: U9 PROOFS Sect. 1.2,
+Source: the U9 population-mixture notes, Sect. 1.2,
 U5 Lemma I4 (closed-form Laguerre spectrum).
 (population bound 0.89829 at D = 143 with these `muHat`, truncation `y* = 130.90`, `J = 900`, `M1 = 200`, arb).
 
-## Proof plan (2026-12-23; statements unchanged, only the two imports were added)
+## Proof plan (statements unchanged, only the two imports were added)
 * `cf_muHat_anti := cf_muHat_anti_aux` (CfMuAnti).
 * `cf_upper_numbers := ⟨130, cfWhat, 100, cfWhat_nonneg, fun j hj => cfWhat_le j hj, cf_upper⟩`
   (CfWeights, CfUpper). Chosen certificate: `y* = 130`, `J = 100`, weights on the grid `i/2000`; exact integer

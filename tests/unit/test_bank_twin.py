@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 KIND = {"fftgrid": 0, "a3star": 1, "a2star": 2, "rect_fmean": 3, "children": 4}
 METRIC = {"none": 0, "coh": 1, "semi": 2}
 SHIFT = {"none": 0, "uniform_cell": 1, "nested": 2, "per_segment": 3}
-ENCL = {None: 0, "minkowski_ellipsoid": 1, "rect_window": 2, "path_tube": 3}
+ENCL = {None: 0, "minkowski_ellipsoid": 1, "rect_window": 2, "path_tube": 3, "exact_cell": 4, "pattern": 5}
 
 
 class SegSel(C.Structure):
@@ -30,7 +30,12 @@ class SegSel(C.Structure):
 
 class CombineSpec(C.Structure):
     _fields_ = [(n, C.c_int) for n in ("kind", "variant", "backend", "N", "G", "tree_L", "tree_G_inc", "tree_Ms",
-                                       "tree_TF", "delta_minus", "delta_plus", "J", "J_cells")]
+                                       "tree_TF", "delta_minus", "delta_plus", "J", "J_cells", "impl")] + [
+        # ABI 5 additive (shared block table)
+        ("bt_P", C.c_int), ("bt_shift", C.c_int), ("bt_hr_fd", C.c_double), ("bt_hr_fdd", C.c_double),
+        ("bt_seed", C.c_uint64),
+        # ABI 5 additive (block statistic: 2f / lmax2)
+        ("stat", C.c_int)]
 
 
 class BankSpec(C.Structure):
@@ -41,7 +46,12 @@ class BankSpec(C.Structure):
                 ("f_bin_hz", C.c_double), ("step", C.c_double * 3), ("t_centre", C.c_double),
                 ("nest_cell", C.c_double * 3),
                 # ABI 3 (I7b, I4)
-                ("win_lo", C.c_int32 * 4), ("win_hi", C.c_int32 * 4), ("anchored", C.c_int32)]
+                ("win_lo", C.c_int32 * 4), ("win_hi", C.c_int32 * 4), ("anchored", C.c_int32),
+                # ABI 5 additive: A3* orientation
+                ("orient", C.c_int32),
+                # additive: pattern children
+                ("pattern_k", C.c_int32), ("pattern_M", C.c_int32), ("pattern", C.c_void_p),
+                ("pattern_tmax", C.c_double)]
 
 
 class SelectSpec(C.Structure):
@@ -59,7 +69,10 @@ class Box(C.Structure):
     _fields_ = [("sky", C.c_double * 2), ("ref_time_gps", C.c_double), ("f", C.c_double * 2), ("fd_rule", C.c_int),
                 ("fd", C.c_double * 2), ("tau_s", C.c_double), ("fdd_rule", C.c_int), ("fdd", C.c_double * 2),
                 ("fdd_k_hi", C.c_double), ("fdd_n", C.c_double * 2), ("rect_at_fmax", C.c_int32),
-                ("pad_r2", C.c_int32), ("tau_fdd_s", C.c_double)]
+                ("pad_r2", C.c_int32), ("tau_fdd_s", C.c_double),
+                # full vn_box (ABI 5 source / orbit, curved region, age-consistent cap): zero-initialised, so C never reads past the struct
+                ("source", C.c_int), ("orb_a", C.c_double * 2), ("orb_tasc", C.c_double * 2),
+                ("orb_porb", C.c_double * 2), ("fdd_curved", C.c_int32), ("fdd_age_tau_s", C.c_double)]
 
 
 class TileGeom(C.Structure):
@@ -71,7 +84,8 @@ class TileGeom(C.Structure):
 class BankTile(C.Structure):
     _fields_ = [("kind", C.c_int), ("ndim", C.c_int32), ("gen", (C.c_double * 3) * 3), ("origin", C.c_double * 3),
                 ("shift", C.c_double * 3), ("lo", C.c_int32 * 4), ("hi", C.c_int32 * 4), ("shift_id", C.c_uint32),
-                ("anchored", C.c_int32)]
+                ("anchored", C.c_int32), ("orient", C.c_int32),
+                ("is_pattern", C.c_int32), ("pat_cover_Q", (C.c_double * 3) * 3)]
 
 
 class Rng(C.Structure):
@@ -146,6 +160,7 @@ def c_stage(st):
     s.bank.contraction = b.get("contraction", 0.0)
     s.bank.m_max = b.get("m_max", 0)
     s.bank.rng_stream = b.get("rng_stream", 0)
+    s.bank.orient = 1 if str(b.get("orient", "100")) == "111" else 0
     return s
 
 
@@ -199,6 +214,19 @@ def configs():
     yield "a3star semi unpadded", s0, unpadded, fb, {}, (2, 1)
     yield "a3star braking", s0, brk, fb, {}, (1, 1)
     yield "a3star semi t_centre", s0, narrow, fb, {"t_centre": 4.0e5}, (2, 1)
+    # [111]-oriented stage-0 A3* (orient '111'): same contraction / stride / slanted / t_centre cases
+    o0 = json.loads(json.dumps(s0))
+    o0["bank"]["orient"] = "111"
+    o0q = json.loads(json.dumps(s0q))
+    o0q["bank"]["orient"] = "111"
+    fo1, fo2 = fb / 1.6, fb / 2.6          # [111] step / f_bin = 1.5 (q = 1) and 2.4 (q = 2); fb itself is < 1 bin
+    yield "a3star orient111 contraction", o0, box, 0.0, {}, (1, 1)
+    yield "a3star orient111 f_bin stride", o0, narrow, fo1, {}, (3, 2)
+    yield "a3star orient111 f_bin stride q2", o0, narrow, fo2, {}, (2, 1)
+    yield "a3star orient111 q0=1", o0q, narrow, fo1, {}, (2, 1)
+    yield "a3star orient111 slanted", o0, slanted, fo1, {}, (2, 2)
+    yield "a3star orient111 braking", o0, brk, fo1, {}, (1, 1)
+    yield "a3star orient111 t_centre", o0, narrow, fo1, {"t_centre": 4.0e5}, (2, 1)
     yield "a3star coh children", s2, narrow, 0.0, {}, (1, 1)
     yield "a2star coh", a2, narrow, 0.0, {}, (2, 2)
     yield "fftgrid", fg, narrow, 0.0, {"step": (1 / 14400.0, 2e-12, 0.0)}, (2, 2)
@@ -224,6 +252,7 @@ def test_bank_twin_exact(lib, cfg):
         tw = tb.BankTile(st, box, t, seed=7, f_bin_hz=fbin, step=extra.get("step", (0.0, 0.0, 0.0)),
                          t_centre=extra.get("t_centre", 0.0))
         assert [[out.gen[i][j] for j in range(3)] for i in range(3)] == tw.gen
+        assert out.orient == getattr(tw, "orient", 0)
         assert list(out.shift) == tw.shift
         assert list(out.origin) == tw.origin
         assert list(out.lo) == tw.lo and list(out.hi) == tw.hi
@@ -316,3 +345,21 @@ def test_select_twin():
     assert ts.guarded(176.77757) < 176.77757
     with pytest.raises(NotImplementedError):
         REGISTRY["empirical"]({"kind": "empirical", "x": 1.0}, {}).null_tail()
+
+
+def test_orient111_expansion_refused(lib):
+    """An f_bin wider than the [111] f step cannot be realised (an expansion breaks the covering):
+    the C kernel returns VN_EINVAL and the twin raises."""
+    s0 = json.loads(json.dumps(PLAN["stages"][0]))
+    s0["bank"]["orient"] = "111"
+    box = dict(PLAN["box"], f=[200.0, 200.002])
+    fb = 1.0 / (2 * 129600.0)
+    t = tiles(box, 1, 1)[0]
+    g = Geom()
+    g.f_bin_hz = fb
+    rng = lib.vn_rng_stream_make(7, 0, 0xFFFFFFFF, 1, 0)
+    out = BankTile()
+    assert lib.vn_bank_realise(C.byref(with_geom(c_stage(s0), g)), C.byref(c_box(box)), C.byref(c_tile(t)),
+                               C.byref(rng), C.byref(out)) != 0
+    with pytest.raises(ValueError):
+        tb.BankTile(s0, box, t, seed=7, f_bin_hz=fb)

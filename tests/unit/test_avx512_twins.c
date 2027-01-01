@@ -138,8 +138,8 @@ static void test_fg_line3_x512(void) {
 }
 
 typedef void (*strip_fn)(const float *const *, const double *, const double *, const double *, const int32_t *,
-                         const uint8_t *, const int32_t *, int32_t, int32_t, int32_t, int32_t, int64_t, double, double,
-                         double, int, int, int, const double *restrict, const double *restrict,
+                         const uint8_t *, const int32_t *, int32_t, int32_t, int32_t, int32_t, int64_t, double,
+                         const double *, double, int, int, int, const double *restrict, const double *restrict,
                          const int32_t *restrict, const int32_t *restrict, float *restrict, int64_t, int);
 
 static void test_list_strips_ldg(void) {
@@ -155,7 +155,7 @@ static void test_list_strips_ldg(void) {
     float *mem = (float *)malloc(sizeof(float) * (size_t)(M * n_col_max * stride));
     for (int64_t k = 0; k < (int64_t)M * n_col_max * stride; k++) mem[k] = rnd_f();
     const float *seg[21];
-    double t_act[21], t_half[21], u_act[21];
+    double t_act[21], t_half[21], u_act[21], fd0_act[21];
     int32_t pk[21], bci[21];
     uint8_t inb[21];
     for (int m = 0; m < M; m++) {
@@ -169,6 +169,7 @@ static void test_list_strips_ldg(void) {
         const double fd0_lk = -1.0e-3, inv_dfd = 1.0 / 1.0e-3;   /* columns at fd = -1e-3, 0, +1e-3 */
         for (int m = 0; m < M; m++) {
             u_act[m] = uzero ? 0.0 : (double)((int)(rnd_u() % 5u) - 2) * 0.125;
+            fd0_act[m] = fd0_lk + (colinb ? 0.0 : ((double)((int)(rnd_u() % 5u) - 2) * 0.125e-3));
             inb[m] = all_inb ? 1 : (uint8_t)(rnd_u() % 3u == 0u);
             /* in-bounds segments: offsets pk + fi + O(1) stay inside [0, row_len) for |fi| < 350; masked segments
              * sit near either row end so that part of their lanes leave the row (and are masked to 0) */
@@ -196,17 +197,116 @@ static void test_list_strips_ldg(void) {
             }
             for (int strip = 0; strip < 2; strip++) {
                 int32_t m0 = strip ? 9 : 0, m1 = strip ? M : 9;
-                f_hw[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_lk, inv_dfd,
+                f_hw[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_act, inv_dfd,
                         uzero, 0, colinb, g_fd, g_fdd, g_fi, g_fq, acc_a, n_grp, strip == 0);
-                f_ld[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_lk, inv_dfd,
+                f_ld[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_act, inv_dfd,
                         uzero, 0, colinb, g_fd, g_fdd, g_fi, g_fq, acc_b, n_grp, strip == 0);
-                f_16[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_lk, inv_dfd,
+                f_16[K](seg, t_act, t_half, u_act, pk, inb, bci, m0, m1, n_col, stride, row_len, inv_df, fd0_act, inv_dfd,
                         uzero, 0, colinb, g_fd, g_fdd, g_fi, g_fq, acc_c, n_grp, strip == 0);
             }
             CHECK(memcmp(acc_a, acc_b, sizeof(float) * 8 * K * n_grp) == 0);
             CHECK(memcmp(acc_a, acc_c, sizeof(float) * 8 * K * n_grp) == 0);
             free(g_fd); free(g_fdd); free(g_fi); free(g_fq); free(acc_a); free(acc_b); free(acc_c);
         }
+    }
+    free(mem);
+}
+
+static void test_pathb_x512(void) {
+    /* Bit-identity of AVX-512 Path B strip kernels (r4, r8, r1) and mc_split_f_chunk_x512 vs AVX2 twins. */
+    const int64_t row_len = 4096;
+    const int32_t M_max = 16;
+    float *mem = (float *)malloc(sizeof(float) * (size_t)(M_max * row_len));
+    for (int64_t k = 0; k < (int64_t)M_max * row_len; k++) mem[k] = rnd_f();
+
+    /* 1. mc_split_f_chunk_x512 vs mc_split_f_chunk_avx2 */
+    for (int n = 1; n <= 97; n += (n < 20 ? 1 : 13)) {
+        double *f = (double *)malloc(sizeof(double) * (size_t)n);
+        int32_t *fi_a = (int32_t *)malloc(sizeof(int32_t) * (size_t)n);
+        int32_t *fq_a = (int32_t *)malloc(sizeof(int32_t) * (size_t)n);
+        int32_t *fi_x = (int32_t *)malloc(sizeof(int32_t) * (size_t)n);
+        int32_t *fq_x = (int32_t *)malloc(sizeof(int32_t) * (size_t)n);
+        for (int i = 0; i < n; i++) f[i] = 100.0 + ((double)(int64_t)(rnd_u() % 1000000u) - 500000.0) * 1e-4;
+        mc_split_f_chunk_avx2(f, n, 1234.5, fi_a, fq_a);
+        mc_split_f_chunk_x512(f, n, 1234.5, fi_x, fq_x);
+        CHECK(memcmp(fi_a, fi_x, sizeof(int32_t) * (size_t)n) == 0);
+        CHECK(memcmp(fq_a, fq_x, sizeof(int32_t) * (size_t)n) == 0);
+        free(f); free(fi_a); free(fq_a); free(fi_x); free(fq_x);
+    }
+
+    /* 2. fg_mc_r4/r8/r1_strip16_fast_x512 vs _avx2 across bfmode 0/1/2, cnt_m 1/7/16, r_cnt 1..55, is_first 0/1 */
+    const double inv_df = 1000.0;
+    const double ffq0 = 0.375;
+    for (int bfmode = 0; bfmode <= 2; bfmode++)
+    for (int cnt_m = 1; cnt_m <= 16; cnt_m += (cnt_m == 1 ? 6 : 9))
+    for (int r_cnt = 15; r_cnt <= 51; r_cnt += 12) {
+        const float *seg_ptrs[16], *seg_pm[16];
+        double t_act[16], u_act[16];
+        int64_t pk_i64[16], seg_pk_base[16];
+        uint8_t inb_b[16], seg_fast[16];
+        float seg_base_f[16], seg_s1[16], seg_s2[16], seg_guard[16];
+        for (int m = 0; m < cnt_m; m++) {
+            seg_ptrs[m] = mem + (int64_t)m * row_len;
+            t_act[m] = ((double)m - 7.5) * 1000.0;
+            u_act[m] = (m & 1) ? 0.125 : 0.0;
+            pk_i64[m] = 2000;
+            inb_b[m] = 1;
+        }
+        int32_t *fi = (int32_t *)amalloc(sizeof(int32_t) * (size_t)r_cnt + 64);
+        double *fd = (double *)amalloc(sizeof(double) * (size_t)r_cnt + 64);
+        double *hf = (double *)amalloc(sizeof(double) * (size_t)r_cnt + 64);
+        float *dfd = (float *)amalloc(sizeof(float) * (size_t)r_cnt + 64);
+        float *dhf = (float *)amalloc(sizeof(float) * (size_t)r_cnt + 64);
+        double fd_mid = 1.0e-7, hf_mid = (bfmode == 0) ? 0.0 : 1.0e-14;
+        double fd_rad = 0.0, hf_rad = 0.0;
+        for (int r = 0; r < r_cnt; r++) {
+            fi[r] = (int32_t)(rnd_u() % 400u) - 200;
+            double d1 = ((double)(int64_t)(rnd_u() % 2001u) - 1000.0) * 1.0e-11;
+            double d2 = (bfmode == 2) ? (((double)(int64_t)(rnd_u() % 2001u) - 1000.0) * 1.0e-17) : 0.0;
+            fd[r] = fd_mid + d1;
+            hf[r] = hf_mid + d2;
+            dfd[r] = (float)(fd[r] - fd_mid);
+            dhf[r] = (float)(hf[r] - hf_mid);
+            if (fabs(d1) > fd_rad) fd_rad = fabs(d1);
+            if (fabs(d2) > hf_rad) hf_rad = fabs(d2);
+        }
+        fg_bucket_prep_fast(cnt_m, seg_ptrs, 0, t_act, u_act, pk_i64, inb_b, row_len, inv_df, ffq0,
+                            bfmode, fd_mid, fd_rad, hf_mid, hf_rad,
+                            seg_fast, seg_pm, seg_pk_base, seg_base_f, seg_s1, seg_s2, seg_guard);
+        /* Also force a near-integer boundary lane via slightly tightened guard on lane 0 */
+        float *a4a = (float *)amalloc(sizeof(float) * (size_t)r_cnt * 4u + 64);
+        float *a4x = (float *)amalloc(sizeof(float) * (size_t)r_cnt * 4u + 64);
+        float *a8a = (float *)amalloc(sizeof(float) * (size_t)r_cnt * 8u + 64);
+        float *a8x = (float *)amalloc(sizeof(float) * (size_t)r_cnt * 8u + 64);
+        float *a1a = (float *)amalloc(sizeof(float) * (size_t)r_cnt + 64);
+        float *a1x = (float *)amalloc(sizeof(float) * (size_t)r_cnt + 64);
+        for (int is_first = 1; is_first >= 0; is_first--) {
+            fg_mc_r4_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a4a, is_first);
+            fg_mc_r4_strip16_fast_x512(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a4x, is_first);
+            CHECK(memcmp(a4a, a4x, sizeof(float) * (size_t)r_cnt * 4u) == 0);
+
+            fg_mc_r8_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a8a, is_first);
+            fg_mc_r8_strip16_fast_x512(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a8x, is_first);
+            CHECK(memcmp(a8a, a8x, sizeof(float) * (size_t)r_cnt * 8u) == 0);
+
+            fg_mc_r1_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a1a, is_first);
+            fg_mc_r1_strip16_fast_x512(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                       t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                       fi, dfd, dhf, fd, hf, r_cnt, a1x, is_first);
+            CHECK(memcmp(a1a, a1x, sizeof(float) * (size_t)r_cnt) == 0);
+        }
+        free(fi); free(fd); free(hf); free(dfd); free(dhf);
+        free(a4a); free(a4x); free(a8a); free(a8x); free(a1a); free(a1x);
     }
     free(mem);
 }
@@ -222,6 +322,7 @@ int main(void) {
     test_stage0_x16();
     test_fg_line3_x512();
     test_list_strips_ldg();
+    test_pathb_x512();
     printf("test_avx512_twins: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail != 0;
 #else

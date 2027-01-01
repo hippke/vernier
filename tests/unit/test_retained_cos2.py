@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""COS2: the cos^2(sqrt m) retained-power law (vernier.retained, Lean PruneTree.phase_loss_cos_sqrt).
+"""The cos^2(sqrt m) retained-power law (vernier.retained, Lean PruneTree.phase_loss_cos_sqrt).
 
 - cos2/1 atoms are rigorous lower bounds of cos^2(sqrt m) and never below linear/1 (1 - m);
-- the linear/1 law is bit-identical to the pre-COS2 formulas (twins.law_lattice, plan_law.ladder_pdet);
+- the linear/1 law is bit-identical to the formulas used before the cos^2 law (twins.law_lattice, plan_law.ladder_pdet);
 - certificates carry `model.retained_power_law` only for cos2/1 (linear/1 certificates stay byte-identical);
 - under cos2/1 the certified depth of a stored N4 design is >= its linear/1 depth and the certificate validates;
 - gap amplification under cos2/1 amplifies the mismatch (cos^2(sqrt(amp m))), never the loss 1 - r.

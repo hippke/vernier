@@ -9,9 +9,11 @@
  * Tiles are slices of the bounding box; the bank keeps only points inside the (padded) box. The data set is
  * not needed (d may be NULL). */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "exec_internal.h"
+#include "../bank/bank_internal.h"
 
 typedef struct {
     double f[2], fd[2], fdd[2];
@@ -48,6 +50,17 @@ static void box_bounds(const vn_plan *p, bbox *b) {
                     lo = fmin(lo, v);
                     hi = fmax(hi, v);
                 }
+        if (x->fdd_k_hi > 0) { /* braking wedge capped by the age rule (same operations as vn__box_bounds) */
+            double tf = x->tau_fdd_s > 0 ? x->tau_fdd_s : x->tau_s;
+            double cap = x->fdd_k_hi * f_hi / (tf * tf);
+            lo = fmin(lo, cap);
+            hi = fmin(hi, cap);
+        }
+        if (x->fdd_age_tau_s > 0 && !(x->fdd_k_hi > 0)) { /* age-consistent cap: as vn__box_bounds (k_hi set: age box anchor) */
+            double cap = vn__agecons_cap(x->fdd_age_tau_s, b->fd[0], b->fd[1], f_lo);
+            lo = fmin(lo, cap);
+            hi = fmin(hi, cap);
+        }
         b->fdd[0] = lo;
         b->fdd[1] = hi;
     }
@@ -81,7 +94,7 @@ void vn_x_plan_tile_size(const vn_plan *p, double size[3]) {
     for (int k = 0; k < 3; k++) size[k] = (ext[k][1] - ext[k][0]) / (double)g[k];
 }
 
-/* ---- ABI 5 (BINARY B0): tiling of binary_circ boxes ----------------------------------------------------------------
+/* ---- ABI 5: tiling of binary_circ boxes ----------------------------------------------------------------------------
  * The box (f) x (a sin i) x (T_asc) is cut into n_f x n_a x n_t equal cells (P_orb is not tiled: it is resolved only
  * by the semicoherent sum); tile id = (i_f n_a + i_a) n_t + i_t (f outermost). The tile's band series is prepared in
  * the SSB frame at heterodyne f_c with fd = fdd = 0 and then resampled to the source frame of the centre orbit
@@ -143,6 +156,10 @@ vn_status vn_plan_n_tiles(const vn_plan *p, const vn_data *d, int64_t *n) {
     if (n) *n = -1;
     if (!p || !n) return VN_EINVAL;
     if (p->box.source == VN_SOURCE_BINARY_CIRC) return bin_n_tiles(p, n);
+    if (p->pt_off) {
+        *n = p->pt_off[p->pt_nf];
+        return VN_OK;
+    }
     bbox b;
     box_bounds(p, &b);
     int64_t g[3];
@@ -175,6 +192,112 @@ static void track_extremes(const double f[2], const double fd[2], const double f
             }
 }
 
+/* Per-tile box (box rect_at_fmax "per_tile"): the f tile's fd / fdd ranges are the age (braking) rules evaluated at
+ *   f_eff = min(f_tile_hi + delta, f_max),  f_lo_eff = max(f_tile_lo - delta, f_min),
+ *   delta = max_k (covering support of stage k's bank in +f)  (R2 pad; 0 without),
+ * and the f tile is cut into the plan's n_fd x n_fdd cells of THESE ranges (equal slices; prep.tile.dfd / dfdd set the
+ * counts from the global bounding box, as for rectangle boxes, so the tile ids are unchanged). Every source of the per-f
+ * box that a lattice point of this f tile covers (at any stage) has f in [f_lo - delta, f_hi + delta), so the tile's
+ * cells contain it; each cell is a padded box of its own (bank.c), so the cells cover the per-tile box with a pad
+ * overlap at interior fd / fdd faces (a superset). Braking: each fd cell gets the corner rule of n fd^2 / f over its fd
+ * range and [f_lo_eff, f_eff]. Range rules keep the global range (cut as for rectangles). */
+static double plan_fpad_delta(const vn_plan *p) {
+    double delta = 0.0;
+    if (p->box.pad_r2)
+        for (int k = 0; k < p->n_stages; k++) {
+            double fp = vn__stage_fpad(&p->stages[k]);
+            if (fp > delta) delta = fp;
+        }
+    return delta;
+}
+
+/* f_hi of f tile i of n (the tiler's slice rule) and its f_eff */
+static double tile_f_hi(const bbox *b, int64_t n, int64_t i) {
+    double w = (b->f[1] - b->f[0]) / (double)n;
+    return i == n - 1 ? b->f[1] : b->f[0] + w * (double)(i + 1);
+}
+
+/* number of fd cells of f tile i: the per-tile fd range cut at prep.tile.dfd (variable-cell per-tile tilings only) */
+static int64_t per_tile_nfd(const vn_plan *p, const bbox *b, int64_t n_f, int64_t i, double delta) {
+    double fe = tile_f_hi(b, n_f, i) + delta;
+    if (fe > p->box.f[1]) fe = p->box.f[1];
+    return ncells(fe / p->box.tau_s, p->prep.tile_dfd);
+}
+
+static int per_tile_variable(const vn_plan *p) {
+    return p->box.rect_at_fmax == VN_BOX_PER_TILE && p->box.fd_rule == VN_FD_AGE && p->prep.tile_dfd > 0;
+}
+
+vn_status vn_x_per_tile_offsets(vn_plan *p) {
+    free(p->pt_off);
+    p->pt_off = NULL;
+    p->pt_nf = 0;
+    if (!per_tile_variable(p) || p->box.source != VN_SOURCE_ISOLATED) return VN_OK;
+    bbox b;
+    box_bounds(p, &b);
+    int64_t g[3];
+    grid(p, &b, g);
+    if (g[0] > ((int64_t)1 << 26)) return VN_ERANGE;
+    int64_t *off = malloc(sizeof(int64_t) * (size_t)(g[0] + 1));
+    if (!off) return VN_ENOMEM;
+    double delta = plan_fpad_delta(p);
+    off[0] = 0;
+    for (int64_t i = 0; i < g[0]; i++) {
+        off[i + 1] = off[i] + per_tile_nfd(p, &b, g[0], i, delta) * g[2];
+        if (off[i + 1] > ((int64_t)1 << 40)) {
+            free(off);
+            return VN_ERANGE;
+        }
+    }
+    p->pt_off = off;
+    p->pt_nf = g[0];
+    return VN_OK;
+}
+
+static void cut(double lo, double hi, int64_t n, int64_t i, double out[2]) {
+    double w = (hi - lo) / (double)n;
+    out[0] = lo + w * (double)i;
+    out[1] = i == n - 1 ? hi : lo + w * (double)(i + 1);
+}
+
+static void per_tile_ranges(const vn_plan *p, vn_tile_geom *out, const int64_t g[3], const int64_t idx[3]) {
+    const vn_box *x = &p->box;
+    double delta = plan_fpad_delta(p);
+    double fe = out->f[1] + delta;
+    if (fe > x->f[1]) fe = x->f[1];
+    if (x->fd_rule == VN_FD_AGE) cut(-fe / x->tau_s, 0.0, g[1], idx[1], out->fd);
+    if (x->fdd_rule == VN_FDD_AGE) {
+        double tf = x->tau_fdd_s > 0 ? x->tau_fdd_s : x->tau_s;
+        cut(0.0, x->fdd_k_hi * fe / (tf * tf), g[2], idx[2], out->fdd);
+    } else if (x->fdd_rule == VN_FDD_BRAKING) {
+        /* Braking polytope: corner rule of n fd^2 / f over this cell's fd range and [f_lo_eff, f_eff] (as vn__box_bounds) */
+        double fl = out->f[0] - delta;
+        if (fl < x->f[0]) fl = x->f[0];
+        double a2 = out->fd[0] * out->fd[0], b2 = out->fd[1] * out->fd[1];
+        double q_min = (out->fd[0] <= 0.0 && out->fd[1] >= 0.0) ? 0.0 : fmin(a2, b2), q_max = fmax(a2, b2);
+        double l = INFINITY, h = -INFINITY;
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                for (int k = 0; k < 2; k++) {
+                    double v = x->fdd_n[i] * (j ? q_max : q_min) / (k ? fe : fl);
+                    l = fmin(l, v);
+                    h = fmax(h, v);
+                }
+        if (x->fdd_k_hi > 0) { /* age cap of the wedge at this tile's f_eff (the cell's fdd face) */
+            double tf = x->tau_fdd_s > 0 ? x->tau_fdd_s : x->tau_s;
+            double cap = x->fdd_k_hi * fe / (tf * tf);
+            l = fmin(l, cap);
+            h = fmin(h, cap);
+        }
+        if (x->fdd_age_tau_s > 0) { /* age-consistent cap over this cell's fd range and f >= f_lo_eff */
+            double cap = vn__agecons_cap(x->fdd_age_tau_s, out->fd[0], out->fd[1], fl);
+            l = fmin(l, cap);
+            h = fmin(h, cap);
+        }
+        cut(l, h, g[2], idx[2], out->fdd);
+    }
+}
+
 vn_status vn_plan_tile(const vn_plan *p, const vn_data *d, int64_t tile, vn_tile_geom *out) {
     (void)d;
     if (!p || !out) return VN_EINVAL;
@@ -188,6 +311,20 @@ vn_status vn_plan_tile(const vn_plan *p, const vn_data *d, int64_t tile, vn_tile
     int64_t g[3];
     grid(p, &b, g);
     int64_t i2 = tile % g[2], i1 = (tile / g[2]) % g[1], i0 = tile / (g[1] * g[2]);
+    if (p->pt_off) {
+        /* Per-tile variable cells: f tile = last offset <= tile (binary search), then (fd cell, fdd cell) */
+        int64_t lo = 0, hi = p->pt_nf - 1;
+        while (lo < hi) {
+            int64_t mid = (lo + hi + 1) / 2;
+            if (p->pt_off[mid] <= tile) lo = mid;
+            else hi = mid - 1;
+        }
+        i0 = lo;
+        int64_t rem = tile - p->pt_off[i0];
+        g[1] = (p->pt_off[i0 + 1] - p->pt_off[i0]) / g[2];
+        i1 = rem / g[2];
+        i2 = rem % g[2];
+    }
     memset(out, 0, sizeof *out);
     out->id = tile;
     const double *ext[3] = {b.f, b.fd, b.fdd};
@@ -198,6 +335,7 @@ vn_status vn_plan_tile(const vn_plan *p, const vn_data *d, int64_t tile, vn_tile
         dst[k][0] = ext[k][0] + w * (double)idx[k];
         dst[k][1] = idx[k] == g[k] - 1 ? ext[k][1] : ext[k][0] + w * (double)(idx[k] + 1);
     }
+    if (p->box.rect_at_fmax == VN_BOX_PER_TILE) per_tile_ranges(p, out, g, idx);
     out->f_c = 0.5 * (out->f[0] + out->f[1]);
     /* I4: with an anchored stage-0 bank every tile's f_c (= heterodyne frequency, the spectra's bin origin) lies on one
      * global grid box_f_lo + m f_step, so that the bins of all tiles are one lattice */

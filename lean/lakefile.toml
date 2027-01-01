@@ -27,39 +27,51 @@ rev = "d513b84650dd984e737934ea693f6f6a360479be"
 
 [[lean_lib]]
 name = "PruneTree"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwReach"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ1"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ2"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ4"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ5"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ6"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ7"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ8"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwQ9"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GWCeiling"
+allowNonModules = true
 
 [[lean_lib]]
 name = "Hitting"
+allowNonModules = true
 
 [[lean_lib]]
 name = "GwExponent"

@@ -42,9 +42,18 @@
 #if !defined(VN_SCALAR) && defined(__AVX2__)
 #include <immintrin.h>
 #define VN_PREP_AVX2 1
+#if defined(__GNUC__) && !defined(VN_NO_AVX512)
+#define VN_PREP_AVX512 1
+#define VN_PREP_T512 __attribute__((target("avx512f,avx512dq,avx512vl,avx512bw,avx2,fma")))
+#else
+#define VN_PREP_AVX512 0
+#endif
+#else
+#define VN_PREP_AVX512 0
 #endif
 
 #include "prep_internal.h"
+#include "mask_fill.h"
 #include "vernier/phase_model.h"
 #include "../gpu/gpu_internal.h"
 
@@ -110,13 +119,31 @@ static int64_t nice_zerofir_size(int64_t n_min, double n_target) {
     return best;
 }
 
-/* BINARY B0: frac_prod and the isolated centre track are the phase model's (vernier/phase_model.h, identical
+/* Binary support: frac_prod and the isolated centre track are the phase model's (vernier/phase_model.h, identical
  * expressions). track_phase stays an out-of-line static wrapper so that the compiled pass is unchanged. */
 #define frac_prod vn_pm_frac_prod
 
 __attribute__((noinline)) static double track_phase(double fc, double fd, double fdd, double t) {
     /* f_c t + fd t^2 / 2 + fdd t^3 / 6, mod 1 (cycles) */
     return vn_pm_track_cycles_iso(fc, fd, fdd, t);
+}
+
+/* Noise fill of masked SFT bins is the plan key prep.mask_fill (vn_prep_spec.mask_fill,
+ * mask_fill_seed from rng.seed; src/prep/mask_fill.h). The former environment switches VERNIER_MASK_FILL /
+ * VERNIER_MASK_FILL_SEED were removed: a run that still sets one is refused (vn__mask_fill_env_check), so a script
+ * written for the switch cannot silently run with zero fill. */
+vn_status vn__mask_fill_env_check(void) {
+    const char *e = getenv("VERNIER_MASK_FILL"), *sd = getenv("VERNIER_MASK_FILL_SEED");
+    if ((e && *e) || (sd && *sd)) {
+        vn_x_set_error("VERNIER_MASK_FILL / VERNIER_MASK_FILL_SEED were removed: set the plan key prep.mask_fill = "
+                       "\"noise\" (seeded from rng.seed) and unset the environment variables");
+        return VN_EINVAL;
+    }
+    return VN_OK;
+}
+
+int vn__mask_fill_active(const vn_data *d, const vn_prep_spec *spec) {
+    return d && spec && d->n_masks > 0 && spec->mask_fill == VN_MASK_FILL_NOISE;
 }
 
 double vn__rngmed_bias(int32_t w) {
@@ -166,6 +193,179 @@ void vn__running_median(const double *x, int64_t n, int32_t w, double *out, doub
         }
         out[k] = (w & 1) ? work[w / 2] : 0.5 * (work[w / 2 - 1] + work[w / 2]);
     }
+}
+
+/* ---- Unbiased running-median floor (prep.median_bias = "unbiased") --------------------------------------------
+ * Legacy ("lal"): S^_k = median of the W bins centred on k (bin k included) / E[median of W Exp(1)]. In Gaussian noise
+ * E[|X_k|^2 / S^_k] = 1.010 (Jensen minus self-inclusion) and the per-SFT weight w = mean(1/S^) correlates with the
+ * whitened powers, so the statistic is scaled by kappa = 1.011 (n_core 1001) .. 1.026 (n_core 1) (measured).
+ * "unbiased": S^_k = (lower median of the W-1 other bins of the window) * c, c = E[1/X_(q:W-1)] for Exp(1), so that
+ * E[S/S^_k] = 1 exactly and |X_k|^2 is independent of S^_k; the remaining weight correlation
+ * Cov(w, mean |z|^2) = (1/n^2) sum_{|d|<=min(2m,n-1)} (n-|d|) c_d (n = n_core, c_d = Cov(1/S^_j, |z_{j+d}|^2), a
+ * function of W only) is removed by scaling S^ by (1 + k_res). c_d comes from a deterministic Monte Carlo (2^22 Exp(1)
+ * samples, splitmix64, computed once per W and cached; statistical error of k_res <= 1e-4 at n_core >= 31). */
+static void loo_rank(int32_t w, int32_t *k1, int32_t *n_o) {
+    /* order statistic (1-based) k1 of the n_o = w - 1 others: lower median */
+    *n_o = w - 1;
+    *k1 = (w - 2) / 2 + 1;
+}
+
+double vn__os_inv_mean(int32_t k, int32_t n) {
+    /* E[1/X_(k:n)], X ~ Exp(1), 2 <= k <= n: composite Simpson of f_(k:n)(x)/x on (0, xmax] in log-density form */
+    if (k < 2 || k > n) return INFINITY;
+    const double lc = lgamma((double)n + 1.0) - lgamma((double)k) - lgamma((double)(n - k) + 1.0);
+    const double xmax = log((double)n + 1.0) + 80.0 / (double)(n - k + 1);
+    const int64_t N = 400000;               /* even */
+    const double h = xmax / (double)N;
+    double s = 0.0;
+    for (int64_t i = 1; i <= N; i++) {
+        double x = h * (double)i;
+        double lf = lc + (double)(k - 1) * log(-expm1(-x)) - x * (double)(n - k + 1) - log(x);
+        double f = exp(lf);
+        s += (i == N) ? f : ((i & 1) ? 4.0 * f : 2.0 * f);
+    }
+    s += (k == 2) ? exp(lc) : 0.0;          /* integrand at x = 0: exp(lc) for k = 2, 0 for k > 2 */
+    return s * h / 3.0;
+}
+
+void vn__running_median_loo(const double *x, int64_t n, int32_t w, double *out, double *work) {
+    /* out[k] = lower median of the window of w bins containing k (centred, clamped at the ends) WITHOUT x[k] */
+    if (n <= 0) return;
+    if (w > n) w = (int32_t)n;
+    if (w < 3) { for (int64_t k = 0; k < n; k++) out[k] = x[k]; return; }
+    int32_t k1, n_o;
+    loo_rank(w, &k1, &n_o);
+    const int64_t q = k1 - 1;               /* 0-based rank among the others */
+    int64_t lo = 0;
+    for (int64_t i = 0; i < w; i++) work[i] = x[i];
+    for (int64_t i = 1; i < w; i++) {
+        double v = work[i];
+        int64_t j = i - 1;
+        while (j >= 0 && work[j] > v) { work[j + 1] = work[j]; j--; }
+        work[j + 1] = v;
+    }
+    for (int64_t k = 0; k < n; k++) {
+        int64_t want = k - w / 2;
+        if (want < 0) want = 0;
+        if (want > n - w) want = n - w;
+        while (lo < want) {
+            double rm = x[lo], ad = x[lo + w];
+            if (ad != rm) {
+                int64_t a = 0, b = w - 1;
+                while (a < b) { int64_t m = (a + b) >> 1; if (work[m] < rm) a = m + 1; else b = m; }
+                if (ad > rm) {
+                    int64_t l = a + 1, r = w;
+                    while (l < r) { int64_t m = (l + r) >> 1; if (work[m] < ad) l = m + 1; else r = m; }
+                    int64_t dst = l - 1;
+                    if (dst > a) memmove(work + a, work + a + 1, sizeof(double) * (size_t)(dst - a));
+                    work[dst] = ad;
+                } else {
+                    int64_t l = 0, r = a;
+                    while (l < r) { int64_t m = (l + r) >> 1; if (work[m] < ad) l = m + 1; else r = m; }
+                    if (a > l) memmove(work + l + 1, work + l, sizeof(double) * (size_t)(a - l));
+                    work[l] = ad;
+                }
+            }
+            lo++;
+        }
+        /* position of (one copy of) x[k] in the sorted window: lower bound */
+        const double self = x[k];
+        int64_t a = 0, b = w;
+        while (a < b) { int64_t m = (a + b) >> 1; if (work[m] < self) a = m + 1; else b = m; }
+        out[k] = (a <= q) ? work[q + 1] : work[q];
+    }
+}
+
+/* cache of (W -> c, lag covariances c_d) for the unbiased floor */
+#define RM_CACHE 8
+static struct { int32_t w; double c; int32_t m2; double *cd; } rm_cache[RM_CACHE];
+static int rm_cache_n = 0;
+#include <pthread.h>
+static pthread_mutex_t rm_cache_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static inline uint64_t rm_splitmix(uint64_t *s) {
+    uint64_t z = (*s += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+static int rm_cache_get(int32_t w, double *c_out, int32_t *m2_out, const double **cd_out) {
+    int rc = -1;
+    pthread_mutex_lock(&rm_cache_mu);
+    for (int i = 0; i < rm_cache_n; i++)
+        if (rm_cache[i].w == w) { *c_out = rm_cache[i].c; *m2_out = rm_cache[i].m2; *cd_out = rm_cache[i].cd; rc = 0; break; }
+    if (rc != 0 && rm_cache_n < RM_CACHE) {
+        int32_t k1, n_o;
+        loo_rank(w, &k1, &n_o);
+        const double c = vn__os_inv_mean(k1, n_o);
+        const int32_t m = w / 2, m2 = 2 * m;      /* c_d = 0 for |d| > 2m (disjoint windows) */
+        const int64_t L = (int64_t)1 << 22, n = L + 2 * (int64_t)m;
+        double *P = (double *)malloc(sizeof(double) * (size_t)n);
+        double *S = (double *)malloc(sizeof(double) * (size_t)n);
+        double *wk = (double *)malloc(sizeof(double) * (size_t)w);
+        double *cd = (double *)calloc((size_t)(2 * m2 + 1), sizeof(double));
+        if (P && S && wk && cd && isfinite(c) && c > 0) {
+            uint64_t st = 0x5EA1F1C5ULL ^ (uint64_t)w;
+            for (int64_t i = 0; i < n; i++) {
+                double u = ((double)(rm_splitmix(&st) >> 11) + 1.0) * 0x1.0p-53;   /* (0, 1] */
+                P[i] = -log(u);
+            }
+            vn__running_median_loo(P, n, w, S, wk);
+            /* interior samples [m, m + L): y = 1/S^ - 1, z = P/S^ - 1 (S^ = med * c); stored in S (y) and P (z) */
+            for (int64_t i = m; i < m + L; i++) {
+                double inv = 1.0 / (S[i] * c);
+                S[i] = inv - 1.0;
+                P[i] = P[i] * inv - 1.0;
+            }
+            for (int32_t d = -m2; d <= m2; d++) {
+                const int64_t j0 = m + (d < 0 ? -d : 0), j1 = m + L - (d > 0 ? d : 0);
+                double acc = 0.0;
+                for (int64_t j = j0; j < j1; j++) acc += S[j] * P[j + d];
+                cd[d + m2] = acc / (double)(j1 - j0);
+            }
+            rm_cache[rm_cache_n].w = w;
+            rm_cache[rm_cache_n].c = c;
+            rm_cache[rm_cache_n].m2 = m2;
+            rm_cache[rm_cache_n].cd = cd;
+            rm_cache_n++;
+            cd = NULL;
+            *c_out = c; *m2_out = m2; *cd_out = rm_cache[rm_cache_n - 1].cd;
+            rc = 0;
+        }
+        free(P); free(S); free(wk); free(cd);
+    }
+    pthread_mutex_unlock(&rm_cache_mu);
+    return rc;
+}
+
+double vn__rm_unbiased_bias(int32_t w, int64_t n_core, double *k_res_out) {
+    /* divisor of the order statistic so that e2 = med / divisor: 1 / (c (1 + k_res(n_core))) */
+    double c;
+    int32_t m2;
+    const double *cd;
+    if (w < 5 || rm_cache_get(w, &c, &m2, &cd) != 0) { if (k_res_out) *k_res_out = NAN; return NAN; }
+    const double nn = (double)(n_core > 0 ? n_core : 1);
+    const int64_t dmax = n_core - 1 < m2 ? n_core - 1 : m2;
+    double kr = 0.0;
+    for (int64_t d = -dmax; d <= dmax; d++) kr += (nn - fabs((double)d)) * cd[d + m2];
+    kr /= nn * nn;
+    if (k_res_out) *k_res_out = kr;
+    return 1.0 / (c * (1.0 + kr));
+}
+
+/* Floor of a read window for running-median noise: fills med[] and returns the divisor (e2 = med[j] / divisor). */
+double vn__rm_floor(const double *p2, int32_t nr, int32_t mwin, int32_t mode, int64_t n_core, double *med, double *work) {
+    if (mode == 1) {
+        const int32_t wv = mwin > nr ? nr : mwin;
+        double div = vn__rm_unbiased_bias(wv, n_core, NULL);
+        if (isfinite(div) && div > 0) {
+            vn__running_median_loo(p2, nr, mwin, med, work);
+            return div;
+        }
+    }
+    vn__running_median(p2, nr, mwin, med, work);
+    return vn__rngmed_bias(mwin);
 }
 
 /* Dot product of 16 fp32 real taps with 16 interleaved complex64 samples. */
@@ -351,7 +551,7 @@ static vn_status bailey_small_twiddle_get(int R, int C, const fftwf_complex **tw
 #ifdef VN_PREP_AVX2
     const char *tw_env = getenv("VERNIER_PREP_TW_SIMD");   /* "0": scalar rows (tests: bit-identity of both paths) */
     const int tw_simd = !(tw_env && strcmp(tw_env, "0") == 0);
-    /* K1-LOWPASS: the per-row fp64 rotation recurrence is a serial latency chain (~8 cycles per entry, 0.2-0.4 ms per
+    /* Low-pass resampler: the per-row fp64 rotation recurrence is a serial latency chain (~8 cycles per entry, 0.2-0.4 ms per
      * process for 256 x 320); run 8 rows at once in two AVX2 lanes groups. Same IEEE operations per row in the same
      * order (mul, mul, sub / mul, mul, add; no FMA; cvtpd_ps = (float) rounding), same libm anchors -> bit-identical. */
     for (; tw_simd && c_done + 8 <= C; c_done += 8) {
@@ -1033,7 +1233,7 @@ static int sft_index(const det_ctx *c, vn_gps_t t_det, int64_t hint) {
     return (int)i;
 }
 
-/* K1-LOWPASS: first r in [lo, hi) whose detector time te0 + (c1t + c2t r) r reaches `target`, hi if none. The block
+/* Low-pass resampler: first r in [lo, hi) whose detector time te0 + (c1t + c2t r) r reaches `target`, hi if none. The block
  * quadratic is strictly increasing in r (c1t ~ dt >= 1e-4 s up to 8 kHz bands, |2 c2t r| < 1e-8 s per sample over a <= 2048-sample block,
  * GPS ulp 2.4e-7 s), so the binary search returns the sample at which the former one-sample-at-a-time scans stopped:
  * the end of an SFT's data run, and in a gap the first sample inside the next SFT (bit-identical, O(log nb)). */
@@ -1163,9 +1363,91 @@ static inline double timing_delay_1step(const vn_timing_table *tt, vn_gps_t gues
     return d;
 }
 
+#if VN_PREP_AVX512
+static int vn_prep_avx512_enabled(void) {
+    static int hw = -1;
+    int h = __atomic_load_n(&hw, __ATOMIC_RELAXED);
+    if (h < 0) {
+        __builtin_cpu_init();
+        h = (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq") &&
+             __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512bw")) ? 1 : 0;
+        __atomic_store_n(&hw, h, __ATOMIC_RELAXED);
+    }
+    if (!h) return 0;
+    /* Switch: VERNIER_WLS512=0 keeps the AVX2 resampler / weight rows (bit-identical; leave-one-out audit). */
+    const char *w = getenv("VERNIER_WLS512");
+    if (w && w[0] == '0' && w[1] == '\0') return 0;
+    const char *e = getenv("VERNIER_AVX512");
+    return !(e && e[0] == '0');
+}
+
+/* Non-temporal store threshold (floats/row): 65536 floats = 256 KB/row -> 1 MB across (xr, xi, w0, w1),
+ * matching Zen 5 L2 capacity so streaming outputs avoid RFO traffic and L1D/L2 eviction of the WLS table. */
+#define VN_PREP_NT_MIN 65536
+
+static VN_PREP_T512 __attribute__((noinline)) void write_wrow_run_avx512(
+    int merged, int X, int64_t j_start, int64_t len, int64_t stride,
+    float aw, float bw, float wa2, float wb2, float wab, float *wrow, int use_nt) {
+    float *w0 = wrow + j_start;
+    float *w1 = wrow + stride + j_start;
+    int64_t i = 0;
+    if (!merged) {
+        __m512 v0 = _mm512_set1_ps(aw), v1 = _mm512_set1_ps(bw);
+        if (use_nt && ((stride & 15) == 0)) {
+            while (i < len && (((uintptr_t)(w0 + i) & 63u) != 0)) { w0[i] = aw; w1[i] = bw; i++; }
+            for (; i + 16 <= len; i += 16) {
+                _mm512_stream_ps(w0 + i, v0);
+                _mm512_stream_ps(w1 + i, v1);
+            }
+            _mm_sfence();
+        } else {
+            for (; i + 16 <= len; i += 16) {
+                _mm512_storeu_ps(w0 + i, v0);
+                _mm512_storeu_ps(w1 + i, v1);
+            }
+        }
+        for (; i < len; i++) { w0[i] = aw; w1[i] = bw; }
+    } else if (X == 0) {
+        float *w2 = wrow + 2 * stride + j_start;
+        __m512 v0 = _mm512_set1_ps(wa2), v1 = _mm512_set1_ps(wb2), v2 = _mm512_set1_ps(wab);
+        if (use_nt && ((stride & 15) == 0)) {
+            while (i < len && (((uintptr_t)(w0 + i) & 63u) != 0)) { w0[i] = wa2; w1[i] = wb2; w2[i] = wab; i++; }
+            for (; i + 16 <= len; i += 16) {
+                _mm512_stream_ps(w0 + i, v0);
+                _mm512_stream_ps(w1 + i, v1);
+                _mm512_stream_ps(w2 + i, v2);
+            }
+            _mm_sfence();
+        } else {
+            for (; i + 16 <= len; i += 16) {
+                _mm512_storeu_ps(w0 + i, v0);
+                _mm512_storeu_ps(w1 + i, v1);
+                _mm512_storeu_ps(w2 + i, v2);
+            }
+        }
+        for (; i < len; i++) { w0[i] = wa2; w1[i] = wb2; w2[i] = wab; }
+    } else {
+        float *w2 = wrow + 2 * stride + j_start;
+        __m512 v0 = _mm512_set1_ps(wa2), v1 = _mm512_set1_ps(wb2), v2 = _mm512_set1_ps(wab);
+        for (; i + 16 <= len; i += 16) {
+            _mm512_storeu_ps(w0 + i, _mm512_add_ps(_mm512_loadu_ps(w0 + i), v0));
+            _mm512_storeu_ps(w1 + i, _mm512_add_ps(_mm512_loadu_ps(w1 + i), v1));
+            _mm512_storeu_ps(w2 + i, _mm512_add_ps(_mm512_loadu_ps(w2 + i), v2));
+        }
+        for (; i < len; i++) { w0[i] += wa2; w1[i] += wb2; w2[i] += wab; }
+    }
+}
+#endif
+
 /* Stream constant per-SFT weight rows for [j_start, j_start + len) using 8-wide AVX2. */
 static inline void write_wrow_run(int merged, int X, int64_t j_start, int64_t len, int64_t stride,
                                   float aw, float bw, float wa2, float wb2, float wab, float *wrow) {
+#if VN_PREP_AVX512
+    if (vn_prep_avx512_enabled()) {
+        write_wrow_run_avx512(merged, X, j_start, len, stride, aw, bw, wa2, wb2, wab, wrow, stride >= VN_PREP_NT_MIN);
+        return;
+    }
+#endif
     float *w0 = wrow + j_start;
     float *w1 = wrow + stride + j_start;
     int64_t i = 0;
@@ -1259,6 +1541,35 @@ static inline void set_valid_bits(uint64_t *vb, int64_t j_lo, int64_t j_hi) {
     (sout_) = _mm_add_ps(_mm256_castps256_ps128(acc_), _mm256_extractf128_ps(acc_, 1));                                \
 } while (0)
 
+#define WLS_EVAL4(NTAP_, zr_out_, zi_out_) do {                                                                        \
+    const int64_t x0_ = xf; xf += dxf; dxf += ddxf;                                                                    \
+    const int64_t x1_ = xf; xf += dxf; dxf += ddxf;                                                                    \
+    const int64_t x2_ = xf; xf += dxf; dxf += ddxf;                                                                    \
+    const int64_t x3_ = xf; xf += dxf; dxf += ddxf;                                                                    \
+    __m128 s0_, s1_, s2_, s3_;                                                                                         \
+    WLS_INTER_ONE(NTAP_, x0_, s0_);                                                                                    \
+    WLS_INTER_ONE(NTAP_, x1_, s1_);                                                                                    \
+    WLS_INTER_ONE(NTAP_, x2_, s2_);                                                                                    \
+    WLS_INTER_ONE(NTAP_, x3_, s3_);                                                                                    \
+    __m128 p01_ = _mm_add_ps(_mm_movelh_ps(s0_, s1_), _mm_movehl_ps(s1_, s0_));                                        \
+    __m128 p23_ = _mm_add_ps(_mm_movelh_ps(s2_, s3_), _mm_movehl_ps(s3_, s2_));                                        \
+    __m128 vr4_ = _mm_shuffle_ps(p01_, p23_, 0x88);                                                                    \
+    __m128 vi4_ = _mm_shuffle_ps(p01_, p23_, 0xDD);                                                                    \
+    __m128 pr4_ = _mm256_cvtpd_ps(vpr);                                                                                \
+    __m128 pi4_ = _mm256_cvtpd_ps(vpi);                                                                                \
+    (zr_out_) = _mm_fmsub_ps(vr4_, pr4_, _mm_mul_ps(vi4_, pi4_));                                                      \
+    (zi_out_) = _mm_fmadd_ps(vr4_, pi4_, _mm_mul_ps(vi4_, pr4_));                                                      \
+} while (0)
+
+#define WLS_ADVANCE4() do {                                                                                            \
+    __m256d npr_ = _mm256_fmsub_pd(vpr, vrr, _mm256_mul_pd(vpi, vri));                                                 \
+    vpi = _mm256_fmadd_pd(vpr, vri, _mm256_mul_pd(vpi, vrr));                                                          \
+    vpr = npr_;                                                                                                        \
+    __m256d nrr_ = _mm256_fmsub_pd(vrr, vqr, _mm256_mul_pd(vri, vqi));                                                 \
+    vri = _mm256_fmadd_pd(vrr, vqi, _mm256_mul_pd(vri, vqr));                                                          \
+    vrr = nrr_;                                                                                                        \
+} while (0)
+
 #define DEFINE_WLS_FIXED_LOOP(NAME, NTAP, OUT_MODE)                                                                    \
 static __attribute__((noinline)) void NAME(const vn_cf32 *e_base, const vn_wls_row *rows,                              \
                                            int64_t xf, int64_t dxf, int64_t ddxf,                                      \
@@ -1272,24 +1583,54 @@ static __attribute__((noinline)) void NAME(const vn_cf32 *e_base, const vn_wls_r
     const __m128 vaw = _mm_set1_ps(aw), vbw = _mm_set1_ps(bw);                                                         \
     const float inv25 = 1.0f / 33554432.0f;                                                                            \
     int64_t m = 0;                                                                                                     \
+    /* Use 32-byte non-temporal stores when writing large bandseries (> 8 MB/row) to avoid RFO DRAM reads and L2/L3   \
+     * eviction of chunk_e and the 24 KB WLS table (bit-identical: identical FP ops and rounding). */                  \
+    if (((OUT_MODE) == 0 || (OUT_MODE) == 1) && stride >= 2097152 && (stride & 7) == 0 && (jbase & 3) == 0 &&          \
+        (((uintptr_t)xr & 31u) == 0) && (((uintptr_t)xi & 31u) == 0) && len >= 12) {                                   \
+        if (((jbase + m) & 7) != 0 && m + 4 <= len) {                                                                  \
+            __m128 zr4, zi4;                                                                                           \
+            WLS_EVAL4(NTAP, zr4, zi4);                                                                                 \
+            const int64_t j = jbase + m;                                                                               \
+            if ((OUT_MODE) == 0) {                                                                                     \
+                _mm_storeu_ps(xr + j, zr4);                                                                            \
+                _mm_storeu_ps(xi + j, zi4);                                                                            \
+            } else {                                                                                                   \
+                _mm_storeu_ps(xr + j, _mm_mul_ps(vaw, zr4));                                                           \
+                _mm_storeu_ps(xi + j, _mm_mul_ps(vaw, zi4));                                                           \
+                _mm_storeu_ps(xr + stride + j, _mm_mul_ps(vbw, zr4));                                                  \
+                _mm_storeu_ps(xi + stride + j, _mm_mul_ps(vbw, zi4));                                                  \
+            }                                                                                                          \
+            m += 4;                                                                                                    \
+            if (m < len) { WLS_ADVANCE4(); }                                                                           \
+        }                                                                                                              \
+        int did_stream = 0;                                                                                            \
+        for (; m + 8 <= len; m += 8) {                                                                                 \
+            __m128 zr0, zi0, zr1, zi1;                                                                                 \
+            WLS_EVAL4(NTAP, zr0, zi0);                                                                                 \
+            WLS_ADVANCE4();                                                                                            \
+            WLS_EVAL4(NTAP, zr1, zi1);                                                                                 \
+            const int64_t j = jbase + m;                                                                               \
+            if ((OUT_MODE) == 0) {                                                                                     \
+                _mm256_stream_ps(xr + j, _mm256_insertf128_ps(_mm256_castps128_ps256(zr0), zr1, 1));                   \
+                _mm256_stream_ps(xi + j, _mm256_insertf128_ps(_mm256_castps128_ps256(zi0), zi1, 1));                   \
+            } else {                                                                                                   \
+                __m128 ar0 = _mm_mul_ps(vaw, zr0), ar1 = _mm_mul_ps(vaw, zr1);                                         \
+                __m128 ai0 = _mm_mul_ps(vaw, zi0), ai1 = _mm_mul_ps(vaw, zi1);                                         \
+                __m128 br0 = _mm_mul_ps(vbw, zr0), br1 = _mm_mul_ps(vbw, zr1);                                         \
+                __m128 bi0 = _mm_mul_ps(vbw, zi0), bi1 = _mm_mul_ps(vbw, zi1);                                         \
+                _mm256_stream_ps(xr + j, _mm256_insertf128_ps(_mm256_castps128_ps256(ar0), ar1, 1));                   \
+                _mm256_stream_ps(xi + j, _mm256_insertf128_ps(_mm256_castps128_ps256(ai0), ai1, 1));                   \
+                _mm256_stream_ps(xr + stride + j, _mm256_insertf128_ps(_mm256_castps128_ps256(br0), br1, 1));          \
+                _mm256_stream_ps(xi + stride + j, _mm256_insertf128_ps(_mm256_castps128_ps256(bi0), bi1, 1));          \
+            }                                                                                                          \
+            did_stream = 1;                                                                                            \
+            if (m + 8 < len) { WLS_ADVANCE4(); }                                                                       \
+        }                                                                                                              \
+        if (did_stream) _mm_sfence();                                                                                  \
+    }                                                                                                                  \
     for (; m + 4 <= len; m += 4) {                                                                                     \
-        const int64_t x0 = xf; xf += dxf; dxf += ddxf;                                                                 \
-        const int64_t x1 = xf; xf += dxf; dxf += ddxf;                                                                 \
-        const int64_t x2 = xf; xf += dxf; dxf += ddxf;                                                                 \
-        const int64_t x3 = xf; xf += dxf; dxf += ddxf;                                                                 \
-        __m128 s0, s1, s2, s3;                                                                                         \
-        WLS_INTER_ONE(NTAP, x0, s0);                                                                                   \
-        WLS_INTER_ONE(NTAP, x1, s1);                                                                                   \
-        WLS_INTER_ONE(NTAP, x2, s2);                                                                                   \
-        WLS_INTER_ONE(NTAP, x3, s3);                                                                                   \
-        __m128 p01 = _mm_add_ps(_mm_movelh_ps(s0, s1), _mm_movehl_ps(s1, s0));                                         \
-        __m128 p23 = _mm_add_ps(_mm_movelh_ps(s2, s3), _mm_movehl_ps(s3, s2));                                         \
-        __m128 vr4 = _mm_shuffle_ps(p01, p23, 0x88);                                                                   \
-        __m128 vi4 = _mm_shuffle_ps(p01, p23, 0xDD);                                                                   \
-        __m128 pr4 = _mm256_cvtpd_ps(vpr);                                                                             \
-        __m128 pi4 = _mm256_cvtpd_ps(vpi);                                                                             \
-        __m128 zr4 = _mm_fmsub_ps(vr4, pr4, _mm_mul_ps(vi4, pi4));                                                     \
-        __m128 zi4 = _mm_fmadd_ps(vr4, pi4, _mm_mul_ps(vi4, pr4));                                                     \
+        __m128 zr4, zi4;                                                                                               \
+        WLS_EVAL4(NTAP, zr4, zi4);                                                                                     \
         const int64_t j = jbase + m;                                                                                   \
         if ((OUT_MODE) == 0) {                                                                                         \
             _mm_storeu_ps(xr + j, zr4);                                                                                \
@@ -1305,14 +1646,7 @@ static __attribute__((noinline)) void NAME(const vn_cf32 *e_base, const vn_wls_r
             _mm_storeu_ps(xr + stride + j, _mm_fmadd_ps(vbw, zr4, _mm_loadu_ps(xr + stride + j)));                     \
             _mm_storeu_ps(xi + stride + j, _mm_fmadd_ps(vbw, zi4, _mm_loadu_ps(xi + stride + j)));                     \
         }                                                                                                              \
-        if (m + 4 < len) {                                                                                             \
-            __m256d npr = _mm256_fmsub_pd(vpr, vrr, _mm256_mul_pd(vpi, vri));                                          \
-            vpi = _mm256_fmadd_pd(vpr, vri, _mm256_mul_pd(vpi, vrr));                                                  \
-            vpr = npr;                                                                                                 \
-            __m256d nrr = _mm256_fmsub_pd(vrr, vqr, _mm256_mul_pd(vri, vqi));                                          \
-            vri = _mm256_fmadd_pd(vrr, vqi, _mm256_mul_pd(vri, vqr));                                                  \
-            vrr = nrr;                                                                                                 \
-        }                                                                                                              \
+        if (m + 4 < len) { WLS_ADVANCE4(); }                                                                           \
     }                                                                                                                  \
     if (m < len) {                                                                                                     \
         _mm256_storeu_pd(p_re, vpr);                                                                                   \
@@ -1328,18 +1662,211 @@ DEFINE_WLS_FIXED_LOOP(wls_fixed_16_m0, 16, 0)
 DEFINE_WLS_FIXED_LOOP(wls_fixed_16_m1, 16, 1)
 DEFINE_WLS_FIXED_LOOP(wls_fixed_16_m2, 16, 2)
 #undef DEFINE_WLS_FIXED_LOOP
+#undef WLS_ADVANCE4
+#undef WLS_EVAL4
 #undef WLS_INTER_ONE
+
+#if VN_PREP_AVX512
+/* AVX-512 12-tap WLS fixed-point loop (100% BIT-IDENTICAL to wls_fixed_12_m{0,1,2}):
+ *  - Compact 128 B/row table (16 KB L1D, power-of-2 row stride) with vmovsldup / vmovshdup;
+ *  - Vectorized 32-bit modular phase-fraction nu (8 samples/iter, zero scalar-to-vector stalls);
+ *  - Identical 256-bit FMA tap accumulation order ((c0 + c1) + c2) and identical 4-wide fp64 phasor
+ *    recurrence (two exact 4-wide steps per 8-sample iter), plus 512-bit pair horizontal reduction;
+ *  - Optional 32-byte non-temporal streaming stores (_mm256_stream_ps) for large strides (no RFO/L1D eviction). */
+#define WLS512_BITID_ONE(x_, nu_z_, aout_) do {                                                                        \
+    const vn_wls_row512 *rw_ = &rows[((uint32_t)(x_)) >> 25];                                                          \
+    const float *ef_ = (const float *)(e_base + ((x_) >> 32));                                                         \
+    __m512 w_ = _mm512_fmadd_ps((nu_z_), _mm512_load_ps(rw_->dk), _mm512_load_ps(rw_->k0));                            \
+    __m512 wl_ = _mm512_moveldup_ps(w_);                                                                               \
+    __m256 wh_ = _mm256_movehdup_ps(_mm512_castps512_ps256(w_));                                                       \
+    __m256 acc_ = _mm256_mul_ps(_mm256_loadu_ps(ef_), _mm512_castps512_ps256(wl_));                                    \
+    acc_ = _mm256_fmadd_ps(_mm256_loadu_ps(ef_ + 8), _mm512_extractf32x8_ps(wl_, 1), acc_);                            \
+    (aout_) = _mm256_fmadd_ps(_mm256_loadu_ps(ef_ + 16), wh_, acc_);                                                   \
+} while (0)
+
+#define WLS512_BITID_PAIR(xa_, nua_, xb_, nub_, zout_) do {                                                            \
+    __m256 aa_, ab_;                                                                                                   \
+    WLS512_BITID_ONE((xa_), (nua_), aa_);                                                                              \
+    WLS512_BITID_ONE((xb_), (nub_), ab_);                                                                              \
+    (zout_) = _mm512_insertf32x8(_mm512_castps256_ps512(aa_), ab_, 1);                                                 \
+} while (0)
+
+#define DEFINE_WLS512_LOOP(NAME, ROWTYPE, PAIR_MAC, ONE_MAC, OUT_MODE)                                                 \
+static VN_PREP_T512 __attribute__((noinline)) void NAME(                                                               \
+    const vn_cf32 *e_base, const ROWTYPE *rows, int64_t xf, int64_t dxf, int64_t ddxf,                                 \
+    double *p_re, double *p_im, const double *rr_re, const double *rr_im,                                              \
+    double q16r, double q16i, float aw, float bw,                                                                      \
+    int64_t jbase, int64_t len, int64_t stride, float *xr, float *xi, int use_nt, int64_t *m_out) {                    \
+    __m256d vpr = _mm256_loadu_pd(p_re), vpi = _mm256_loadu_pd(p_im);                                                  \
+    __m256d vrr = _mm256_loadu_pd(rr_re), vri = _mm256_loadu_pd(rr_im);                                                \
+    const __m256d vqr = _mm256_set1_pd(q16r), vqi = _mm256_set1_pd(q16i);                                              \
+    const __m256 vaw8 = _mm256_set1_ps(aw), vbw8 = _mm256_set1_ps(bw);                                                 \
+    const __m128 vaw4 = _mm_set1_ps(aw), vbw4 = _mm_set1_ps(bw);                                                       \
+    const float inv25 = 1.0f / 33554432.0f;                                                                            \
+    const __m256 v_inv25 = _mm256_set1_ps(inv25);                                                                      \
+    const __m256i v_mask25 = _mm256_set1_epi32(0x1FFFFFF);                                                             \
+    const __m512i idx_re = _mm512_setr_epi32(0, 4, 8, 12, 2, 6, 10, 14, 0, 0, 0, 0, 0, 0, 0, 0);                       \
+    const __m512i idx_im = _mm512_setr_epi32(1, 5, 9, 13, 3, 7, 11, 15, 0, 0, 0, 0, 0, 0, 0, 0);                       \
+    (void)vaw8; (void)vbw8; (void)vaw4; (void)vbw4; (void)use_nt;                                                      \
+    int64_t m = 0;                                                                                                     \
+    if (len >= 8) {                                                                                                    \
+        uint32_t x32[8], dx32[8];                                                                                      \
+        int64_t xt = xf, dxt = dxf;                                                                                    \
+        for (int k = 0; k < 8; k++) { x32[k] = (uint32_t)xt; xt += dxt; dxt += ddxf; }                                 \
+        for (int k = 0; k < 8; k++) { dx32[k] = (uint32_t)(8 * (dxf + k * ddxf) + 28 * ddxf); }                        \
+        __m256i vxf32 = _mm256_loadu_si256((const __m256i *)x32);                                                      \
+        __m256i vdxf32 = _mm256_loadu_si256((const __m256i *)dx32);                                                    \
+        const __m256i vddxf32 = _mm256_set1_epi32((int32_t)(64 * ddxf));                                               \
+        const int do_nt = ((OUT_MODE) != 2) && use_nt && ((stride & 7) == 0) &&                                        \
+                          ((((uintptr_t)(xr + jbase) | (uintptr_t)(xi + jbase)) & 31u) == 0);                          \
+        for (; m + 8 <= len; m += 8) {                                                                                 \
+            __m256 v_nu8 = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_and_si256(vxf32, v_mask25)), v_inv25);              \
+            vxf32 = _mm256_add_epi32(vxf32, vdxf32);                                                                   \
+            vdxf32 = _mm256_add_epi32(vdxf32, vddxf32);                                                                \
+            __m512 zlo = _mm512_broadcast_f32x4(_mm256_castps256_ps128(v_nu8));                                        \
+            __m512 zhi = _mm512_broadcast_f32x4(_mm256_extractf128_ps(v_nu8, 1));                                      \
+            const int64_t x0 = xf; xf += dxf; dxf += ddxf;                                                             \
+            const int64_t x1 = xf; xf += dxf; dxf += ddxf;                                                             \
+            __m512 z01; PAIR_MAC(x0, _mm512_permute_ps(zlo, 0x00), x1, _mm512_permute_ps(zlo, 0x55), z01);             \
+            const int64_t x2 = xf; xf += dxf; dxf += ddxf;                                                             \
+            const int64_t x3 = xf; xf += dxf; dxf += ddxf;                                                             \
+            __m512 z23; PAIR_MAC(x2, _mm512_permute_ps(zlo, 0xAA), x3, _mm512_permute_ps(zlo, 0xFF), z23);             \
+            const int64_t x4 = xf; xf += dxf; dxf += ddxf;                                                             \
+            const int64_t x5 = xf; xf += dxf; dxf += ddxf;                                                             \
+            __m512 z45; PAIR_MAC(x4, _mm512_permute_ps(zhi, 0x00), x5, _mm512_permute_ps(zhi, 0x55), z45);             \
+            const int64_t x6 = xf; xf += dxf; dxf += ddxf;                                                             \
+            const int64_t x7 = xf; xf += dxf; dxf += ddxf;                                                             \
+            __m512 z67; PAIR_MAC(x6, _mm512_permute_ps(zhi, 0xAA), x7, _mm512_permute_ps(zhi, 0xFF), z67);             \
+            __m512 s0123 = _mm512_add_ps(_mm512_shuffle_f32x4(z01, z23, 0x88), _mm512_shuffle_f32x4(z01, z23, 0xDD));  \
+            __m512 s4567 = _mm512_add_ps(_mm512_shuffle_f32x4(z45, z67, 0x88), _mm512_shuffle_f32x4(z45, z67, 0xDD));  \
+            __m512 p_a = _mm512_add_ps(_mm512_shuffle_ps(s0123, s4567, 0x44), _mm512_shuffle_ps(s0123, s4567, 0xEE));  \
+            __m256 vr8 = _mm512_castps512_ps256(_mm512_permutexvar_ps(idx_re, p_a));                                   \
+            __m256 vi8 = _mm512_castps512_ps256(_mm512_permutexvar_ps(idx_im, p_a));                                   \
+            /* Exact 4-wide fp64 phasor sequence (bit-identical to AVX2): lo = m..m+3, advance -> hi = m+4..m+7 */     \
+            __m128 pr_lo = _mm256_cvtpd_ps(vpr);                                                                       \
+            __m128 pi_lo = _mm256_cvtpd_ps(vpi);                                                                       \
+            {                                                                                                          \
+                __m256d npr = _mm256_fmsub_pd(vpr, vrr, _mm256_mul_pd(vpi, vri));                                      \
+                vpi = _mm256_fmadd_pd(vpr, vri, _mm256_mul_pd(vpi, vrr));                                              \
+                vpr = npr;                                                                                             \
+                __m256d nrr = _mm256_fmsub_pd(vrr, vqr, _mm256_mul_pd(vri, vqi));                                      \
+                vri = _mm256_fmadd_pd(vrr, vqi, _mm256_mul_pd(vri, vqr));                                              \
+                vrr = nrr;                                                                                             \
+            }                                                                                                          \
+            __m256 pr8 = _mm256_insertf128_ps(_mm256_castps128_ps256(pr_lo), _mm256_cvtpd_ps(vpr), 1);                 \
+            __m256 pi8 = _mm256_insertf128_ps(_mm256_castps128_ps256(pi_lo), _mm256_cvtpd_ps(vpi), 1);                 \
+            __m256 zr8 = _mm256_fmsub_ps(vr8, pr8, _mm256_mul_ps(vi8, pi8));                                           \
+            __m256 zi8 = _mm256_fmadd_ps(vr8, pi8, _mm256_mul_ps(vi8, pr8));                                           \
+            const int64_t j = jbase + m;                                                                               \
+            if ((OUT_MODE) == 0) {                                                                                     \
+                if (do_nt) {                                                                                           \
+                    _mm256_stream_ps(xr + j, zr8);                                                                     \
+                    _mm256_stream_ps(xi + j, zi8);                                                                     \
+                } else {                                                                                               \
+                    _mm256_storeu_ps(xr + j, zr8);                                                                     \
+                    _mm256_storeu_ps(xi + j, zi8);                                                                     \
+                }                                                                                                      \
+            } else if ((OUT_MODE) == 1) {                                                                              \
+                if (do_nt) {                                                                                           \
+                    _mm256_stream_ps(xr + j, _mm256_mul_ps(vaw8, zr8));                                                \
+                    _mm256_stream_ps(xi + j, _mm256_mul_ps(vaw8, zi8));                                                \
+                    _mm256_stream_ps(xr + stride + j, _mm256_mul_ps(vbw8, zr8));                                       \
+                    _mm256_stream_ps(xi + stride + j, _mm256_mul_ps(vbw8, zi8));                                       \
+                } else {                                                                                               \
+                    _mm256_storeu_ps(xr + j, _mm256_mul_ps(vaw8, zr8));                                                \
+                    _mm256_storeu_ps(xi + j, _mm256_mul_ps(vaw8, zi8));                                                \
+                    _mm256_storeu_ps(xr + stride + j, _mm256_mul_ps(vbw8, zr8));                                       \
+                    _mm256_storeu_ps(xi + stride + j, _mm256_mul_ps(vbw8, zi8));                                       \
+                }                                                                                                      \
+            } else {                                                                                                   \
+                _mm256_storeu_ps(xr + j, _mm256_fmadd_ps(vaw8, zr8, _mm256_loadu_ps(xr + j)));                         \
+                _mm256_storeu_ps(xi + j, _mm256_fmadd_ps(vaw8, zi8, _mm256_loadu_ps(xi + j)));                         \
+                _mm256_storeu_ps(xr + stride + j, _mm256_fmadd_ps(vbw8, zr8, _mm256_loadu_ps(xr + stride + j)));       \
+                _mm256_storeu_ps(xi + stride + j, _mm256_fmadd_ps(vbw8, zi8, _mm256_loadu_ps(xi + stride + j)));       \
+            }                                                                                                          \
+            if (m + 8 < len) {                                                                                         \
+                __m256d npr = _mm256_fmsub_pd(vpr, vrr, _mm256_mul_pd(vpi, vri));                                      \
+                vpi = _mm256_fmadd_pd(vpr, vri, _mm256_mul_pd(vpi, vrr));                                              \
+                vpr = npr;                                                                                             \
+                __m256d nrr = _mm256_fmsub_pd(vrr, vqr, _mm256_mul_pd(vri, vqi));                                      \
+                vri = _mm256_fmadd_pd(vrr, vqi, _mm256_mul_pd(vri, vqr));                                              \
+                vrr = nrr;                                                                                             \
+            }                                                                                                          \
+        }                                                                                                              \
+        if (do_nt) _mm_sfence();                                                                                       \
+    }                                                                                                                  \
+    /* Optional 4-sample tail (when len % 8 >= 4) so *m_out == (len & ~3) identically to AVX2 */                       \
+    if (m + 4 <= len) {                                                                                                \
+        const int64_t x0 = xf; xf += dxf; dxf += ddxf;                                                                 \
+        const int64_t x1 = xf; xf += dxf; dxf += ddxf;                                                                 \
+        const int64_t x2 = xf; xf += dxf; dxf += ddxf;                                                                 \
+        const int64_t x3 = xf; xf += dxf; dxf += ddxf;                                                                 \
+        __m256 a0, a1, a2, a3;                                                                                         \
+        ONE_MAC(x0, _mm512_set1_ps((float)((uint32_t)x0 & 0x1FFFFFFu) * inv25), a0);                                   \
+        ONE_MAC(x1, _mm512_set1_ps((float)((uint32_t)x1 & 0x1FFFFFFu) * inv25), a1);                                   \
+        ONE_MAC(x2, _mm512_set1_ps((float)((uint32_t)x2 & 0x1FFFFFFu) * inv25), a2);                                   \
+        ONE_MAC(x3, _mm512_set1_ps((float)((uint32_t)x3 & 0x1FFFFFFu) * inv25), a3);                                   \
+        __m128 s0 = _mm_add_ps(_mm256_castps256_ps128(a0), _mm256_extractf128_ps(a0, 1));                              \
+        __m128 s1 = _mm_add_ps(_mm256_castps256_ps128(a1), _mm256_extractf128_ps(a1, 1));                              \
+        __m128 s2 = _mm_add_ps(_mm256_castps256_ps128(a2), _mm256_extractf128_ps(a2, 1));                              \
+        __m128 s3 = _mm_add_ps(_mm256_castps256_ps128(a3), _mm256_extractf128_ps(a3, 1));                              \
+        __m128 p01 = _mm_add_ps(_mm_movelh_ps(s0, s1), _mm_movehl_ps(s1, s0));                                         \
+        __m128 p23 = _mm_add_ps(_mm_movelh_ps(s2, s3), _mm_movehl_ps(s3, s2));                                         \
+        __m128 vr4 = _mm_shuffle_ps(p01, p23, 0x88);                                                                   \
+        __m128 vi4 = _mm_shuffle_ps(p01, p23, 0xDD);                                                                   \
+        __m128 pr4 = _mm256_cvtpd_ps(vpr);                                                                             \
+        __m128 pi4 = _mm256_cvtpd_ps(vpi);                                                                             \
+        __m128 zr4 = _mm_fmsub_ps(vr4, pr4, _mm_mul_ps(vi4, pi4));                                                     \
+        __m128 zi4 = _mm_fmadd_ps(vr4, pi4, _mm_mul_ps(vi4, pr4));                                                     \
+        const int64_t j = jbase + m;                                                                                   \
+        if ((OUT_MODE) == 0) {                                                                                         \
+            _mm_storeu_ps(xr + j, zr4);                                                                                \
+            _mm_storeu_ps(xi + j, zi4);                                                                                \
+        } else if ((OUT_MODE) == 1) {                                                                                  \
+            _mm_storeu_ps(xr + j, _mm_mul_ps(vaw4, zr4));                                                              \
+            _mm_storeu_ps(xi + j, _mm_mul_ps(vaw4, zi4));                                                              \
+            _mm_storeu_ps(xr + stride + j, _mm_mul_ps(vbw4, zr4));                                                     \
+            _mm_storeu_ps(xi + stride + j, _mm_mul_ps(vbw4, zi4));                                                     \
+        } else {                                                                                                       \
+            _mm_storeu_ps(xr + j, _mm_fmadd_ps(vaw4, zr4, _mm_loadu_ps(xr + j)));                                      \
+            _mm_storeu_ps(xi + j, _mm_fmadd_ps(vaw4, zi4, _mm_loadu_ps(xi + j)));                                      \
+            _mm_storeu_ps(xr + stride + j, _mm_fmadd_ps(vbw4, zr4, _mm_loadu_ps(xr + stride + j)));                    \
+            _mm_storeu_ps(xi + stride + j, _mm_fmadd_ps(vbw4, zi4, _mm_loadu_ps(xi + stride + j)));                    \
+        }                                                                                                              \
+        if (m + 4 < len) {                                                                                             \
+            __m256d npr = _mm256_fmsub_pd(vpr, vrr, _mm256_mul_pd(vpi, vri));                                          \
+            vpi = _mm256_fmadd_pd(vpr, vri, _mm256_mul_pd(vpi, vrr));                                                  \
+            vpr = npr;                                                                                                 \
+        }                                                                                                              \
+        m += 4;                                                                                                        \
+    }                                                                                                                  \
+    if (m < len) {                                                                                                     \
+        _mm256_storeu_pd(p_re, vpr);                                                                                   \
+        _mm256_storeu_pd(p_im, vpi);                                                                                   \
+    }                                                                                                                  \
+    *m_out = m;                                                                                                        \
+}
+
+DEFINE_WLS512_LOOP(wls_fixed_12_m0_avx512, vn_wls_row512, WLS512_BITID_PAIR, WLS512_BITID_ONE, 0)
+DEFINE_WLS512_LOOP(wls_fixed_12_m1_avx512, vn_wls_row512, WLS512_BITID_PAIR, WLS512_BITID_ONE, 1)
+DEFINE_WLS512_LOOP(wls_fixed_12_m2_avx512, vn_wls_row512, WLS512_BITID_PAIR, WLS512_BITID_ONE, 2)
+#undef DEFINE_WLS512_LOOP
+#undef WLS512_BITID_PAIR
+#undef WLS512_BITID_ONE
+#endif
 #endif
 
 /* Fused WLS resampling + fp64 quadratic phasor + gain + antenna weights + merge for a contiguous run [r0, r0 + len)
  * inside a super-block starting at j0 belonging to SFT `al` (D == 1, !sinc_ref, !lal_mode). */
-static void resamp_run_wls_fused(const det_ctx *c, int al, int ntap, const vn_wls_row *rows,
-                                 double dl0, double c1t, double c2t,
-                                 vn_gps_t t0, double dt, double tref, double fc, double fd, double fdd,
-                                 double fsd, double gain, int64_t j0, int64_t r0, int64_t len,
-                                 int merged, int X, int64_t stride, float *xr, float *xi, float *wrow) {
+static void resamp_run_wls_fused_eptr(const vn_cf32 *e_piece, const det_ctx *c, int al, int ntap, const vn_wls_row *rows,
+                                      const vn_wls_row512 *rows512,
+                                      double dl0, double c1t, double c2t,
+                                      vn_gps_t t0, double dt, double tref, double fc, double fd, double fdd,
+                                      double fsd, double gain, int64_t j0, int64_t r0, int64_t len,
+                                      int merged, int X, int64_t stride, float *xr, float *xi, float *wrow) {
+    (void)rows512;
     const int W = ntap / 2;
-    const vn_cf32 *e_base = c->e + (size_t)al * (size_t)c->n_ext + PAD - (W - 1);
+    const vn_cf32 *e_base = e_piece + PAD - (W - 1);
     const int64_t n0_min = -PAD + W;
     const int64_t n0_max = c->n_fft + PAD - W - 1;
     const double tsa = c->dd->t_start[al];
@@ -1443,9 +1970,19 @@ static void resamp_run_wls_fused(const det_ctx *c, int al, int ntap, const vn_wl
         const int64_t ddxf = (int64_t)llround(ddx2 * scale32);
         const int64_t jbase = j0 + r0;
         if (ntap == 12) {
-            if (!merged)      wls_fixed_12_m0(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
-            else if (X == 0)  wls_fixed_12_m1(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
-            else              wls_fixed_12_m2(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
+#if VN_PREP_AVX512
+            if (rows512 && vn_prep_avx512_enabled()) {
+                const int use_nt = (stride >= VN_PREP_NT_MIN);
+                if (!merged)      wls_fixed_12_m0_avx512(e_base, rows512, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, use_nt, &m);
+                else if (X == 0)  wls_fixed_12_m1_avx512(e_base, rows512, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, use_nt, &m);
+                else              wls_fixed_12_m2_avx512(e_base, rows512, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, 0, &m);
+            } else
+#endif
+            {
+                if (!merged)      wls_fixed_12_m0(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
+                else if (X == 0)  wls_fixed_12_m1(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
+                else              wls_fixed_12_m2(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
+            }
         } else {
             if (!merged)      wls_fixed_16_m0(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
             else if (X == 0)  wls_fixed_16_m1(e_base, rows, xf, dxf, ddxf, p_re, p_im, rr_re, rr_im, q16r, q16i, aw, bw, jbase, len, stride, xr, xi, &m);
@@ -1564,6 +2101,16 @@ static void resamp_run_wls_fused(const det_ctx *c, int al, int ntap, const vn_wl
     }
     /* Stream constant weight rows separately at full 8-wide AVX2 throughput (keeps WLS to <= 4 data streams). */
     write_wrow_run(merged, X, j0 + r0, len, stride, aw, bw, wa2, wb2, wab, wrow);
+}
+
+static inline void resamp_run_wls_fused(const det_ctx *c, int al, int ntap, const vn_wls_row *rows,
+                                        const vn_wls_row512 *rows512,
+                                        double dl0, double c1t, double c2t,
+                                        vn_gps_t t0, double dt, double tref, double fc, double fd, double fdd,
+                                        double fsd, double gain, int64_t j0, int64_t r0, int64_t len,
+                                        int merged, int X, int64_t stride, float *xr, float *xi, float *wrow) {
+    resamp_run_wls_fused_eptr(c->e + (size_t)al * (size_t)c->n_ext, c, al, ntap, rows, rows512, dl0, c1t, c2t,
+                              t0, dt, tref, fc, fd, fdd, fsd, gain, j0, r0, len, merged, X, stride, xr, xi, wrow);
 }
 
 /* I10N-style Zero-FIR carrier-phase demodulator (APPROXIMATE, resampler_impl == 2):
@@ -1810,6 +2357,160 @@ static void resamp_run_zerofir_fused(const det_ctx *c, int al, double dl0, doubl
 /* ------------------------------------------------------------------------------------------------------------------
  * the pass
  * ---------------------------------------------------------------------------------------------------------------- */
+#ifdef VN_HAVE_FFTW
+/* Helper: IFFT one SFT `al` into `e_dst` (at offset PAD of piece buffer) for noise == VN_NOISE_KNOWN. */
+static inline void prep_ifft_one_sft_known(const vn_data *d, const det_ctx *c, int X, int64_t al,
+                                           const vn_cf32 *raw, const int32_t *rlo, const int32_t *rn,
+                                           int32_t n_read, size_t nfft, int64_t n_pos, int64_t n_neg,
+                                           int64_t n_zero_mid, double inv_sqrt_n, int fill_mode, uint64_t fill_seed,
+                                           int use_sbailey, int sb_disjoint, int sR, int sC, size_t sb_cpad,
+                                           const fftwf_complex *sb_tw, fftwf_plan plan, fftwf_plan plan1,
+                                           fftwf_plan plan2, fftwf_complex *in, fftwf_complex *o, vn_cf32 *e_dst) {
+    const vn_data_det *dd = c->dd;
+    const int32_t off = rlo[al];
+    (void)rn;
+    const int64_t kfirst = c->k_c[al] - c->n_half + off;
+    const vn_cf32 *X0 = d->source == VN_DATA_ARRAYS
+                            ? dd->bins + (size_t)al * (size_t)dd->n_bins + (size_t)(kfirst - dd->k0)
+                            : raw + (size_t)al * (size_t)n_read;
+    const int64_t kc = c->k_c[al];
+    const int64_t j_mid = kc - kfirst;
+    int has_mask = 0;
+    if (d->n_masks > 0) {
+        const double f_lo_sft = (double)(kc - c->n_half) / c->T;
+        const double f_hi_sft = (double)(kc + c->n_half) / c->T;
+        for (int64_t m = 0; m < d->n_masks; m++) {
+            const vn_line_mask *lm = &d->masks[m];
+            if (lm->det != X || lm->f_hi < f_lo_sft || lm->f_lo > f_hi_sft) continue;
+            if ((lm->t_lo == 0 && lm->t_hi == 0) ||
+                (dd->t_start[al] < lm->t_hi && dd->t_start[al] + c->T > lm->t_lo)) {
+                has_mask = 1;
+                break;
+            }
+        }
+    }
+    const int bailey_direct_scale = (use_sbailey && sb_disjoint && !has_mask);
+    double bailey_sc_tot = 0.0;
+    if (bailey_direct_scale) {
+        double s = dd->sqrt_sn ? dd->sqrt_sn[al] : d->sqrt_sn_known[X];
+        bailey_sc_tot = inv_sqrt_n / sqrt(0.5 * c->T * s * s);
+    } else {
+        if (use_sbailey && n_zero_mid > 0)
+            memset(in + n_pos, 0, sizeof(fftwf_complex) * (size_t)n_zero_mid);
+        if (!has_mask) {
+            double s = dd->sqrt_sn ? dd->sqrt_sn[al] : d->sqrt_sn_known[X];
+            double sc_tot = inv_sqrt_n / sqrt(0.5 * c->T * s * s);
+            scale_cf32_fp64(X0 + j_mid, in, n_pos, sc_tot);
+            scale_cf32_fp64(X0 + j_mid - n_neg, in + nfft - (size_t)n_neg, n_neg, sc_tot);
+        } else {
+            double s = dd->sqrt_sn ? dd->sqrt_sn[al] : d->sqrt_sn_known[X];
+            double s_alpha = 1.0 / sqrt(0.5 * c->T * s * s);
+            for (int64_t dk = 0; dk <= c->n_half; dk++) {
+                const int64_t k = kc + dk, j = j_mid + dk;
+                int masked = 0;
+                double fk = (double)k / c->T;
+                for (int64_t m = 0; m < d->n_masks; m++) {
+                    const vn_line_mask *lm = &d->masks[m];
+                    if (lm->det != X || fk < lm->f_lo || fk > lm->f_hi) continue;
+                    if ((lm->t_lo == 0 && lm->t_hi == 0) ||
+                        (dd->t_start[al] < lm->t_hi && dd->t_start[al] + c->T > lm->t_lo)) {
+                        masked = 1;
+                        break;
+                    }
+                }
+                if (!masked) {
+                    in[dk][0] = (float)((double)X0[j].re * s_alpha * inv_sqrt_n);
+                    in[dk][1] = (float)((double)X0[j].im * s_alpha * inv_sqrt_n);
+                } else if (fill_mode) {
+                    vn_mf_value(fill_seed, X, dd->t_start[al], k, inv_sqrt_n, &in[dk][0], &in[dk][1]);
+                } else {
+                    in[dk][0] = 0.0f;
+                    in[dk][1] = 0.0f;
+                }
+            }
+            for (int64_t dk = -c->n_half; dk < 0; dk++) {
+                const int64_t k = kc + dk, j = j_mid + dk;
+                const size_t o_idx = nfft + (size_t)dk;
+                int masked = 0;
+                double fk = (double)k / c->T;
+                for (int64_t m = 0; m < d->n_masks; m++) {
+                    const vn_line_mask *lm = &d->masks[m];
+                    if (lm->det != X || fk < lm->f_lo || fk > lm->f_hi) continue;
+                    if ((lm->t_lo == 0 && lm->t_hi == 0) ||
+                        (dd->t_start[al] < lm->t_hi && dd->t_start[al] + c->T > lm->t_lo)) {
+                        masked = 1;
+                        break;
+                    }
+                }
+                if (!masked) {
+                    in[o_idx][0] = (float)((double)X0[j].re * s_alpha * inv_sqrt_n);
+                    in[o_idx][1] = (float)((double)X0[j].im * s_alpha * inv_sqrt_n);
+                } else if (fill_mode) {
+                    vn_mf_value(fill_seed, X, dd->t_start[al], k, inv_sqrt_n, &in[o_idx][0], &in[o_idx][1]);
+                } else {
+                    in[o_idx][0] = 0.0f;
+                    in[o_idx][1] = 0.0f;
+                }
+            }
+        }
+    }
+    if (use_sbailey) {
+        bailey_small_ifft_cf32(bailey_direct_scale ? (X0 + j_mid) : NULL,
+                               bailey_direct_scale ? (X0 + j_mid - n_neg) : NULL,
+                               bailey_sc_tot, n_pos, n_neg, in, e_dst,
+                               bailey_direct_scale ? in : o, sb_tw, plan1, plan2, sR, sC, sb_cpad);
+    } else {
+        fftwf_execute_dft(plan, in, (fftwf_complex *)e_dst);
+    }
+}
+
+/* Helper: stitch PAD margins of SFT `al` from contiguous neighbours (bep_prev / bep_next point to interior at +PAD). */
+static inline void prep_stitch_one_sft(const det_ctx *c, const vn_data_det *dd, int64_t al, size_t nfft,
+                                       vn_cf32 *ep, const vn_cf32 *bep_prev, const vn_cf32 *bep_next) {
+    for (int side = 0; side < 2; side++) {
+        int64_t be = side == 0 ? al - 1 : al + 1;
+        const vn_cf32 *bep = side == 0 ? bep_prev : bep_next;
+        int contig = bep != NULL && be >= 0 && be < c->n_sft &&
+                     fabs(fabs(dd->t_start[be] - dd->t_start[al]) - c->T) < 1e-6;
+        if (!contig) {
+            size_t off0 = side == 0 ? 0 : (size_t)(nfft + PAD);
+            memset(ep + off0, 0, sizeof(vn_cf32) * PAD);
+            continue;
+        }
+        const int64_t dkc = c->k_c[be] - c->k_c[al];
+        const size_t dst_off = side == 0 ? 0 : (size_t)(nfft + PAD);
+        const size_t src_off = side == 0 ? (size_t)(nfft - PAD) : 0;
+        if (dkc == 0) {
+            memcpy(ep + dst_off, bep + src_off, sizeof(vn_cf32) * PAD);
+        } else {
+            const int64_t m0 = side == 0 ? -PAD : (int64_t)nfft;
+            const double ph0 = 2.0 * M_PI * (double)((dkc * m0) % (int64_t)nfft) / (double)nfft;
+            const double dph = 2.0 * M_PI * (double)(dkc % (int64_t)nfft) / (double)nfft;
+            double cr = cos(ph0), ci = sin(ph0);
+            const double sr = cos(dph), si = sin(dph);
+            for (int64_t q = 0; q < PAD; q++) {
+                double yr = bep[src_off + (size_t)q].re, yi = bep[src_off + (size_t)q].im;
+                ep[dst_off + (size_t)q].re = (float)(yr * cr - yi * ci);
+                ep[dst_off + (size_t)q].im = (float)(yr * ci + yi * cr);
+                double ncr = cr * sr - ci * si;
+                ci = cr * si + ci * sr;
+                cr = ncr;
+            }
+        }
+    }
+}
+
+static int prep_l3_chunk_enabled(void) {
+    static int s_en = -1;
+    if (s_en < 0) {
+        const char *e = getenv("VERNIER_PREP_L3_CHUNK");
+        int v = (e && e[0] && strcmp(e, "0") == 0) ? 0 : 1;
+        __atomic_store_n(&s_en, v, __ATOMIC_RELAXED);
+    }
+    return __atomic_load_n(&s_en, __ATOMIC_RELAXED);
+}
+#endif
+
 vn_status vn_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, const vn_box *box, const vn_tile_geom *tile,
                              vn_arena *arena, vn_bandseries *out, vn_counters *cnt) {
     if (vn_gpu_should_use_prep(spec)) {
@@ -1825,8 +2526,64 @@ vn_status vn_prep_bandseries(const vn_data *d, const vn_prep_spec *spec, const v
 vn_status vn_x_prep_bandseries_span(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
                                     const vn_tile_geom *tile, double t_lo_gps, double t_hi_gps,
                                     vn_arena *arena, vn_bandseries *out, vn_counters *cnt) {
-    if (!d || !spec || !box || !tile || !arena || !out) return VN_EINVAL;
-    if (!(t_hi_gps > t_lo_gps) || !(tile->band_hz > 0.0) || !(spec->fs_over_band >= 1.0)) return VN_EINVAL;
+    return vn_x_prep_bandseries_span_mode(d, spec, box, tile, t_lo_gps, t_hi_gps, 0, arena, out, cnt);
+}
+
+/* SSB extent [min_X t0 + delay(t0), max_X t1 + delay(t1)] of the data (the output grid of vn_prep_bandseries). */
+vn_status vn_x_data_ssb_span(const vn_data *d, double *tau_lo, double *tau_hi) {
+    if (!d || d->n_det < 1) return VN_EINVAL;
+    double lo = INFINITY, hi = -INFINITY;
+    for (int X = 0; X < d->n_det; X++) {
+        const vn_data_det *dd = &d->det[X];
+        if (dd->n_sft < 1 || !dd->t_start) return VN_EINVAL;
+        const vn_gps_t t0 = dd->t_start[0], t1 = dd->t_start[dd->n_sft - 1] + dd->T_sft;
+        if (!vn__timing_covers(&dd->timing, t0 - 600.0, t1 + 600.0)) return VN_EINVAL;
+        double dl0, dl1;
+        vn__timing_eval(&dd->timing, t0, &dl0, NULL, NULL, NULL);
+        vn__timing_eval(&dd->timing, t1, &dl1, NULL, NULL, NULL);
+        if (t0 + dl0 < lo) lo = t0 + dl0;
+        if (t1 + dl1 > hi) hi = t1 + dl1;
+    }
+    *tau_lo = lo;
+    *tau_hi = hi;
+    return VN_OK;
+}
+
+/* SSB interval [*lo, *hi] for a base band series that must cover [w_lo, w_hi] (the plan's selected window
+ * blocks, vn_x_plan_block_span): the union of that interval and the data's SSB span, as far as every detector's timing table covers it (+- 1200 s detector-time
+ * margin for the delay and the resampler support); otherwise at most 600 s past the data's SSB span (the tables
+ * always cover the data +- 600 s). */
+vn_status vn_x_base_window_span(const vn_data *d, double w_lo, double w_hi, double *lo, double *hi) {
+    double tau_lo, tau_hi;
+    vn_status st = vn_x_data_ssb_span(d, &tau_lo, &tau_hi);
+    if (st != VN_OK) return st;
+    double a = w_lo < tau_lo ? w_lo : tau_lo, b = w_hi > tau_hi ? w_hi : tau_hi;
+    int cov = 1;
+    for (int X = 0; X < d->n_det; X++)
+        if (!vn__timing_covers(&d->det[X].timing, a - 1200.0, b + 1200.0)) cov = 0;
+    if (!cov) {
+        if (a < tau_lo - 600.0) a = tau_lo - 600.0;
+        if (b > tau_hi + 600.0) b = tau_hi + 600.0;
+        if (b - a < w_hi - w_lo) {   /* off-centre blocks: the full +-600 s on both sides */
+            a = tau_lo - 600.0;
+            b = tau_hi + 600.0;
+        }
+    }
+    *lo = a;
+    *hi = b;
+    return VN_OK;
+}
+
+/* mode 0: the SSB interval [t_lo_gps, t_hi_gps] clamped to the data's SSB span (above). mode 1 (the base
+ * band series of a plan whose window the data's SSB span does not cover, vn_x_data_base_span): the grid covers
+ * [t_lo_gps, t_hi_gps] exactly; samples outside the data are zero with zero weight (as in a gap). The caller limits
+ * the extension to what the timing tables cover (vn_x_base_window_span). */
+/* The SFT subset and output grid of vn_x_prep_bandseries_span_mode (shared with vn_x_bandseries_grid, so the
+ * grid that vn_x_plan_segments reports is the one this function prepares). *any_overlap = 0: no detector overlaps the
+ * span, the caller falls back to the full band series (vn_prep_bandseries). */
+static vn_status span_grid(const vn_data *d, const vn_prep_spec *spec, const vn_box *box, const vn_tile_geom *tile,
+                           double t_lo_gps, double t_hi_gps, int mode, vn_data *sub_out, int *any_overlap_out,
+                           vn_prep_opts *opts_out) {
     vn_data sub = *d;
     sub.layout_sha_valid = 0;
     const double dt = 1.0 / (spec->fs_over_band * tile->band_hz);
@@ -1892,10 +2649,15 @@ vn_status vn_x_prep_bandseries_span(const vn_data *d, const vn_prep_spec *spec, 
         if (det_tau_lo < tau_lo) tau_lo = det_tau_lo;
         if (det_tau_hi > tau_hi) tau_hi = det_tau_hi;
     }
-    if (!any_overlap) return vn_prep_bandseries(d, spec, box, tile, arena, out, cnt);
+    *any_overlap_out = any_overlap;
+    if (!any_overlap) return VN_OK;
 
     double want_lo = t_lo_gps > tau_lo ? t_lo_gps : tau_lo;
     double want_hi = t_hi_gps < tau_hi ? t_hi_gps : tau_hi;
+    if (mode == 1) {
+        want_lo = t_lo_gps;
+        want_hi = t_hi_gps;
+    }
     if (!(want_hi > want_lo)) {
         want_lo = tau_lo;
         want_hi = tau_hi;
@@ -1907,7 +2669,75 @@ vn_status vn_x_prep_bandseries_span(const vn_data *d, const vn_prep_spec *spec, 
     opts.t0_gps = tref + floor((want_lo - tref) / dt) * dt;
     opts.n_samp = (int64_t)ceil((want_hi - opts.t0_gps) / dt);
     if (opts.n_samp < 1) opts.n_samp = 1;
+    *sub_out = sub;
+    *opts_out = opts;
+    return VN_OK;
+}
+
+vn_status vn_x_prep_bandseries_span_mode(const vn_data *d, const vn_prep_spec *spec, const vn_box *box,
+                                         const vn_tile_geom *tile, double t_lo_gps, double t_hi_gps, int mode,
+                                         vn_arena *arena, vn_bandseries *out, vn_counters *cnt) {
+    if (!d || !spec || !box || !tile || !arena || !out) return VN_EINVAL;
+    if (!(t_hi_gps > t_lo_gps) || !(tile->band_hz > 0.0) || !(spec->fs_over_band >= 1.0)) return VN_EINVAL;
+    vn_data sub;
+    vn_prep_opts opts;
+    int any_overlap = 0;
+    vn_status st = span_grid(d, spec, box, tile, t_lo_gps, t_hi_gps, mode, &sub, &any_overlap, &opts);
+    if (st != VN_OK) return st;
+    if (!any_overlap) return vn_prep_bandseries(d, spec, box, tile, arena, out, cnt);
+    if (vn_gpu_should_use_prep(spec)) {
+        vn_status gst = vn_gpu_prep_bandseries_opts(
+            &sub, spec, box, tile, (opts.flags & VN_PREP_OPT_T0) != 0, opts.t0_gps,
+            (opts.flags & VN_PREP_OPT_N) != 0, opts.n_samp, arena, out, cnt);
+        if (gst != VN_ENOTIMPL) return gst;
+    }
     return vn__prep_bandseries_opts(&sub, spec, box, tile, &opts, arena, out, cnt);
+}
+
+/* Grid (t0, n_samp, dt) of the band series that vn_prep_bandseries (mode < 0) or
+ * vn_x_prep_bandseries_span_mode (mode 0 / 1 on [t_lo_gps, t_hi_gps]) prepares, without preparing it. The span modes
+ * share span_grid; the full-span grid repeats prep_impl's two lines (output grid: SSB span of the data, aligned to
+ * refTime). tests/api/test_followup_segments.py checks it against prepared band series. */
+vn_status vn_x_bandseries_grid(const vn_data *d, const vn_prep_spec *spec, const vn_box *box, const vn_tile_geom *tile,
+                               int mode, double t_lo_gps, double t_hi_gps, double *t0_out, int64_t *n_samp_out,
+                               double *dt_out) {
+    if (!d || !spec || !box || !tile || !t0_out || !n_samp_out || !dt_out) return VN_EINVAL;
+    if (!(tile->band_hz > 0.0) || !(spec->fs_over_band >= 1.0)) return VN_EINVAL;
+    if (mode >= 0) {
+        if (!(t_hi_gps > t_lo_gps)) return VN_EINVAL;
+        vn_data sub;
+        vn_prep_opts opts;
+        int any_overlap = 0;
+        vn_status st = span_grid(d, spec, box, tile, t_lo_gps, t_hi_gps, mode, &sub, &any_overlap, &opts);
+        if (st != VN_OK) return st;
+        if (any_overlap) {
+            *t0_out = opts.t0_gps;
+            *n_samp_out = opts.n_samp;
+            *dt_out = 1.0 / (spec->fs_over_band * tile->band_hz);
+            return VN_OK;
+        }
+    }
+    const double tref = box->ref_time_gps;
+    const double fs_out = spec->fs_over_band * tile->band_hz, dt = 1.0 / fs_out;
+    double tau_lo = INFINITY, tau_hi = -INFINITY;
+    for (int X = 0; X < d->n_det; X++) {
+        const vn_data_det *dd = &d->det[X];
+        if (dd->n_sft < 1 || !dd->t_start) return VN_EINVAL;
+        const vn_gps_t t0 = dd->t_start[0], t1 = dd->t_start[dd->n_sft - 1] + dd->T_sft;
+        if (!vn__timing_covers(&dd->timing, t0 - 600.0, t1 + 600.0)) return VN_EINVAL;
+        double dl0, dl1;
+        vn__timing_eval(&dd->timing, t0, &dl0, NULL, NULL, NULL);
+        vn__timing_eval(&dd->timing, t1, &dl1, NULL, NULL, NULL);
+        if (t0 + dl0 < tau_lo) tau_lo = t0 + dl0;
+        if (t1 + dl1 > tau_hi) tau_hi = t1 + dl1;
+    }
+    const vn_gps_t t0 = tref + floor((tau_lo - tref) / dt) * dt;
+    const int64_t n_samp = (int64_t)floor((tau_hi - t0) / dt) + 1;
+    if (n_samp < 1 || n_samp > (int64_t)1 << 34) return VN_EINVAL;
+    *t0_out = t0;
+    *n_samp_out = n_samp;
+    *dt_out = dt;
+    return VN_OK;
 }
 
 static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_box *box, const vn_tile_geom *tile,
@@ -1945,6 +2775,11 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
         return VN_ENOTIMPL;
     if (spec->dechirp != VN_DECHIRP_NONE && spec->dechirp != VN_DECHIRP_TILE_CENTRE) return VN_EINVAL;
     if (!(spec->fs_over_band >= 1.0) || !isfinite(spec->fs_over_band)) return VN_EINVAL;
+    if (spec->mask_fill != VN_MASK_FILL_ZERO && spec->mask_fill != VN_MASK_FILL_NOISE) return VN_EINVAL;
+    {
+        const vn_status es = vn__mask_fill_env_check();
+        if (es != VN_OK) return es;
+    }
     if (!(tile->band_hz > 0) || !(tile->f_c > 0) || !isfinite(tile->f_c) || !isfinite(box->ref_time_gps))
         return VN_EINVAL;
     const int sinc_ref = (oflags & VN_PREP_OPT_LAL_BAND) ? 1 + (opts->lal_dterms > 0 ? opts->lal_dterms : 8)
@@ -2128,9 +2963,16 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
         memset(ow, 0, sizeof(float) * (size_t)(n_out_det * n_wrow) * (size_t)stride);
     }
     const vn_wls_row *wls_rows = NULL;
+    const vn_wls_row512 *wls_rows512 = NULL;
     if (use_fused && !zerofir) {
         st = vn__wls_fast_table(ntap, fmax_frac, &wls_rows);
         if (st != VN_OK) goto done;
+#if VN_PREP_AVX512
+        if (ntap == 12 && vn_prep_avx512_enabled()) {
+            st = vn__wls_fast_table_512(ntap, fmax_frac, &wls_rows512);
+            if (st != VN_OK) goto done;
+        }
+#endif
     }
 
     /* When noise is known and fused Pass 2+3 is used, normalise weights and scale[] up front so detectors can be
@@ -2152,6 +2994,28 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
         }
     }
 
+    /* Super-block size for fused Pass 2+3: keep cubic Earth-rotation delay RMS phase error <= 5e-6 rad
+     * (|R_3| <= 6.6e-17 * T_blk^3 s -> T_blk <= 270 * (1500 / fc)^(1/3) s, capped at 540 s / 32 words). */
+    const double t_blk_max = fmin(540.0, 270.0 * cbrt(1500.0 / fmax(fabs(fc), 100.0)));
+    int64_t blk_words = (int64_t)(t_blk_max / (64.0 * dt));
+    if (blk_words < 1) blk_words = 1;
+    if (blk_words > 32) blk_words = 32;
+
+    /* Cacheless L2/L3-tiled fused Pass 1 + Stitch + Pass 2 (0-ULP bit-identical): when a single super-block is
+     * strictly shorter than one SFT (< 0.95 T_sft), every super-block touches at most two adjacent SFTs, so
+     * chunking Pass 1 + Stitch + Pass 2 in ~1.5 MiB L2/L3-resident windows eliminates the giant `shared_e` DRAM
+     * allocation and round-trip with zero cross-tile state and zero O(total SFTs) work. */
+    const int l3_en = prep_l3_chunk_enabled();
+    int det_can_l3[VN_MAX_DET];
+    int need_shared_e = 0;
+    for (int X = 0; X < n_det; X++) {
+        int tb1 = 0, tb2 = 0;
+        det_can_l3[X] = (l3_en && stream_by_det && !zerofir && nthr == 1 && C[X].n_sft >= 4 &&
+                         C[X].n_ext <= (1 << 18) && ((double)(blk_words * 64) * dt < 0.95 * C[X].T) &&
+                         !bailey_factor(C[X].n_fft, &tb1, &tb2));
+        if (stream_by_det && !det_can_l3[X]) need_shared_e = 1;
+    }
+
     /* Allocate shared FFTW scratch buffers ONCE across all detectors to avoid repeated mmap/munmap page faults.
      * Non-Bailey 1D IFFTs write directly into the 64-byte-aligned interleaved piece buffer `c->e + al*n_ext + PAD`,
      * so `fout` is only needed when Bailey 4-step IFFT is active. */
@@ -2159,15 +3023,8 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
     fftwf_complex *fout = any_bailey
                               ? (fftwf_complex *)vn_arena_alloc(arena, sizeof(fftwf_complex) * max_slot_cx * (size_t)max_slots, 0)
                               : NULL;
-    vn_cf32 *shared_e = stream_by_det ? (vn_cf32 *)vn_arena_alloc(arena, sizeof(vn_cf32) * max_piece_cx, 0) : NULL;
-    if (!fin || (any_bailey && !fout) || (stream_by_det && !shared_e)) FAIL(VN_ENOMEM);
-
-    /* Super-block size for fused Pass 2+3: keep cubic Earth-rotation delay RMS phase error <= 5e-6 rad
-     * (|R_3| <= 6.6e-17 * T_blk^3 s -> T_blk <= 270 * (1500 / fc)^(1/3) s, capped at 540 s / 32 words). */
-    const double t_blk_max = fmin(540.0, 270.0 * cbrt(1500.0 / fmax(fabs(fc), 100.0)));
-    int64_t blk_words = (int64_t)(t_blk_max / (64.0 * dt));
-    if (blk_words < 1) blk_words = 1;
-    if (blk_words > 32) blk_words = 32;
+    vn_cf32 *shared_e = need_shared_e ? (vn_cf32 *)vn_arena_alloc(arena, sizeof(vn_cf32) * max_piece_cx, 0) : NULL;
+    if (!fin || (any_bailey && !fout) || (need_shared_e && !shared_e)) FAIL(VN_ENOMEM);
 
     /* ---- pass 1 (and fused pass 2+3 when stream_by_det) ---- */
     for (int X = 0; X < n_det; X++) {
@@ -2177,7 +3034,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
         const int32_t mb = noise == VN_NOISE_RUNNING_MEDIAN ? mwin / 2 : 0;
         const int32_t n_read = 2 * (c->n_half + mb) + 1;
         if (stream_by_det) {
-            c->e = shared_e;
+            c->e = det_can_l3[X] ? NULL : shared_e;
         } else {
             c->e = (vn_cf32 *)vn_arena_alloc(arena, sizeof(vn_cf32) * ns * (size_t)c->n_ext, 0);
         }
@@ -2190,7 +3047,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
         double *wk = noise == VN_NOISE_RUNNING_MEDIAN
                          ? (double *)vn_arena_alloc(arena, sizeof(double) * (size_t)n_read * 3 * (size_t)nthr, 0)
                          : NULL;
-        if (!c->e || (d->source == VN_DATA_SFT_FILES && !raw) || !rlo || !rn ||
+        if ((!det_can_l3[X] && !c->e) || (d->source == VN_DATA_SFT_FILES && !raw) || !rlo || !rn ||
             (noise == VN_NOISE_RUNNING_MEDIAN && !wk))
             FAIL(VN_ENOMEM);
         /* read (serial: file I/O; zero-copy for VN_DATA_ARRAYS) */
@@ -2281,6 +3138,158 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                 memset(fin + max_slot_cx * (size_t)th + n_pos, 0, sizeof(fftwf_complex) * (size_t)n_zero_mid);
         }
         double wpart = 0.0;
+        const int fill_mode = vn__mask_fill_active(d, spec);
+        const uint64_t fill_seed = fill_mode ? spec->mask_fill_seed : 0;
+        if (det_can_l3[X]) {
+            const size_t piece_bytes = sizeof(vn_cf32) * (size_t)c->n_ext;
+            int64_t k_chunk = (int64_t)((1536u * 1024u) / piece_bytes);
+            if (k_chunk < 2) k_chunk = 2;
+            if (k_chunk > 8) k_chunk = 8;
+            if (k_chunk > c->n_sft) k_chunk = c->n_sft;
+            vn_cf32 *chunk_e = (vn_cf32 *)vn_arena_alloc(arena, piece_bytes * (size_t)(k_chunk + 2), 0);
+            if (!chunk_e) {
+                if (use_sbailey) {
+                    if (!plan1_cached || !plan2_cached) {
+                        vn_x_fftw_lock();
+                        if (!plan1_cached && plan1) fftwf_destroy_plan(plan1);
+                        if (!plan2_cached && plan2) fftwf_destroy_plan(plan2);
+                        vn_x_fftw_unlock();
+                    }
+                } else if (!plan_cached) {
+                    vn_x_fftw_lock();
+                    fftwf_destroy_plan(plan);
+                    vn_x_fftw_unlock();
+                }
+                FAIL(VN_ENOMEM);
+            }
+            const double fs_det = (double)c->n_fft / c->T;
+            const double gain = sqrt(fs_det / fs_out);
+            const int od = merged ? 0 : X;
+            float *xr = ore + (size_t)od * (size_t)n_chan * (size_t)stride;
+            float *xi = oim + (size_t)od * (size_t)n_chan * (size_t)stride;
+            float *wrow = ow + (size_t)od * (size_t)n_wrow * (size_t)stride;
+            uint64_t *vb = ov + (size_t)od * (size_t)n_words;
+            const int64_t n_sblk = (n_words + blk_words - 1) / blk_words;
+            int64_t sb_cur = 0;
+            int th_hint = -1;
+            int64_t prev_last_slot = 0;
+            double ns_ser = 0.0, ns_res = 0.0;
+            vn_prec_thread_init();
+            for (int64_t al0 = 0; al0 < c->n_sft; ) {
+                int64_t count = c->n_sft - al0;
+                if (count > k_chunk) count = k_chunk;
+                const int64_t al1 = al0 + count;
+                const int64_t sft_base = (al0 == 0) ? 0 : (al0 - 1);
+                double tc0 = vn__now_ns();
+                if (al0 > 0) {
+                    /* Carry over stitched (al0 - 1) to slot 0 and already-IFFT'd (al0) to slot 1. */
+                    memmove(chunk_e, chunk_e + (size_t)prev_last_slot * (size_t)c->n_ext, piece_bytes);
+                    memmove(chunk_e + (size_t)c->n_ext,
+                            chunk_e + (size_t)(prev_last_slot + 1) * (size_t)c->n_ext, piece_bytes);
+                }
+                const int64_t ifft_from = (al0 == 0) ? 0 : (al0 + 1);
+                const int64_t ifft_to = (al1 < c->n_sft) ? (al1 + 1) : al1;
+                for (int64_t al = ifft_from; al < ifft_to; al++) {
+                    vn_cf32 *e_dst = chunk_e + (size_t)(al - sft_base) * (size_t)c->n_ext + PAD;
+                    prep_ifft_one_sft_known(d, c, X, al, raw, rlo, rn, n_read, nfft, n_pos, n_neg, n_zero_mid,
+                                            inv_sqrt_n, fill_mode, fill_seed, use_sbailey, sb_disjoint, sR, sC,
+                                            sb_cpad, sb_tw, plan, plan1, plan2, fin, fout, e_dst);
+                }
+                for (int64_t al = al0; al < al1; al++) {
+                    vn_cf32 *ep = chunk_e + (size_t)(al - sft_base) * (size_t)c->n_ext;
+                    const vn_cf32 *bep_prev =
+                        (al > 0) ? (chunk_e + (size_t)(al - 1 - sft_base) * (size_t)c->n_ext + PAD) : NULL;
+                    const vn_cf32 *bep_next =
+                        (al + 1 < c->n_sft) ? (chunk_e + (size_t)(al + 1 - sft_base) * (size_t)c->n_ext + PAD) : NULL;
+                    prep_stitch_one_sft(c, dd, al, nfft, ep, bep_prev, bep_next);
+                }
+                double tc1 = vn__now_ns();
+                ns_ser += tc1 - tc0;
+                const double t_stop = (al1 < c->n_sft) ? dd->t_start[al1] : INFINITY;
+                while (sb_cur < n_sblk) {
+                    const int64_t w0 = sb_cur * blk_words;
+                    const int64_t j0 = w0 * 64;
+                    const int64_t sb_max = blk_words * 64;
+                    const int64_t nb = (j0 + sb_max <= n_samp) ? sb_max : (n_samp - j0);
+                    const double h2 = 0.5 * (double)nb;
+                    double tq0 = t0 + (double)j0 * dt;
+                    double tq1 = tq0 + h2 * dt;
+                    double dl[3], ddl0 = 0.0;
+                    dl[0] = timing_delay_start(c->tt, tq0, &ddl0);
+                    double inv_tdot = 1.0 / (1.0 + ddl0);
+                    double te0 = tq0 - dl[0];
+                    dl[1] = timing_delay_1step(c->tt, te0 + h2 * dt * inv_tdot);
+                    dl[2] = timing_delay_1step(c->tt, (tq1 - dl[1]) + h2 * dt * inv_tdot);
+                    const double c2t = -(dl[2] - 2.0 * dl[1] + dl[0]) / (2.0 * h2 * h2);
+                    const double c1t = dt - (dl[1] - dl[0]) / h2 - c2t * h2;
+                    const double tend_u = (double)(nb - 1);
+                    const double te_end = te0 + (c1t + c2t * tend_u) * tend_u;
+                    if (te_end >= t_stop) break;
+                    const int a0 = sft_index(c, te0, th_hint);
+                    if (a0 >= 0) th_hint = a0;
+                    const int a1 = sft_index(c, te_end, th_hint);
+                    if (a1 >= 0) th_hint = a1;
+                    if (a0 >= 0 && a1 == a0 && te_end < dd->t_start[a0] + c->T) {
+                        const vn_cf32 *ep = chunk_e + (size_t)((int64_t)a0 - sft_base) * (size_t)c->n_ext;
+                        resamp_run_wls_fused_eptr(ep, c, a0, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
+                                                  t0, dt, tref, fc, fd, fdd, fs_det, gain,
+                                                  j0, 0, nb, merged, X, stride, xr, xi, wrow);
+                        set_valid_bits(vb, j0, j0 + nb);
+                    } else {
+                        int hint = a0;
+                        int64_t r0 = 0;
+                        while (r0 < nb) {
+                            double u0 = (double)r0;
+                            double td0 = te0 + (c1t + c2t * u0) * u0;
+                            int al = sft_index(c, td0, hint);
+                            if (al >= 0) hint = al;
+                            int64_t r1 = r0 + 1;
+                            if (al >= 0) {
+                                const double t_end_sft = dd->t_start[al] + c->T;
+                                r1 = first_r_reaching(te0, c1t, c2t, r1, nb, t_end_sft);
+                                int64_t rlen = r1 - r0;
+                                const vn_cf32 *ep = chunk_e + (size_t)((int64_t)al - sft_base) * (size_t)c->n_ext;
+                                resamp_run_wls_fused_eptr(ep, c, al, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
+                                                          t0, dt, tref, fc, fd, fdd, fs_det, gain,
+                                                          j0, r0, rlen, merged, X, stride, xr, xi, wrow);
+                                set_valid_bits(vb, j0 + r0, j0 + r1);
+                            } else {
+                                const int64_t nx = sft_next_after(c, td0);
+                                r1 = nx < c->n_sft ? first_r_reaching(te0, c1t, c2t, r1, nb, dd->t_start[nx]) : nb;
+                                zero_gap_run(merged, X, j0 + r0, r1 - r0, stride, xr, xi, wrow);
+                            }
+                            r0 = r1;
+                        }
+                    }
+                    sb_cur++;
+                }
+                ns_res += vn__now_ns() - tc1;
+                prev_last_slot = (al0 == 0) ? (count - 1) : count;
+                al0 = al1;
+            }
+            if (use_sbailey) {
+                if (!plan1_cached || !plan2_cached) {
+                    vn_x_fftw_lock();
+                    if (!plan1_cached && plan1) fftwf_destroy_plan(plan1);
+                    if (!plan2_cached && plan2) fftwf_destroy_plan(plan2);
+                    vn_x_fftw_unlock();
+                }
+            } else if (!plan_cached) {
+                vn_x_fftw_lock();
+                fftwf_destroy_plan(plan);
+                vn_x_fftw_unlock();
+            }
+            vn_arena_release(arena, mark_p1);
+            if (cnt) {
+                vn_count(cnt, VN_U_SERIES_IN, (uint64_t)c->n_sft * (uint64_t)nfft);
+                cnt->ns[VN_P_SERIES] += ns_ser;
+                vn_count(cnt, VN_U_RESAMPLE_OUT, (uint64_t)n_samp);
+                vn_count(cnt, VN_U_DECHIRP_SAMPLE, (uint64_t)n_samp);
+                vn_count(cnt, VN_U_PASS_SAMPLE, (uint64_t)llround((double)n_samp / spec->fs_over_band));
+                cnt->ns[VN_P_RESAMPLE] += ns_res;
+            }
+            continue;
+        }
 #pragma omp parallel for num_threads(al_thr) schedule(static) reduction(+ : wpart) if (al_thr > 1)
         for (int64_t al = 0; al < c->n_sft; al++) {
             int th = 0;
@@ -2343,13 +3352,14 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                 } else {
                 double *med = NULL;
                 double s_alpha = 0.0;
+                double rm_div = bias;
                 if (noise == VN_NOISE_RUNNING_MEDIAN) {
                     double *p2 = wk + (size_t)n_read * 3 * (size_t)th;
                     med = p2 + n_read;
                     double *work = med + n_read;
                     for (int32_t j = 0; j < nr; j++)
                         p2[j] = (double)X0[j].re * X0[j].re + (double)X0[j].im * X0[j].im;
-                    vn__running_median(p2, nr, mwin, med, work);
+                    rm_div = vn__rm_floor(p2, nr, mwin, spec->median_bias, 2 * (int64_t)c->n_half + 1, med, work);
                 } else {
                     double s = dd->sqrt_sn ? dd->sqrt_sn[al] : d->sqrt_sn_known[X];
                     s_alpha = 1.0 / sqrt(0.5 * c->T * s * s);
@@ -2359,7 +3369,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                     const int64_t k = kc + dk, j = j_mid + dk;
                     double sc = s_alpha;
                     if (noise == VN_NOISE_RUNNING_MEDIAN) {
-                        double e2 = med[j] / bias;
+                        double e2 = med[j] / rm_div;
                         sc = e2 > 0 ? 1.0 / sqrt(e2) : 0.0;
                         inv_s_sum += e2 > 0 ? 0.5 * c->T / e2 : 0.0;
                     }
@@ -2379,6 +3389,8 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                     if (!masked) {
                         in[dk][0] = (float)((double)X0[j].re * sc * inv_sqrt_n);
                         in[dk][1] = (float)((double)X0[j].im * sc * inv_sqrt_n);
+                    } else if (fill_mode) {
+                        vn_mf_value(fill_seed, X, dd->t_start[al], k, inv_sqrt_n, &in[dk][0], &in[dk][1]);
                     } else {
                         in[dk][0] = 0.0f;
                         in[dk][1] = 0.0f;
@@ -2389,7 +3401,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                     const size_t o_idx = nfft + (size_t)dk;
                     double sc = s_alpha;
                     if (noise == VN_NOISE_RUNNING_MEDIAN) {
-                        double e2 = med[j] / bias;
+                        double e2 = med[j] / rm_div;
                         sc = e2 > 0 ? 1.0 / sqrt(e2) : 0.0;
                         inv_s_sum += e2 > 0 ? 0.5 * c->T / e2 : 0.0;
                     }
@@ -2409,6 +3421,8 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                     if (!masked) {
                         in[o_idx][0] = (float)((double)X0[j].re * sc * inv_sqrt_n);
                         in[o_idx][1] = (float)((double)X0[j].im * sc * inv_sqrt_n);
+                    } else if (fill_mode) {
+                        vn_mf_value(fill_seed, X, dd->t_start[al], k, inv_sqrt_n, &in[o_idx][0], &in[o_idx][1]);
                     } else {
                         in[o_idx][0] = 0.0f;
                         in[o_idx][1] = 0.0f;
@@ -2531,7 +3545,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                             resamp_run_zerofir_fused(c, a0, dl[0], c1t, c2t, t0, dt, tref, fc, fd, fdd,
                                                      fs_det, gain, j0, 0, nb, merged, X, stride, xr, xi, wrow);
                         else
-                            resamp_run_wls_fused(c, a0, ntap, wls_rows, dl[0], c1t, c2t,
+                            resamp_run_wls_fused(c, a0, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
                                                  t0, dt, tref, fc, fd, fdd, fs_det, gain,
                                                  j0, 0, nb, merged, X, stride, xr, xi, wrow);
                         set_valid_bits(vb, j0, j0 + nb);
@@ -2552,7 +3566,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                                     resamp_run_zerofir_fused(c, al, dl[0], c1t, c2t, t0, dt, tref, fc, fd, fdd,
                                                              fs_det, gain, j0, r0, rlen, merged, X, stride, xr, xi, wrow);
                                 else
-                                    resamp_run_wls_fused(c, al, ntap, wls_rows, dl[0], c1t, c2t,
+                                    resamp_run_wls_fused(c, al, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
                                                          t0, dt, tref, fc, fd, fdd, fs_det, gain,
                                                          j0, r0, rlen, merged, X, stride, xr, xi, wrow);
                                 set_valid_bits(vb, j0 + r0, j0 + r1);
@@ -2649,7 +3663,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                                 resamp_run_zerofir_fused(c, a0, dl[0], c1t, c2t, t0, dt, tref, fc, fd, fdd,
                                                          fs_det, gain, j0, 0, nb, merged, X, stride, xr, xi, wrow);
                             else
-                                resamp_run_wls_fused(c, a0, ntap, wls_rows, dl[0], c1t, c2t,
+                                resamp_run_wls_fused(c, a0, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
                                                      t0, dt, tref, fc, fd, fdd, fs_det, gain,
                                                      j0, 0, nb, merged, X, stride, xr, xi, wrow);
                             set_valid_bits(vb, j0, j0 + nb);
@@ -2670,7 +3684,7 @@ static vn_status prep_impl(const vn_data *d, const vn_prep_spec *spec, const vn_
                                         resamp_run_zerofir_fused(c, al, dl[0], c1t, c2t, t0, dt, tref, fc, fd, fdd,
                                                                  fs_det, gain, j0, r0, rlen, merged, X, stride, xr, xi, wrow);
                                     else
-                                        resamp_run_wls_fused(c, al, ntap, wls_rows, dl[0], c1t, c2t,
+                                        resamp_run_wls_fused(c, al, ntap, wls_rows, wls_rows512, dl[0], c1t, c2t,
                                                              t0, dt, tref, fc, fd, fdd, fs_det, gain,
                                                              j0, r0, rlen, merged, X, stride, xr, xi, wrow);
                                     set_valid_bits(vb, j0 + r0, j0 + r1);

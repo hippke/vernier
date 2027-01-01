@@ -101,6 +101,8 @@ typedef struct {
     double inv_dfd;
     const double *col_fd;
     const double *col_fdd;
+    const double *col_fd_u;
+    double col_dfd;
     double inv_scale_fd;
     double inv_scale_fdd;
 } vn_col_lookup;
@@ -110,6 +112,8 @@ static inline void vn_col_lookup_init(vn_col_lookup *lk, const vn_segspectra *sp
     lk->n_col = sp->n_col;
     lk->col_fd = sp->col_fd;
     lk->col_fdd = sp->col_fdd;
+    lk->col_fd_u = sp->col_fd_u;
+    lk->col_dfd = sp->col_dfd;
     if (sp->n_col <= 1 || !sp->col_fd) {
         lk->uniform_1d = 1;
         return;
@@ -181,6 +185,18 @@ static inline int32_t vn_col_lookup_find(const vn_col_lookup *lk, double fd_loc,
         }
     }
     return best;
+}
+
+static inline int32_t vn_col_lookup_find_seg(const vn_col_lookup *lk, int32_t s, double fd_loc, double fdd) {
+    if (lk->n_col <= 1 || !lk->col_fd) return 0;
+    if (!lk->col_fd_u) return vn_col_lookup_find(lk, fd_loc, fdd);
+    if (lk->uniform_1d) {
+        int32_t ci = (int32_t)floor((fd_loc - lk->fd0) * lk->inv_dfd - lk->col_fd_u[s] + 0.5);
+        if (ci < 0) ci = 0;
+        if (ci >= lk->n_col) ci = lk->n_col - 1;
+        return ci;
+    }
+    return vn_col_lookup_find(lk, fd_loc - lk->col_fd_u[s] * lk->col_dfd, fdd);
 }
 
 /* Bank coordinate bounds [lo, hi) across all 4 dimensions; returns 0 if the bank is empty. */
@@ -301,6 +317,20 @@ vn_status vn_coh_segcomb_full(const vn_combine_spec *spec, const vn_segspectra *
 vn_status vn_coh_segcomb_list(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_templates *tpl,
                               float *stat, vn_counters *cnt);
 
+/* F-stat stream: group-streamed COH_SEGCOMB/rec list evaluator (0-ULP bit-identical to vn_coh_segcomb_list).
+ * fill_fn fills segments [s_lo, s_hi) into blk_data (segment s at offset (s - s_lo) * seg_stride).
+ * Returns VN_ENOTIMPL if the stage/template batch does not use a streaming-capable fast path (caller falls back). */
+typedef vn_status (*vn_seg_stream_fill_fn)(void *fill_ctx, int32_t s_lo, int32_t s_hi,
+                                           const uint8_t *col_mask, const int64_t *slot_lo, const int64_t *slot_hi,
+                                           const uint64_t *bin_mask_all, int64_t bin_mask_words,
+                                           float *blk_data, vn_counters *cnt);
+
+vn_status vn_x_coh_segcomb_list_stream(const vn_combine_spec *spec, const vn_segspectra *sp_meta,
+                                       const vn_templates *tpl, const int64_t *batch_offs, int64_t n_batches,
+                                       float *stat, vn_seg_stream_fill_fn fill_fn, void *fill_ctx,
+                                       float *blk_data, int32_t blk_seg_cap, int prune_en,
+                                       vn_counters *cnt, double *sp_ns_out, double *cb_ns_out);
+
 vn_status vn_coh_direct_full(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_bank_tile *bank,
                              const vn_box *box, const vn_tile_geom *tile, const vn_select_spec *sel,
                              vn_arena *arena, vn_survivors *out, vn_counters *cnt);
@@ -342,5 +372,54 @@ void vn_coh_block_row_eval(const vn_coh_block_ctx *ctx, int32_t g, double f0, do
  * *n_uncovered (may be NULL): interior fundamental bins whose harmonic bin lies outside some sp[h]. EXACT. */
 vn_status vn_segspectra_harmonic_sum(const vn_segspectra *const *sp, const int32_t *harm, int32_t n_h,
                                      vn_arena *arena, vn_segspectra *out, int64_t *n_uncovered, vn_counters *cnt);
+
+/* Executed-track frequency: the frequency an INCOH_TREE survivor reports. The executed track of template (c0, c1, c2)
+ * is offset from the bank point lam(c0, c1, c2) by a constant: the root-scan pointer shift msh = floor(d mid_slope + 0.5)
+ * against the Brady path's own d mid_slope (odd d: +1/2 bin at mid_slope 1/2), and, on a CS sub-layer m = c2 - mid, the
+ * integer mean-parabola shift fdd_sh = floor(m fdd_sh_scale + 0.5) against the true mean of the sub-layer's parabola
+ * increment (1/2 m s <t^2> + m gen02). All other parts of the executed track (centred Brady residual, V shape, leaf
+ * collapse) have zero mean over the segments. The certifiers centre the frequency offset on the executed track, and
+ * the next stage's children (rect_window around the reported frequency) must too: report lam0 + shift. */
+typedef struct {
+    int active;
+    int32_t mod_t;           /* M_tree - 1 (0: one leaf, no strips) */
+    int32_t L_tree;
+    int32_t lo1, hi1;        /* bank c1 range (strip partition) */
+    int32_t lo2, hi2, R_cs;  /* bank c2 range and CS layer width (2 M_s + 1) */
+    double mid_slope;        /* bins per unit d (incoh_tree.c) */
+    double fdd_sh_scale;     /* bins per unit m (incoh_tree.c) */
+    double df;               /* bin width (Hz) */
+    double par_m_hz;         /* 1/2 s <t^2> + gen02: true mean shift per unit m (Hz) */
+} vn_tree_fexec;
+
+/* Context of an INCOH_TREE call (incoh_tree.c; used by the CPU tree, the GPU tree and tests). VN_OK and active = 0 when
+ * the call has no fexec shift (empty bank); VN_EINVAL on an invalid spec. */
+vn_status vn_incoh_tree_fexec_init(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_bank_tile *bank,
+                                   vn_tree_fexec *out);
+
+static inline double vn_tree_fexec_shift(const vn_tree_fexec *x, int32_t c1, int32_t c2) {
+    if (!x || !x->active) return 0.0;
+    double sh = 0.0;
+    if (x->L_tree >= 1 && x->mod_t > 0) {
+        int32_t q, d;
+        vn_floor_divmod(c1, x->mod_t, &q, &d);
+        if (d == 0 && c1 == x->hi1 - 1 && c1 > x->lo1) d = x->mod_t; /* trailing endpoint merged into the last strip */
+        double msh = floor((double)d * x->mid_slope + 0.5);
+        sh += (msh - (double)d * x->mid_slope) * x->df;
+    }
+    if (x->R_cs > 1) {
+        int32_t li, r;
+        vn_floor_divmod(c2 - x->lo2, x->R_cs, &li, &r);
+        int32_t c2_start = x->lo2 + li * x->R_cs;
+        int32_t rem = x->hi2 - c2_start;
+        int32_t nsub = rem < x->R_cs ? rem : x->R_cs;
+        int32_t m = c2 - (c2_start + nsub / 2);
+        if (m != 0) {
+            double fsh = floor((double)m * x->fdd_sh_scale + 0.5);
+            sh += fsh * x->df - (double)m * x->par_m_hz;
+        }
+    }
+    return sh;
+}
 
 #endif /* VN_COMBINE_INTERNAL_H */

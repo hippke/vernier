@@ -1636,6 +1636,8 @@ static vn_status run(const vn_combine_spec *spec, const vn_segspectra *sp,
     gtree_layer_t *layers = (gtree_layer_t *)malloc((size_t)max_layers * sizeof *layers);
     if (!layers) { free(strips); return VN_ENOMEM; }
     const double fdd_sh_scale = (bank->gen[2][2] != 0.0) ? (2.0 / 3.0 + bank->gen[0][2] * inv_df) : 0.0;
+    vn_tree_fexec fexec;                                   /* executed-centre context of the CPU tree (incoh_tree.c) */
+    if (vn_incoh_tree_fexec_init(spec, sp, bank, &fexec) != VN_OK) memset(&fexec, 0, sizeof fexec);
     int64_t n_layers = 0;
     int32_t max_mint = 0;
     int32_t max_fdd_sh = 0;
@@ -2524,6 +2526,9 @@ static vn_status run(const vn_combine_spec *spec, const vn_segspectra *sp,
                                 if (fp16_bias != 0.0f) {
                                     for (int32_t i = 0; i < n_take; i++) out->stat[i] += fp16_bias;
                                 }
+                                /* survivor frequency = executed track centre (as the CPU tree) */
+                                for (int32_t i = 0; i < n_take; i++)
+                                    out->t.lam[0][i] += vn_tree_fexec_shift(&fexec, out->t.c[1][i], out->t.c[2][i]);
                                 sorted_direct = 1;
                             }
                         }
@@ -2546,6 +2551,7 @@ static vn_status run(const vn_combine_spec *spec, const vn_segspectra *sp,
                     rec.c[2] = tmp[i].c2;
                     rec.c[3] = tmp[i].c3;
                     vn_bank_eval_lam(bank, rec.c[0], rec.c[1], rec.c[2], rec.lam);
+                    rec.lam[0] += vn_tree_fexec_shift(&fexec, rec.c[1], rec.c[2]); /* executed track centre */
                     rec.stat = tmp[i].stat + fp16_bias;
                     rec.aux = 0;
                     if (!vn_surv_vec_push(&sv, &rec)) { st = VN_ENOMEM; break; }

@@ -5,7 +5,7 @@ import GwPaper.CrDefs
 # Ch: shared definitions for the Rice-density bound at `x = 130.73` (no sorry)
 
 Target: `ch_rice_sum_le` in `GwPaper/ChMain.lean` (frozen): `Σ_J faceVol J · riceDensity P X J 130.73 ≤ 0.01`.
-Sources: U5 PROOFS §2 (Lemma R2), U7 PROOFS §T (Lemmas T1-T3, Theorem T), U11 PROOFS §S (Theorem T', facet areas).
+Sources: the U5 correlated-field notes, §2 (Lemma R2), the U7 Kac-Rice notes, §T (Lemmas T1-T3, Theorem T), the U11 facet-area notes, §S (Theorem T', facet areas).
 
 ## Route (no Gaussian-regression limit, no conditional laws, no Borell-TIS)
 1. (`ChJetCalc`) The integrand of `riceDensity` is `chRiceInt J u ε (jetVec X ω)`, an explicit function of the jet.

@@ -23,6 +23,41 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms PruneTree.phase_loss_cos
 #print axioms PruneTree.phase_loss_cos_groups
 #print axioms PruneTree.phase_loss_cos_sqrt
+#print axioms PruneTree.mismatch_minkowski
+#print axioms PruneTree.mismatch_split
+#print axioms PruneTree.layer_cake_mixture
+#print axioms PruneTree.chernoff_pi
+#print axioms PruneTree.chernoff_pi_lt
+#print axioms PruneTree.mgf_upper_riemann
+#print axioms PruneTree.shift_averaged_miss
+#print axioms PruneTree.retained_shift_avg
+#print axioms PruneTree.cross_expand
+#print axioms PruneTree.weighted_cs
+#print axioms PruneTree.abs_alpha_le
+#print axioms PruneTree.alpha_centred
+#print axioms PruneTree.mismatch_cross
+#print axioms PruneTree.cosh_le_exp_half_sq
+#print axioms PruneTree.mgf_cross_le
+#print axioms PruneTree.chernoff_pi_dep
+#print axioms PruneTree.chernoff_cross_pi
+#print axioms PruneTree.chernoff_cross_uniform
+#print axioms PruneTree.layer_cake_values
+#print axioms PruneTree.tail_crossY
+#print axioms PruneTree.shift_averaged_miss_cross
+#print axioms PruneTree.shift_averaged_miss_cross_top
+#print axioms PruneTree.em_site_nonneg
+#print axioms PruneTree.emCone_exp_sum_nonneg
+#print axioms PruneTree.four_copy_cumulant3
+#print axioms PruneTree.dyadicPsi3_nonpos
+#print axioms PruneTree.concaveOn_dyadicPsi_sqrt
+#print axioms PruneTree.tendsto_dyadic_riemann
+#print axioms PruneTree.concaveOn_tiltedLogMgf
+#print axioms PruneTree.monotoneOn_tiltedLogMgf
+#print axioms PruneTree.prod_mgf_cross_le_ly
+#print axioms PruneTree.chernoff_cross_uniform_ly
+#print axioms PruneTree.tail_crossY_ly
+#print axioms PruneTree.shift_averaged_miss_cross_top_ly
+#print axioms PruneTree.mgf_cross_ly_upper_riemann
 
 -- GwReach: search, size, detection, random shifts, cost, guarantee, planner & concrete two-stage instance
 #print axioms GwReach.rsurv_iff
@@ -33,11 +68,27 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms GwReach.miss_eq_avg
 #print axioms GwReach.map_offset
 #print axioms GwReach.map_offset_unif
+-- Per-segment off-bin true-MGF law offbin_seg/3 (Hoelder over orientation vertices, Chernoff, layer-cake staircase)
+#print axioms GwReach.OffbinSeg.holder_mgf
+#print axioms GwReach.OffbinSeg.chernoff_lower_tail
+#print axioms GwReach.OffbinSeg.stair_pointwise
+#print axioms GwReach.OffbinSeg.stair_lower
+#print axioms GwReach.OffbinSeg.stair_mono
+#print axioms GwReach.OffbinSeg.stair_lower_of_le
+#print axioms GwReach.OffbinSeg.affine_combo
+#print axioms GwReach.OffbinSeg.prod_indep_mgf
+-- Mixture over a uniformly drawn lattice offset (N2 law v6)
+#print axioms GwReach.mixture_lower
+#print axioms GwReach.mixture_lower_mono
+#print axioms GwReach.stage_power_mixture
+#print axioms GwReach.cellUnif_subcell
+#print axioms GwReach.pi_box_weight
 #print axioms GwReach.map_offset_coarse
 #print axioms GwReach.pi_offsets
 #print axioms GwReach.map_skew
 #print axioms GwReach.lintegral_offset
 #print axioms GwReach.grid_offset_uniform
+#print axioms GwReach.strip_residue_uniform
 #print axioms GwReach.expected_opCost
 #print axioms GwReach.exp_surv_le_eval
 #print axioms GwReach.exp_eval_succ_le
@@ -59,6 +110,10 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms GwReach.r8_hmap
 #print axioms GwReach.r8_S2_1e16
 #print axioms GwReach.r8_S2_1e16_full
+-- GwReach.Lmax: the lmax2 statistic dominates every projection; miss transfer
+#print axioms GwReach.rayleigh2_le_lmax2
+#print axioms GwReach.sum_proj_eq_rayleigh2
+#print axioms GwReach.lmax2_miss_le
 
 -- GwQ1 / GwQ4: noncentral chi^2_4 = ||Z + m||^2, Gaussian cells, Q2 bridge
 #print axioms GwQ1.law_norm_sq_add_eq_ncx2
@@ -178,3 +233,22 @@ Expected for every line: subset of `[propext, Classical.choice, Quot.sound]` (Le
 #print axioms GwExponent.Streaming.chirp_lambda
 #print axioms GwExponent.Streaming.streaming_bound
 #print axioms GwExponent.Streaming.streaming_bound_seeded
+#print axioms GwReach.overlap_antitone
+#print axioms GwReach.OffbinSegMix.offbin_seg_mixture
+-- GwReach.G2Mixture: per-box shift mixtures (N2 law v6)
+#print axioms GwReach.mixture_lower
+#print axioms GwReach.mixture_lower_mono
+#print axioms GwReach.stage_power_mixture
+#print axioms GwReach.cellUnif_subcell
+#print axioms GwReach.pi_box_weight
+-- GwReach.CrossAnt: antenna-weighted cross-term law cross_ant/1
+#print axioms GwReach.CrossAnt.ratio_le_of_vertices
+#print axioms GwReach.CrossAnt.mismatch_cross_box
+#print axioms GwReach.CrossAnt.proj_ge_inner
+#print axioms GwReach.CrossAnt.lmax_perp
+#print axioms GwReach.CrossAnt.cross_ant_stage
+-- GwReach.IncohAnt: antenna-weighted shift-averaged law incoh_ant/1
+#print axioms GwReach.IncohAnt.tail_le_of_vertices
+#print axioms GwReach.IncohAnt.cross_absorb
+#print axioms GwReach.IncohAnt.tiltedLogMgf_incr_mono
+#print axioms GwReach.IncohAnt.sum_tiltedLogMgf_le

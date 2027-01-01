@@ -142,12 +142,15 @@ def _pop_g(c):
     return (0.25 * (1.0 + c2) ** 2 + c2) / 0.8
 
 
-def sc_a_r_rule(y_c, sc_R=0):
-    """Half-width R_c matching src/spectra/sc_a.c."""
+def sc_a_r_rule(y_c, sc_R=0, w_y=0.0):
+    """Half-width R_c matching src/spectra/sc_a.c (spectra_internal.h vn__sc_a_auto_R).
+
+    w_y: column width x T_eff^2. The y_c = 0 column takes its neighbours' R, ceil(w_y / 2) + 1 (it was
+    R = 0, 2-tap interbinning half bins, ~4.5 % less power and not covered by the N2 certificate model)."""
     if sc_R > 0:
         return int(sc_R)
     if abs(y_c) < 1e-12:
-        return 0
+        return int(math.ceil(0.5 * abs(w_y))) + 1
     return max(1, int(math.ceil(0.5 * abs(y_c))) + 1)
 
 
@@ -271,6 +274,10 @@ class _SpectraTwinBase(Twin):
             dt = 1.0
 
         n_det = int(ctx.get("n_det", len(ctx.get("detectors", ("H1", "L1")))))
+        if spec.get("antenna", "per_detector") == "ab":   # 2-dof dominant response: one projected series, one chi2_2 term per segment
+            n_det = 1
+        elif spec.get("antenna", "per_detector") == "f":  # antenna 'f': two antenna channels (2 FFTs, chi2_4) per segment
+            n_det = 2
         seg_spec = spec.get("segments", {})
         if "n_seg" in spec:
             n_seg = int(spec["n_seg"])
@@ -292,14 +299,11 @@ class _SpectraTwinBase(Twin):
 
         # Segment indices
         sel_kind = seg_spec.get("select", "all")
-        if sel_kind == "all":
+        if sel_kind == "all" and n_seg >= n_total:
             g_idx = list(range(n_seg))
-        elif sel_kind == "central":
-            ranks = sorted(
-                range(n_total),
-                key=lambda g: (abs(t_part0 + (g + 0.5) * T_seg - ref_time), g),
-            )
-            g_idx = sorted(ranks[:n_seg])
+        elif sel_kind in ("all", "central"):     # 'all' with a strict subset is centred like 'central' (spectra.c)
+            from .gap_law import central_segments
+            g_idx = central_segments(t_part0, T_seg, ref_time, n_total, n_seg)
         elif sel_kind == "list":
             g_idx = list(seg_spec["list"][:n_seg])
         else:
@@ -480,6 +484,21 @@ class FftSegTwin(_SpectraTwinBase):
         return self._miss_from_capture(depth, c, self.capture_bounds(), exact=exact)
 
 
+WORST_M1_GRID = 200001
+
+
+def _worst_m1_lower(half_fn, lip, n=WORST_M1_GRID):
+    """Rigorous lower bound of min_{u in [0, 1/2]} max(sinc^2(u), half_fn(u)) (an earlier version took the minimum on a
+    501-point grid, an overestimate near the crossing). Both functions are Lipschitz on [0, 1/2] with constant <= lip
+    (|d sinc / du| <= 1.38, |sinc| <= 1: sinc^2 <= 2.8, DIB half-bin 2 sqrt 2 x 1.95 <= 5.6, H4 2 x 1.79 x 2.47 <= 8.9),
+    so is their max; the grid minimum minus lip h / 2 (h the grid step) and a float margin is a lower bound."""
+    u = np.linspace(0.0, 0.5, int(n))
+    g = np.maximum(np.sinc(u) ** 2, half_fn(u))
+    h = 0.5 / (int(n) - 1)
+    return float(g.min()) - lip * h / 2.0 - 1e-12
+
+
+
 @register
 class DibTwin(_SpectraTwinBase):
     kind = "dib"
@@ -501,10 +520,7 @@ class DibTwin(_SpectraTwinBase):
         xs = np.linspace(-0.25, 0.25, 201)
         bin_cap = np.sinc(xs) ** 2
         half_cap = 0.5 * (np.sinc(xs + 0.5) + np.sinc(xs - 0.5)) ** 2
-        u = np.linspace(0.0, 0.5, 501)
-        worst_m1 = float(
-            np.maximum(np.sinc(u) ** 2, 0.5 * (np.sinc(u) + np.sinc(u - 1.0)) ** 2).min()
-        )
+        worst_m1 = _worst_m1_lower(lambda u: 0.5 * (np.sinc(u) + np.sinc(u - 1.0)) ** 2, lip=6.0)
         return {
             "bin_min": float(bin_cap.min()),
             "bin_mean": float(bin_cap.mean()),
@@ -544,11 +560,9 @@ class H4Twin(_SpectraTwinBase):
             -np.sinc(xs + 1.5) + 3.0 * np.sinc(xs + 0.5) + 3.0 * np.sinc(xs - 0.5) - np.sinc(xs - 1.5)
         ) / math.sqrt(20.0)
         half_cap = amp_h4 ** 2
-        u = np.linspace(0.0, 0.5, 501)
-        h4_u = (
-            (-np.sinc(u + 1.0) + 3.0 * np.sinc(u) + 3.0 * np.sinc(u - 1.0) - np.sinc(u - 2.0)) / math.sqrt(20.0)
-        ) ** 2
-        worst_m1 = float(np.maximum(np.sinc(u) ** 2, h4_u).min())
+        worst_m1 = _worst_m1_lower(
+            lambda u: ((-np.sinc(u + 1.0) + 3.0 * np.sinc(u) + 3.0 * np.sinc(u - 1.0) - np.sinc(u - 2.0))
+                       / math.sqrt(20.0)) ** 2, lip=9.0)
         return {
             "bin_min": float(bin_cap.min()),
             "bin_mean": float(bin_cap.mean()),
@@ -572,7 +586,8 @@ class ScATwin(_SpectraTwinBase):
     def _column_Rs(self, g):
         sc_R = int(self.spec.get("sc_R", 0))
         T_eff = g["Nf"] * g["dt"]
-        return [sc_a_r_rule(fd * T_eff * T_eff, sc_R) for fd in g["col_fd"]]
+        w_y = (g["fd_hi"] - g["fd_lo"]) / max(1, g["n_col_fd"]) * T_eff * T_eff
+        return [sc_a_r_rule(fd * T_eff * T_eff, sc_R, w_y) for fd in g["col_fd"]]
 
     def counts(self):
         g = self._geom()

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: convolution preserves upper-tail dominance (two measures)
 
 Sub-part Tg (group Ct), package `TgConvDom`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 (iii) ("quantile coupling coordinate by coordinate"; replaced here by a coupling-free argument).
+Source: the R8 segment-law notes, Lemma S7 (iii) ("quantile coupling coordinate by coordinate"; replaced here by a coupling-free argument).
 
 ## Statement
 For probability measures on `ℝ`: if `ν(Ici r) ≤ μ(Ici r)` for every `r`, then `(ν ∗ ρ)(Ici r) ≤ (μ ∗ ρ)(Ici r)` and

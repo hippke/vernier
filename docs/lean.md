@@ -34,18 +34,37 @@ The supporting files hold these proofs:
   one shift (`map_offset_coarse`), and independent shifts give independent offsets (`pi_offsets`, `map_skew`). These
   lemmas justify the "offset law does not depend on `θ`" hypothesis for `uniform_cell` banks. The emitted instances
   still take that hypothesis as an assumption.
+- `GwReach/StripShift.lean`: random strip offset (bank shift `strip`). The grid shift is uniform on `[0, K)` with
+  `K = M_tree - 1`. For every source, residue `j` and offset set `A`, the shifts that give residue `j` and an offset in
+  `A` have measure `vol(A ∩ [-1/2, 1/2))` (`strip_residue_uniform`). So the Brady residue of the tree is uniform and
+  independent of the drift offset. This is the law behind the residue-averaged N3 certificate
+  (the offline N3 joint certifier, mode `avg`).
 
 - `GwReach/Planner.lean`: survivor bounds for every shift value, used by planner and atlas instances: the witness
   cover (`surv_witness`), the tail, child-recursion, ancestor-pair, linked-triple and chain bounds (`surv_tail_u`,
   `eval_succ_u`, `surv_pair_u`, `surv_triple_u`, `surv_chain_u`; every survivor has a surviving ancestor and ends a
   chain of survivors, `rsurv_anc`, `rsurv_chain`), and the size
   terms `P0(declare | u) <= E0[#surv_K | u]` and cap Markov (`alarm_le_surv_u`, `cap_le_u`).
+- `GwReach/Lmax.lean` (stage statistic `combine.stat = "lmax2"`): the closed-form largest eigenvalue of the summed
+  2 x 2 block matrix dominates every unit-vector projection (`rayleigh2_le_lmax2`), the projection is the sum of the
+  blocks' projected powers (`sum_proj_eq_rayleigh2`), so the projection's `ncx2_{2N}` miss bound is a miss bound of
+  the stage (`lmax2_miss_le`, the form of `hmiss`). The stage's H0 tail (complex Wishart, Khatri's closed form) is a
+  hypothesis from arb like every other tail.
+- `GwReach/FracMerge.lean` (no-go and null law for fractional merges in `INCOH_TREE`, not used by any certificate): a nonnegative merge kernel reads at most the best grid point's power (`capture_le_bound`),
+  so 2-tap or any positive-weight fractional merge cannot beat per-segment nearest rounding; its noise log-MGF is at most
+  the integer path's (`lmgf_le_integer`, eigenvalues in `[0, 1]`, `quadform_le_norm_sq`), and it is dominated in convex
+  order (`integral_convex_selection_le`, with the stop-loss tail `tail_le_hinge`).
+- `GwReach/SchurShear.lean` (best-over-f "Schur-projected" lineage for N3 SC stages; not used
+  by any default certificate, negative speed result): the sheared cell is a fundamental cell of the
+  rectangular (f, fd, fdd) lattice for every shear (`isFundCell_shear`), so the best-over-f offset is uniform on it
+  (`shear_offset_uniform`, from `map_offset_unif`); block offset identity and interval bound (`block_offset_shear`,
+  `sheared_freq_bound`) and the widened child window (`child_offset_bound`).
 
-Axioms: `lean/Axioms.lean` prints the axioms of 143 main results across all 13 libraries (including `design_guarantee`,
+Axioms: `lean/Axioms.lean` prints the axioms of 202 main results across the 13 default libraries (including `design_guarantee`,
 every planner witness lemma, and every theorem cited in the accompanying paper). Each one depends only on Lean's three
 standard axioms: `propext`, `Classical.choice` and `Quot.sound`. There are no custom axioms, and no `sorry` or
-`native_decide` anywhere. The full `lean/` project spans 92 library files (28,760 lines, 1,567 theorems and lemmas); the
-certificate core (`PruneTree` + `GwReach`) is 9 files (2,169 lines, 114 theorems and lemmas).
+`native_decide` anywhere. The full `lean/` project spans 2,950 library files (454,599 lines, 22,618 theorems and lemmas) in 14 libraries; the
+certificate core (`PruneTree` + `GwReach`) is 25 files (5,351 lines, 244 theorems and lemmas).
 
 ## What Lean checks for one certificate
 
@@ -53,6 +72,7 @@ certificate core (`PruneTree` + `GwReach`) is 9 files (2,169 lines, 114 theorems
 `vernier certify` certificates; planner and atlas instances are described in the next section. The file fixes every
 number of the certificate as an exact rational: bank bounds `NB_k`, tails `q_k`, child bounds `m_k`, prices `a_k` and `b_k`, `c0`,
 `alpha` and `C`. Its theorem `guarantee` is `design_guarantee` applied to those numbers. Lean then checks:
+- `GwReach/BlockTab.lean`: block table with a random cell offset per block (`combine.blocktab`, shift `per_block`): the overlap of the read window `[x - w, x + w]` with `[-s, s]` is antitone in `|x|` (`overlap_antitone`), so the read offset `|x + R|` is stochastically monotone in the child offset; this is the step that lets the block-table certifier (mode `rand`) bound every block at the cell's worst offset and apply Hoeffding (standard axioms only).
 - the size arithmetic: `NB_K q_K <= alpha`, or the certificate's variant summed with its other terms. The variants are
   the ancestor-pair bound (Theorem F), the union over admissible tracks for delta/jump stages, and the Markov terms of
   capped stages (`Sv_k / cap_k`). The proofs of these variants are written into the instance file itself;
@@ -131,8 +151,8 @@ Lean proves that every survivor is covered by its witness (ancestor pair, triple
 no `bank.m_max`, a bank without a finite rigorous count, or an executor without global survivor de-duplication.
 Certificates made before this record existed are refused with a request to re-certify.
 
-Coverage of the atlas (December 2026): all 733 certified rows carry a planner certificate with a Lean record, and all
-733 instances check (`--check`, standard axioms only, ~3 s each). Ten `ss-cohpref-*` rows whose stage-0 A3* bank
+Coverage of the atlas (Vernier 0.2.0): all 781 certified rows (665 in `frontier.jsonl`, 116 antenna-'f' variants) carry
+a planner certificate with a Lean record, and all 781 instances check (`--check`, standard axioms only, ~4 s each). Ten `ss-cohpref-*` rows whose stage-0 A3* bank
 is not realisable ("integer stride larger than the lattice step", declared final size term) are marked
 `certified: false` with their `uncertified_reason`. Ten fresh `vernier plan` designs (budgets 1e9 to 1e19 b, four boxes)
 all check.

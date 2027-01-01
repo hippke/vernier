@@ -52,19 +52,20 @@ def test_stagejoint_quarter_decade_frontier_monotone_and_improved():
 
     # Key decade benchmarks established by the joint atlas rows
     by_dec = {8 + i: fc[4 * i]["D"] for i in range(19)}
-    assert by_dec[10] >= 3.33    # was 2.600 (+28.3%)
-    assert by_dec[11] >= 7.91    # was 5.960 (+32.7%)
-    assert by_dec[12] >= 15.37   # was 14.641 (+5.0%, boosted by sj-var-2c-e1200-k7-ss2)
-    assert by_dec[13] >= 23.26   # was 22.849 (+1.8%)
-    assert by_dec[14] >= 29.00   # sj-n2-e1400-r0 certified depth 29.00
-    assert by_dec[15] >= 37.08   # was 35.860 (+3.4%)
-    assert by_dec[16] >= 46.42   # was 45.630 (+1.7%)
-    assert by_dec[17] >= 56.95   # was 56.608 (+0.6%)
-    assert by_dec[18] >= 72.13   # was 71.500 (+0.9%)
-    assert by_dec[19] >= 86.84   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[20] >= 105.57   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[21] >= 123.84   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[22] >= 132.30   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[23] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[24] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
-    assert by_dec[26] >= 133.69   # re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    # before the joint off-bin law: 1e10 2.3580, 1e11 7.8443, 1e12 15.2008, 1e13 22.5611, 1e14 28.8326 before
+    assert by_dec[10] >= 2.34    # psi_cells AM law: 2.4357 before (G-ib unify-0304 single-segment dib); executed-provider sigma + window antenna factor; AM capture factor: 3.3337; was 2.600 (+28.3%)
+    assert by_dec[11] >= 7.60    # psi_cells AM law (r_lb bound): 7.8515 before; AM capture factor: 7.91 before; was 5.960 (+32.7%)
+    assert by_dec[12] >= 14.68   # AM capture factor: 15.37 before; was 14.641 (+5.0%, boosted by sj-var-2c-e1200-k7-ss2)
+    assert by_dec[13] >= 21.11   # executed-provider sigma + window antenna factor; AM capture factor: 23.26 before; was 22.849 (+1.8%)
+    assert by_dec[14] >= 26.39   # executed-provider sigma + window antenna factor; AM capture factor: 29.00 before; sj-n2-e1400-r0 certified depth 29.00
+    assert by_dec[15] >= 31.85   # AM capture factor: 37.03 before (N3 9.4 h coarse segments); was 35.860 (+3.3%); 37.08 before the N3 joint-law random-shift fix
+    assert by_dec[16] >= 31.85   # AM capture factor: 46.36 before (N3 6.3 h coarse segments); was 45.630 (+1.6%); 46.42 before the N3 joint-law random-shift fix
+    assert by_dec[17] >= 34.34   # AM capture factor: 56.87 before; was 56.608 (+0.5%); 56.95 before the N3 joint-law random-shift fix
+    assert by_dec[18] >= 70.18   # AM capture factor: 72.09 before (now N4 n4-cert-065); was 71.500 (+0.8%); 72.13 before the N3 joint-law random-shift fix
+    assert by_dec[19] >= 75.36   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[20] >= 95.91   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[21] >= 113.27   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[22] >= 125.22   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[23] >= 131.74   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[24] >= 131.74   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified
+    assert by_dec[26] >= 131.74   # executed-provider sigma + window antenna factor; re-certified, 59 GiB reference RAM, label-only estimates uncertified

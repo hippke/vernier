@@ -3,6 +3,7 @@
  * AVX2/AVX-512 and scalar incoherent direct-sum kernels for Vernier's ABI. */
 #include "combine_internal.h"
 #include "../bank/bank_internal.h"
+#include "incoh_s0k.h"
 
 /* Fast column range using a precomputed vn__region (avoids per-column vn__region_make / vn__pad / vn__cover_Q). */
 static inline vn_status incoh_column_fast(const vn_bank_tile *bank, const vn__region *reg, const vn_box *box,
@@ -1057,7 +1058,7 @@ static int sum_lines_strided_avx2(const float *const *rows_blk, const int64_t *b
     return 1;
 }
 
-typedef struct { const float *r; int64_t lo, hi; } q3_slot_t;
+typedef struct { const float *r; int64_t lo, hi; uint64_t tick; uint8_t sat; } q3_slot_t;
 
 /* Vectorized phase de-interleave for q0 in {2, 3} into a bounded L2/L3 slab (0-ULP exact). */
 static void deint_q23_avx2(const float *src, float *d0, float *d1, float *d2, int64_t n_full, int32_t rem, int32_t q0) {
@@ -2693,7 +2694,8 @@ static int sum_line_nonint(const float *const *rows, const int64_t *d_int, const
 
 static inline void fill_line_rows_boffs_int(
     const float *const *seg_base, const float *const *const_rows, const double *t_act, const double *t2h_act,
-    const double *u_act, const int64_t *pk_act, int32_t M_act, size_t sp_stride, const vn_col_lookup *col_lk,
+    const double *u_act, const int64_t *pk_act, const int32_t *act_s, const double *cu_act,
+    int32_t M_act, size_t sp_stride, const vn_col_lookup *col_lk,
     int all_u_zero, int use_avx2, double f0, double fd, double fdd, double inv_df,
     int32_t q0_stride, int64_t nk_col, int64_t row_len,
     const float **rows, int64_t *boffs, int64_t *klo_out, int64_t *khi_out, int64_t *max_bo_out) {
@@ -2776,7 +2778,9 @@ static inline void fill_line_rows_boffs_int(
                     voob = _mm_or_si128(voob, _mm_or_si128(_mm_cmplt_epi32(boi, vzero_i), _mm_cmpgt_epi32(boi, vsafe_i)));
                     _mm256_storeu_si256((__m256i *)(boffs + m), _mm256_cvtepi32_epi64(boi));
                     int32_t cia[4];
-                    __m256d cv = _mm256_min_pd(_mm256_max_pd(_mm256_floor_pd(_mm256_fmadd_pd(vfddc, vt, vfdc)), vzero), vcmax);
+                    __m256d cu = _mm256_fmadd_pd(vfddc, vt, vfdc);
+                    if (cu_act) cu = _mm256_sub_pd(cu, _mm256_loadu_pd(cu_act + m));
+                    __m256d cv = _mm256_min_pd(_mm256_max_pd(_mm256_floor_pd(cu), vzero), vcmax);
                     _mm_storeu_si128((__m128i *)cia, _mm256_cvttpd_epi32(cv));
                     rows[m + 0] = seg_base[m + 0] + (size_t)cia[0] * sp_stride;
                     rows[m + 1] = seg_base[m + 1] + (size_t)cia[1] * sp_stride;
@@ -2796,7 +2800,9 @@ static inline void fill_line_rows_boffs_int(
                     double fba[4];
                     _mm256_storeu_pd(fba, fb);
                     int32_t cia[4];
-                    __m256d cv = _mm256_min_pd(_mm256_max_pd(_mm256_floor_pd(_mm256_fmadd_pd(vfddc, vt, vfdc)), vzero), vcmax);
+                    __m256d cu = _mm256_fmadd_pd(vfddc, vt, vfdc);
+                    if (cu_act) cu = _mm256_sub_pd(cu, _mm256_loadu_pd(cu_act + m));
+                    __m256d cv = _mm256_min_pd(_mm256_max_pd(_mm256_floor_pd(cu), vzero), vcmax);
                     _mm_storeu_si128((__m128i *)cia, _mm256_cvttpd_epi32(cv));
                     for (int j = 0; j < 4; j++) {
                         int64_t bo = (int64_t)fba[j] + pk_act[m + j];
@@ -2825,6 +2831,7 @@ static inline void fill_line_rows_boffs_int(
 #else
     (void)use_avx2;
     (void)all_u_zero;
+    (void)cu_act;
 #endif
     for (; m < M_act; m++) {
         double t = t_act[m];
@@ -2833,7 +2840,7 @@ static inline void fill_line_rows_boffs_int(
         if (const_rows) {
             rows[m] = const_rows[m];
         } else {
-            int32_t ci = vn_col_lookup_find(col_lk, fd + fdd * t, fdd);
+            int32_t ci = vn_col_lookup_find_seg(col_lk, act_s[m], fd + fdd * t, fdd);
             rows[m] = seg_base[m] + (size_t)ci * sp_stride;
         }
         boffs[m] = bo;
@@ -2855,7 +2862,7 @@ static inline void fill_line_rows_boffs_int(
 }
 
 /* ============================================================================
- * FFTGRID-1 Lever 2: Fast exact full-bank StackSlide for VN_BANK_FFTGRID
+ * Fast exact full-bank StackSlide for VN_BANK_FFTGRID
  * (q0_stride == 1, bb.f_only_col0, variant != BCC, n3 == 1).
  * - Compact 16-byte survivor records (no per-hit vn_bank_eval_lam in hot loop)
  * - O(n) 11-bit LSD radix sort finalizer (replaces O(n log n) 56B qsort)
@@ -3059,7 +3066,7 @@ static vn_status fg_finalize_survivors(vn_survivors *out, vn_arena *arena, fg_su
     return VN_OK;
 }
 
-/* K2 MIDBAND (fg_incoh_direct_full, AVX2 k-tiled path): L1D budget of one k-tile's M_act row windows, and the
+/* fg_incoh_direct_full, AVX2 k-tiled path: L1D budget of one k-tile's M_act row windows, and the
  * single-thread c1 block (lines that re-read the same row windows from L1 instead of streaming the rows from DRAM
  * once per 16 lines). Tuned on mid-band multi-line geometries. */
 #define FG_K2_KTILE_BYTES 32768
@@ -3704,7 +3711,7 @@ static vn_status fg_incoh_direct_full(const vn_segspectra *sp, const vn_bank_til
                     for (int32_t m = 0; m < M_act; m++) {
                         int32_t s = act_s[m];
                         double t = sp->t_mid[s];
-                        int32_t ci = n_col_is_1 ? 0 : vn_col_lookup_find(col_lk, fd + fdd * t, fdd);
+                        int32_t ci = n_col_is_1 ? 0 : vn_col_lookup_find_seg(col_lk, s, fd + fdd * t, fdd);
                         double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                         int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                         double nu = f0 + fd * t + 0.5 * fdd * t * t;
@@ -3889,7 +3896,7 @@ static vn_status fg_incoh_direct_full(const vn_segspectra *sp, const vn_bank_til
                         for (int32_t m = 0; m < M_act; m++) {
                             int32_t s = act_s[m];
                             double t = sp->t_mid[s];
-                            int32_t ci = n_col_is_1 ? 0 : vn_col_lookup_find(col_lk, fd + fdd * t, fdd);
+                            int32_t ci = n_col_is_1 ? 0 : vn_col_lookup_find_seg(col_lk, s, fd + fdd * t, fdd);
                             double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                             int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                             double nu = f + fd * t + 0.5 * fdd * t * t;
@@ -3986,6 +3993,16 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
 #if VN_ID_AVX512
     const int use_avx512 = use_avx2 && vn_id_avx512_enabled();
 #endif
+    /* s0k kernels (default on the sc_bcc stage 0; impl "ref" or VERNIER_S0K=0: previous kernels): exact uint16 screen +
+     * shared pair / quad sums on the integer-stride line tasks */
+    vn_s0k_opts s0k_o;
+    vn_s0k_screen s0k_sc;
+#if VN_ID_AVX512
+    vn_s0k_opts_resolve(spec->impl, (int32_t)spec->variant, use_avx2, use_avx512, &s0k_o);
+#else
+    vn_s0k_opts_resolve(spec->impl, (int32_t)spec->variant, use_avx2, 0, &s0k_o);
+#endif
+    if (s0k_o.on && !vn_s0k_screen_make(thr, spec->N, &s0k_sc)) s0k_o.on = 0;
 
     vn_col_lookup col_lk;
     vn_col_lookup_init(&col_lk, sp);
@@ -4030,6 +4047,10 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         return st;
     }
 
+    if (s0k_o.on && !vn_s0k_screen_make(thr, M_act, &s0k_sc)) s0k_o.on = 0;
+    vn_s0k_qcopy s0k_qc;
+    memset(&s0k_qc, 0, sizeof s0k_qc);
+
     /* Precompute region once when (box, tile) is supplied (avoids millions of vn__region_make calls). */
     vn__region bank_reg;
     const vn__region *reg_ptr = NULL;
@@ -4041,9 +4062,10 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
     double *t_act = (double *)vn_arena_alloc(arena, (size_t)M_act * sizeof(double), VN_ALIGN);
     double *t2h_act = (double *)vn_arena_alloc(arena, (size_t)M_act * sizeof(double), VN_ALIGN);
     double *u_act = (double *)vn_arena_alloc(arena, (size_t)M_act * sizeof(double), VN_ALIGN);
+    double *cu_act = sp->col_fd_u ? (double *)vn_arena_alloc(arena, (size_t)M_act * sizeof(double), VN_ALIGN) : NULL;
     int64_t *pk_act = (int64_t *)vn_arena_alloc(arena, (size_t)M_act * sizeof(int64_t), VN_ALIGN);
     const float **seg_base = (const float **)vn_arena_alloc(arena, (size_t)M_act * sizeof(float *), VN_ALIGN);
-    if (!t_act || !t2h_act || !u_act || !pk_act || !seg_base) {
+    if (!t_act || !t2h_act || !u_act || (sp->col_fd_u && !cu_act) || !pk_act || !seg_base) {
         vn_arena_release(arena, mark);
         return VN_ENOMEM;
     }
@@ -4055,6 +4077,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         t2h_act[m] = 0.5 * t * t;
         double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
         u_act[m] = u_s;
+        if (cu_act) cu_act[m] = sp->col_fd_u[s];
         if (u_s != 0.0) all_u_zero = 0;
         pk_act[m] = (int64_t)sp->pad_bins - (sp->k0 ? sp->k0[s] : 0);
         seg_base[m] = sp->data + (size_t)s * seg_stride;
@@ -4105,11 +4128,26 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
     /* c1-blocked L1/L2 frequency tiling + frequency-chunk OpenMP splitting:
      * Pack only matching-parity c1 lines (c1_inc = 2 for A3*) and enable blocking whenever nk >= 32
      * so narrow slices and high-budget sc_bcc tiles also share L1D/L2 rows across c1_blk lines. */
-    #define VN_COL_BLK 16
+    if (s0k_o.on && s0k_o.by_default && q0_stride != 1) s0k_o.on = 0;   /* default rule: q0 = 1 strides only */
+    /* s0k code copy: q0 = 1 multi-line row path and (impl "s0k" / VERNIER_S0K=1) q0 = 2, 3 multi-line path */
+    if (s0k_o.on && !(use_avx2 && ((q0_stride == 1 && use_row && M_act > 8) || ((q0_stride == 2 || q0_stride == 3) && M_act > 4)) &&
+                      n1_eff >= 2 && bb.f_only_col0 && bank->gen[0][0] > 0.0 &&
+                      vn_s0k_qcopy_alloc(&s0k_qc, seg_base, M_act, sp->n_col, sp_stride, row_len, q0_stride, s0k_sc.A,
+                                         s0k_o.isa)))
+        s0k_o.on = 0;
+    #define VN_COL_BLK VN_S0K_NB_MAX   /* array bound; the block cap is 16 lines (main) or VN_S0K_NB_MAX (s0k) */
+    /* s0k: larger c1 blocks on the q0 = 1 row path share each pair / quad array among more lines */
+    const int s0k_blk = s0k_o.on;
+    int64_t col_cap = s0k_blk ? VN_S0K_NB_MAX : 16;
+    if (s0k_blk) {   /* VERNIER_S0K_NB: line block cap for tuning (2 .. VN_S0K_NB_MAX) */
+        const char *e = getenv("VERNIER_S0K_NB");
+        long v = (e && e[0]) ? atol(e) : 0;
+        if (v >= 2 && v <= VN_S0K_NB_MAX) col_cap = v;
+    }
     int64_t c1_blk = 1;
     if (n1_eff >= 2 && M_act >= 4 && M_act <= 2048 && nk >= 32 && bb.f_only_col0 && bank->gen[0][0] > 0.0) {
-        int64_t max_blk = (n1_eff < VN_COL_BLK) ? n1_eff : VN_COL_BLK;
-        if (max_threads > 1 && nk >= 16384 && max_blk > 8) max_blk = 8;
+        int64_t max_blk = (n1_eff < col_cap) ? n1_eff : col_cap;
+        if (max_threads > 1 && nk >= 16384 && max_blk > 8 && !s0k_blk) max_blk = 8;
         int64_t avail_outer = n2 * n3;
         if (max_threads > 1 && nk >= 16384) {
             /* Preserve full 8-line L1D/L2 sharing; parallelism comes from k_splits along frequency. */
@@ -4138,19 +4176,61 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         if (k_splits < 1) k_splits = 1;
     }
 
-    /* Q3DEC2: bounded 2-way per-segment L2/L3 slab cache in tile arena (<= 4 MiB/worker, <= 8 MiB total). */
+    /* Bounded per-segment L2/L3 slab cache in tile arena (<= 4 MiB/worker, <= 8 MiB total).
+     * When the 8-bit screen tier is eligible on q0 = 2, 3, store uint8 codes instead of fp32 in an 8-way LRU
+     * slab inside the same <= 4 MiB/worker arena budget (zero extra global RAM) and replay candidates exactly in fp32. */
     float *t_deint = NULL;
 #if VN_COMB_AVX2
-    size_t d_slots = 0, d_sfloats = 0; int64_t d_ssub = 0, d_striples = 0;
+    uint8_t *t_q8slab = NULL;
+    vn_q8_screen q8_sc;
+    memset(&q8_sc, 0, sizeof q8_sc);
+    size_t d_slots = 0, d_sfloats = 0; int64_t d_ssub = 0, d_striples = 0; int32_t d_ways = 2;
     const float **t_drows = NULL; int64_t *t_dboffs = NULL; q3_slot_t *t_qslots = NULL;
-    if (use_avx2 && (q0_stride == 2 || q0_stride == 3) && M_act > 8 && c1_blk >= 2 && bb.f_only_col0 && bank->gen[0][0] > 0.0) {
-        size_t per_thr = ((size_t)2u << 20) / (size_t)max_threads;
-        if (per_thr > ((size_t)1u << 20)) per_thr = (size_t)1u << 20;
-        int64_t ssub = (int64_t)((per_thr / (2u * (size_t)M_act)) / (size_t)q0_stride) & ~15ll;
-        if (ssub >= 528) {
-            d_slots = 2u * (size_t)M_act; d_ssub = ssub; d_striples = ssub - 16; d_sfloats = (size_t)q0_stride * (size_t)ssub;
-            int64_t tgt = (d_striples * 3) / 5, ksn = (tgt > 0) ? ((nk / (int64_t)lat_step + tgt - 1) / tgt) : 1;
-            if (ksn > k_splits) k_splits = ksn;
+    const uint8_t **t_q8ptrs = NULL;
+    if (use_avx2 && (q0_stride == 2 || q0_stride == 3) && M_act > 8 && c1_blk >= 2 && bb.f_only_col0 && bank->gen[0][0] > 0.0 &&
+        !s0k_o.on) {   /* s0k reads its code copy: no slab cache (and no k-splits for it) */
+#if VN_ID_AVX512
+        const int q8_avx512 = use_avx512;
+#else
+        const int q8_avx512 = 0;
+#endif
+        int q8_ok = vn_q8_screen_make(thr, M_act, spec->impl, (int32_t)spec->variant, use_avx2, q8_avx512, &q8_sc);
+        if (q8_ok) {
+            /* Same <= 4 MiB/thread (<= 8 MiB total) arena budget as the fp32 slab cache, but 1 byte/code gives 8-way LRU
+             * caching (covers high-n_col designs where the 2-way fp32 cache fell back 100%, and cuts slab misses 3-5x). */
+            size_t per_thr = ((size_t)8u << 20) / (size_t)max_threads;
+            if (per_thr > ((size_t)4u << 20)) per_thr = (size_t)4u << 20;
+            int32_t ways = 8;
+            int64_t raw_ssub = (int64_t)((per_thr / ((size_t)ways * (size_t)M_act)) / (size_t)q0_stride);
+            while (ways > 2 && raw_ssub < 640) {
+                ways /= 2;
+                raw_ssub = (int64_t)((per_thr / ((size_t)ways * (size_t)M_act)) / (size_t)q0_stride);
+            }
+            /* Odd multiple of 64 bytes: 64B-aligned while avoiding 4 KiB L1D set aliasing */
+            int64_t ssub = (raw_ssub >= 192) ? (((raw_ssub - 64) & ~127ll) + 64ll) : 0;
+            if (ssub >= 576) {
+                d_ways = ways;
+                d_slots = (size_t)ways * (size_t)M_act; d_ssub = ssub; d_striples = ssub - 72;
+                d_sfloats = (size_t)q0_stride * (size_t)ssub;
+                int64_t tgt = d_striples - 512;
+                int64_t tgt_cap = (d_striples * 4) / 5;
+                if (tgt > tgt_cap) tgt = tgt_cap;
+                if (tgt < (d_striples * 3) / 5) tgt = (d_striples * 3) / 5;
+                int64_t ksn = (tgt > 0) ? ((nk / (int64_t)lat_step + tgt - 1) / tgt) : 1;
+                if (ksn > k_splits) k_splits = ksn;
+            } else {
+                q8_sc.ok = 0;
+            }
+        }
+        if (!q8_sc.ok) {
+            size_t per_thr = ((size_t)2u << 20) / (size_t)max_threads;
+            if (per_thr > ((size_t)1u << 20)) per_thr = (size_t)1u << 20;
+            int64_t ssub = (int64_t)((per_thr / (2u * (size_t)M_act)) / (size_t)q0_stride) & ~15ll;
+            if (ssub >= 528) {
+                d_slots = 2u * (size_t)M_act; d_ssub = ssub; d_striples = ssub - 16; d_sfloats = (size_t)q0_stride * (size_t)ssub;
+                int64_t tgt = (d_striples * 3) / 5, ksn = (tgt > 0) ? ((nk / (int64_t)lat_step + tgt - 1) / tgt) : 1;
+                if (ksn > k_splits) k_splits = ksn;
+            }
         }
     }
 #endif
@@ -4167,11 +4247,18 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
 #if VN_COMB_AVX2
     if (d_slots > 0) {
         size_t d_mark = vn_arena_mark(arena);
-        t_deint = (float *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * d_sfloats * sizeof(float), VN_ALIGN);
-        t_drows = (const float **)vn_arena_alloc(arena, (size_t)max_threads * t_stride_m * sizeof(float *), VN_ALIGN);
-        t_dboffs = (int64_t *)vn_arena_alloc(arena, (size_t)max_threads * t_stride_m * sizeof(int64_t), VN_ALIGN);
-        t_qslots = (q3_slot_t *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * sizeof(q3_slot_t), VN_ALIGN);
-        if (!t_deint || !t_drows || !t_dboffs || !t_qslots) { t_deint = NULL; vn_arena_release(arena, d_mark); }
+        if (q8_sc.ok) {
+            t_q8slab = (uint8_t *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * d_sfloats * sizeof(uint8_t), VN_ALIGN);
+            t_q8ptrs = (const uint8_t **)vn_arena_alloc(arena, (size_t)max_threads * t_stride_m * sizeof(uint8_t *), VN_ALIGN);
+            t_qslots = (q3_slot_t *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * sizeof(q3_slot_t), VN_ALIGN);
+            if (!t_q8slab || !t_q8ptrs || !t_qslots) { t_q8slab = NULL; q8_sc.ok = 0; vn_arena_release(arena, d_mark); }
+        } else {
+            t_deint = (float *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * d_sfloats * sizeof(float), VN_ALIGN);
+            t_drows = (const float **)vn_arena_alloc(arena, (size_t)max_threads * t_stride_m * sizeof(float *), VN_ALIGN);
+            t_dboffs = (int64_t *)vn_arena_alloc(arena, (size_t)max_threads * t_stride_m * sizeof(int64_t), VN_ALIGN);
+            t_qslots = (q3_slot_t *)vn_arena_alloc(arena, (size_t)max_threads * d_slots * sizeof(q3_slot_t), VN_ALIGN);
+            if (!t_deint || !t_drows || !t_dboffs || !t_qslots) { t_deint = NULL; vn_arena_release(arena, d_mark); }
+        }
     }
 #endif
 
@@ -4204,24 +4291,45 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         float *deint_buf = t_deint ? (t_deint + (size_t)tid * d_slots * d_sfloats) : NULL;
         const float **d_rows = t_deint ? (t_drows + (size_t)tid * t_stride_m) : NULL;
         int64_t *d_boffs = t_deint ? (t_dboffs + (size_t)tid * t_stride_m) : NULL;
-        q3_slot_t *qslots = t_deint ? (t_qslots + (size_t)tid * d_slots) : NULL;
+        uint8_t *q8_buf = t_q8slab ? (t_q8slab + (size_t)tid * d_slots * d_sfloats) : NULL;
+        const uint8_t **q8_ptrs = t_q8slab ? (t_q8ptrs + (size_t)tid * t_stride_m) : NULL;
+        q3_slot_t *qslots = (t_deint || t_q8slab) ? (t_qslots + (size_t)tid * d_slots) : NULL;
         if (qslots) memset(qslots, 0, d_slots * sizeof(q3_slot_t));
+        vn_q8_cand q8_cand;
+        memset(&q8_cand, 0, sizeof q8_cand);
+        uint64_t q8_tick = 0;
 #endif
         uint64_t local_tpl = 0;
         int local_oom = 0, local_col_err = 0;
+        vn_s0k_ws *s0k_ws = s0k_o.on ? vn_s0k_ws_new(M_act) : NULL;   /* NULL: main kernels */
 
+#if VN_COMB_AVX2
+        const int64_t omp_chunk = ((t_deint || t_q8slab) && n2 > 1) ? n2 : 1;
+#else
         const int64_t omp_chunk = (t_deint && n2 > 1) ? n2 : 1;
+#endif
         #pragma omp for schedule(dynamic, omp_chunk)
         for (int64_t task = 0; task < n_tasks; task++) {
             if (local_oom || local_col_err) continue;
             int64_t ks = (k_splits > 1) ? (task % k_splits) : 0, btask = (k_splits > 1) ? (task / k_splits) : task;
             int64_t c1_bi = btask % n_c1_blks, tmp = btask / n_c1_blks;
             int32_t c2 = bb.lo[2] + (int32_t)(tmp % n2), c3 = bb.lo[3] + (int32_t)(tmp / n2);
+#if VN_COMB_AVX2
+            if (t_deint || t_q8slab) {
+                int64_t t1 = task / n2, t2 = t1 / n_c1_blks;
+                c1_bi = t1 % n_c1_blks;
+                int64_t c2_off = task % n2;
+                if (t_q8slab && (c1_bi & 1)) c2_off = n2 - 1 - c2_off;   /* boustrophedon c2 sweep: keep LRU hot */
+                c2 = bb.lo[2] + (int32_t)c2_off;
+                ks = (k_splits > 1) ? (t2 % k_splits) : 0; c3 = bb.lo[3] + (int32_t)((k_splits > 1) ? (t2 / k_splits) : t2);
+            }
+#else
             if (t_deint) {
                 int64_t t1 = task / n2, t2 = t1 / n_c1_blks;
                 c2 = bb.lo[2] + (int32_t)(task % n2); c1_bi = t1 % n_c1_blks;
                 ks = (k_splits > 1) ? (t2 % k_splits) : 0; c3 = bb.lo[3] + (int32_t)((k_splits > 1) ? (t2 / k_splits) : t2);
             }
+#endif
             int32_t c1_base_c2 = bb.lo[1] + ((c1_inc == 2 && (((bb.lo[1] ^ c2) & 1) != 0)) ? 1 : 0);
             int32_t c1_start = c1_base_c2 + (int32_t)(c1_bi * c1_blk) * c1_inc;
             if (c1_start >= bb.hi[1]) continue;
@@ -4301,8 +4409,9 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                     int all_same_c = 1;
                     for (int32_t m = 0; m < M_act; m++) {
                         double fdt = fdd_c * t_act[m];
-                        double u_lo = (fd_lo + fdt - col_lk.fd0) * col_lk.inv_dfd + 0.5;
-                        double u_hi = (fd_hi + fdt - col_lk.fd0) * col_lk.inv_dfd + 0.5;
+                        double cu_m = cu_act ? cu_act[m] : 0.0;
+                        double u_lo = (fd_lo + fdt - col_lk.fd0) * col_lk.inv_dfd - cu_m + 0.5;
+                        double u_hi = (fd_hi + fdt - col_lk.fd0) * col_lk.inv_dfd - cu_m + 0.5;
                         double eps = 1.0e-9 * (fabs(u_lo) + fabs(u_hi) + 1.0);
                         int32_t c_lo = (int32_t)floor(u_lo - eps);
                         int32_t c_hi = (int32_t)floor(u_hi + eps);
@@ -4327,9 +4436,9 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                     double f0 = lam0[0], fd = lam0[1], fdd = lam0[2];
 
                     int64_t klo = 0, khi = nk_col, max_bo = row_len;
-                    fill_line_rows_boffs_int(seg_base, const_rows_blk, t_act, t2h_act, u_act, pk_act, M_act, sp_stride,
-                                             &col_lk, all_u_zero, use_avx2, f0, fd, fdd, inv_df, q0_stride, nk_col,
-                                             row_len, rows, boffs, &klo, &khi, &max_bo);
+                    fill_line_rows_boffs_int(seg_base, const_rows_blk, t_act, t2h_act, u_act, pk_act, act_s, cu_act,
+                                             M_act, sp_stride, &col_lk, all_u_zero, use_avx2, f0, fd, fdd, inv_df,
+                                             q0_stride, nk_col, row_len, rows, boffs, &klo, &khi, &max_bo);
                     klo_v[b] = klo;
                     khi_v[b] = khi;
                     max_bo_v[b] = max_bo;
@@ -4384,7 +4493,120 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                 if (max_koff <= 8192) {
 #if VN_COMB_AVX2
                     if (use_avx2 && (q0_stride == 2 || q0_stride == 3) && M_act > 4) {
+                        int s0k_r = s0k_ws ? vn_s0k_task(s0k_ws, &s0k_o, &s0k_sc, &s0k_qc, rows_blk, boffs_blk, M_act, nb, klo_v,
+                                                         khi_v, koff_v, k_end_max, row_len, q0_stride, c0_lo_v, c0_step_v,
+                                                         c1_start, c1_inc, c2, c3, thr, sv, bank)
+                                           : -1;
+                        if (s0k_r == 0) local_oom = 1;
+                        if (s0k_r < 0) {
                         const int64_t d_max_bo[VN_COL_BLK] = {0};
+                        int q8_used = 0;
+                        if (q8_buf != NULL) {
+                            int q8_ok = 1;
+                            for (int32_t m = 0; m < M_act && q8_ok; m++) {
+                                const float *ru[8]; int8_t b_ru[VN_COL_BLK]; int n_ru = 0;
+                                int64_t lo_u[8], hi_u[8];
+                                for (int b = 0; b < nb; b++) {
+                                    if (klo_v[b] >= khi_v[b]) continue;
+                                    const float *r = rows_blk[(size_t)b * (size_t)M_act + (size_t)m];
+                                    int u = 0;
+                                    while (u < n_ru && ru[u] != r) u++;
+                                    if (u == n_ru) {
+                                        if (n_ru == d_ways) { q8_ok = 0; break; }
+                                        ru[n_ru] = r;
+                                        lo_u[n_ru] = INT64_MAX;
+                                        hi_u[n_ru] = INT64_MIN;
+                                        n_ru++;
+                                    }
+                                    b_ru[b] = (int8_t)u;
+                                    int64_t bo = boffs_blk[(size_t)b * (size_t)M_act + (size_t)m];
+                                    int64_t a0 = bo + klo_v[b] * (int64_t)q0_stride, a1 = bo + (khi_v[b] - 1) * (int64_t)q0_stride + 1;
+                                    if (a0 < lo_u[u]) lo_u[u] = a0;
+                                    if (a1 > hi_u[u]) hi_u[u] = a1;
+                                }
+                                if (!q8_ok) break;
+                                int s0 = d_ways * m;
+                                int sl_u[8]; uint8_t pinned[8] = {0};
+                                for (int u = 0; u < n_ru; u++) {
+                                    sl_u[u] = -1;
+                                    for (int w = 0; w < d_ways; w++) {
+                                        if (qslots[s0 + w].r == ru[u]) { sl_u[u] = s0 + w; pinned[w] = 1; break; }
+                                    }
+                                }
+                                for (int u = 0; u < n_ru; u++) {
+                                    if (sl_u[u] >= 0) continue;
+                                    int best_w = -1; uint64_t best_t = UINT64_MAX;
+                                    for (int w = 0; w < d_ways; w++) {
+                                        if (pinned[w]) continue;
+                                        if (best_w < 0 || qslots[s0 + w].tick < best_t) { best_w = w; best_t = qslots[s0 + w].tick; }
+                                    }
+                                    sl_u[u] = s0 + best_w;
+                                    pinned[best_w] = 1;
+                                }
+                                for (int u = 0; u < n_ru && q8_ok; u++) {
+                                    int sl = sl_u[u];
+                                    uint8_t *db = q8_buf + (size_t)sl * d_sfloats;
+                                    if (!(qslots[sl].r == ru[u] && lo_u[u] >= qslots[sl].lo && hi_u[u] <= qslots[sl].hi)) {
+                                        int64_t lo_q = (lo_u[u] / (int64_t)q0_stride) * (int64_t)q0_stride;
+                                        int64_t need_q = (hi_u[u] - lo_q + (int64_t)q0_stride - 1) / (int64_t)q0_stride;
+                                        if (need_q > d_striples) { q8_ok = 0; break; }
+                                        int64_t fill_q = need_q + 256;
+                                        if (fill_q > d_striples) fill_q = d_striples;
+                                        int64_t c_lo = lo_q - ((fill_q - need_q) / 2) * (int64_t)q0_stride, c_hi;
+                                        if (c_lo < 0) c_lo = 0;
+                                        c_hi = c_lo + fill_q * (int64_t)q0_stride;
+                                        if (c_hi > row_len) {
+                                            c_hi = row_len;
+                                            int64_t mlo = ((c_hi / (int64_t)q0_stride) - fill_q) * (int64_t)q0_stride;
+                                            c_lo = (mlo < 0) ? 0 : ((mlo < lo_q) ? mlo : lo_q);
+                                        }
+                                        int sat = vn_q8_deint_q23(ru[u] + c_lo, db, db + d_ssub,
+                                                                  (q0_stride == 3) ? (db + 2 * d_ssub) : NULL,
+                                                                  (c_hi - c_lo) / (int64_t)q0_stride,
+                                                                  (int32_t)((c_hi - c_lo) % (int64_t)q0_stride),
+                                                                  q0_stride, q8_sc.A, q8_sc.isa);
+                                        qslots[sl] = (q3_slot_t){ru[u], c_lo, c_hi, ++q8_tick, (uint8_t)sat};
+                                    } else {
+                                        qslots[sl].tick = ++q8_tick;
+                                    }
+                                    if (!q8_sc.u8_acc && qslots[sl].sat) { q8_ok = 0; break; }
+                                    for (int b = 0; b < nb; b++) {
+                                        if (klo_v[b] >= khi_v[b] || b_ru[b] != u) continue;
+                                        int64_t bo0 = boffs_blk[(size_t)b * (size_t)M_act + (size_t)m] + klo_v[b] * (int64_t)q0_stride;
+                                        q8_ptrs[(size_t)b * (size_t)M_act + (size_t)m] =
+                                            db + (size_t)(bo0 % (int64_t)q0_stride) * (size_t)d_ssub +
+                                            (size_t)((bo0 - qslots[sl].lo) / (int64_t)q0_stride);
+                                    }
+                                }
+                            }
+                            if (q8_ok) {
+                                q8_used = 1;
+                                const int64_t q8_tile = (M_act <= 72) ? 512 : 256;
+                                for (int64_t kt = 0; kt < k_end_max && !local_oom; kt += q8_tile) {
+                                    int b_act[VN_COL_BLK]; int64_t ka_act[VN_COL_BLK], off_act[VN_COL_BLK];
+                                    int32_t tlen_act[VN_COL_BLK], n_act = 0;
+                                    for (int b = 0; b < nb; b++) {
+                                        int64_t ilen = khi_v[b] - klo_v[b], rel_a = kt - koff_v[b], rel_b = kt + q8_tile - koff_v[b];
+                                        if (rel_a < 0) rel_a = 0;
+                                        if (rel_b > ilen) rel_b = ilen;
+                                        if (ilen <= 0 || rel_a >= rel_b) continue;
+                                        b_act[n_act] = b; ka_act[n_act] = klo_v[b] + rel_a; off_act[n_act] = rel_a;
+                                        tlen_act[n_act] = (int32_t)(rel_b - rel_a); n_act++;
+                                    }
+                                    if (n_act > 0 && !vn_q8_tile_screen(&q8_cand, &q8_sc, q8_ptrs, M_act, n_act, b_act,
+                                                                        ka_act, off_act, tlen_act, rows_blk, boffs_blk,
+                                                                        q0_stride, c0_lo_v, c0_step_v, c1_start, c1_inc,
+                                                                        c2, c3, thr, sv, bank)) {
+                                        local_oom = 1;
+                                        break;
+                                    }
+                                }
+                                if (!local_oom && !vn_q8_replay(&q8_cand, rows_blk, boffs_blk, M_act, q0_stride,
+                                                                c0_lo_v, c0_step_v, c1_start, c1_inc, c2, c3, thr, sv, bank))
+                                    local_oom = 1;
+                            }
+                        }
+                        if (!q8_used) {
                         int slab_ok = (deint_buf != NULL);
                         for (int32_t m = 0; m < M_act && slab_ok; m++) {
                             const float *ru[2] = {NULL, NULL}; int8_t b_ru[VN_COL_BLK]; int n_ru = 0;
@@ -4419,7 +4641,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                                     }
                                     deint_q23_avx2(ru[u] + c_lo, db, db + d_ssub, (q0_stride == 3) ? (db + 2 * d_ssub) : NULL,
                                                    (c_hi - c_lo) / (int64_t)q0_stride, (int32_t)((c_hi - c_lo) % (int64_t)q0_stride), q0_stride);
-                                    qslots[sl] = (q3_slot_t){ru[u], c_lo, c_hi};
+                                    qslots[sl] = (q3_slot_t){ru[u], c_lo, c_hi, 0, 0};
                                 }
                                 for (int b = 0; b < nb; b++) {
                                     if (klo_v[b] >= khi_v[b] || b_ru[b] != u) continue;
@@ -4464,9 +4686,16 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                                 }
                             }
                         }
+                        }
+                        }
                     } else if (use_avx2 && q0_stride == 1 && use_row && M_act > 8) {
                         const int64_t q1_tile = 256;
-                        for (int b0 = 0; b0 < nb && !local_oom; b0 += VN_ML_LINES) {
+                        int s0k_r = s0k_ws ? vn_s0k_task(s0k_ws, &s0k_o, &s0k_sc, &s0k_qc, rows_blk, boffs_blk, M_act, nb, klo_v,
+                                                         khi_v, koff_v, k_end_max, row_len, 1, c0_lo_v, c0_step_v,
+                                                         c1_start, c1_inc, c2, c3, thr, sv, bank)
+                                           : -1;
+                        if (s0k_r == 0) local_oom = 1;
+                        for (int b0 = 0; b0 < nb && !local_oom && s0k_r < 0; b0 += VN_ML_LINES) {
                             int b_lim = (b0 + VN_ML_LINES < nb) ? (b0 + VN_ML_LINES) : nb;
                             for (int64_t kt = 0; kt < k_end_max && !local_oom; kt += q1_tile) {
                                 int b_act[VN_ML_LINES];
@@ -4666,7 +4895,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                         int32_t s = act_s[m];
                         double t = sp->t_mid[s];
                         double fdl = fd + fdd * t;
-                        int32_t ci = vn_col_lookup_find(&col_lk, fdl, fdd);
+                        int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fdl, fdd);
                         double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                         int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                         double db = (df_b + fd * t + 0.5 * fdd * t * t) * inv_df - u_s + 0.5;
@@ -4895,9 +5124,9 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                 double f0 = lam0[0], fd = lam0[1], fdd = lam0[2];
 
                 int64_t klo = 0, khi = nk_col;
-                fill_line_rows_boffs_int(seg_base, NULL, t_act, t2h_act, u_act, pk_act, M_act, sp_stride, &col_lk,
-                                         all_u_zero, use_avx2, f0, fd, fdd, inv_df, q0_stride, nk_col, row_len,
-                                         rows, boffs, &klo, &khi, NULL);
+                fill_line_rows_boffs_int(seg_base, NULL, t_act, t2h_act, u_act, pk_act, act_s, cu_act,
+                                         M_act, sp_stride, &col_lk, all_u_zero, use_avx2, f0, fd, fdd, inv_df,
+                                         q0_stride, nk_col, row_len, rows, boffs, &klo, &khi, NULL);
 
                 /* Left boundary fringe [0, klo) with exact bounds checking. */
                 for (int64_t k = 0; k < klo; k++) {
@@ -4976,7 +5205,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                     int32_t s = act_s[m];
                     double t = sp->t_mid[s];
                     double fdl = fd + fdd * t;
-                    int32_t ci = vn_col_lookup_find(&col_lk, fdl, fdd);
+                    int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fdl, fdd);
                     double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                     int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                     double db = (fd * t + 0.5 * fdd * t * t) * inv_df - u_s + 0.5;
@@ -5091,7 +5320,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
                         int32_t s = act_s[m];
                         double t = sp->t_mid[s];
                         double fdl = fd + fdd * t;
-                        int32_t ci = vn_col_lookup_find(&col_lk, fdl, fdd);
+                        int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fdl, fdd);
                         double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                         int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                         double nu = f + fd * t + 0.5 * fdd * t * t;
@@ -5112,6 +5341,10 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
             }
         }
 
+        vn_s0k_ws_free(s0k_ws);
+#if VN_COMB_AVX2
+        vn_q8_cand_free(&q8_cand);
+#endif
         t_tpls[tid] = local_tpl;
         if (local_oom) {
             #pragma omp atomic write
@@ -5123,6 +5356,8 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         }
     }
 
+    vn_s0k_qcopy_free(&s0k_qc);
+    vn_s0k_prof_dump();
     vn_arena_release(arena, mark);
 
     int64_t total_surv = 0;
@@ -5156,6 +5391,7 @@ vn_status vn_incoh_direct_full(const vn_combine_spec *spec, const vn_segspectra 
         }
     }
 
+    if (st == VN_OK) vn_s0k_digest(out, s0k_o.on);
     for (int t = 0; t < max_threads; t++) vn_surv_vec_free(&t_survs[t]);
     free(t_survs);
     free(t_tpls);
@@ -5607,13 +5843,12 @@ static inline void mc_class8_base_thr_avx2(__m256d vfd0, __m256d vfd1, __m256d v
 static __attribute__((noinline)) void incoh_list_cls##K##_strip_##SFX( \
     const float *const *seg_ptrs, const double *t_act, const double *t_half, const double *u_act, \
     const int32_t *pk_act, const uint8_t *seg_inb, const int32_t *b_const_ci, int32_t m0, int32_t m1, \
-    int32_t n_col, int32_t stride, int64_t row_len, double inv_df, double fd0_lk, double inv_dfd, \
+    int32_t n_col, int32_t stride, int64_t row_len, double inv_df, const double *fd0_act, double inv_dfd, \
     int all_u_zero, int const_col_run, int col_inb_run, \
     const double *restrict g_fd, const double *restrict g_fdd, \
     const int32_t *restrict g_fi, const int32_t *restrict g_fq, \
     float *restrict g_acc, int64_t n_grp, int first_strip) { \
     const __m256d vinv_df = _mm256_set1_pd(inv_df); \
-    const __m256d vfd0_lk = _mm256_set1_pd(fd0_lk); \
     const __m256d vinv_dfd = _mm256_set1_pd(inv_dfd); \
     const __m256d vzero_d = _mm256_setzero_pd(); \
     const __m256d vcmax_d = _mm256_set1_pd((double)(n_col - 1)); \
@@ -5680,7 +5915,7 @@ static __attribute__((noinline)) void incoh_list_cls##K##_strip_##SFX( \
                 __m256i vbase, vthrm1; \
                 mc_class8_base_thr_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(t_half[m]), \
                                         vzero_d, 0, vinv_df, _mm256_set1_epi32(pk_act[m]), &vbase, &vthrm1); \
-                __m256i vci = mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd); \
+                __m256i vci = mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(fd0_act[m]), vinv_dfd); \
                 vbase = _mm256_add_epi32(_mm256_mullo_epi32(vci, vstride), vbase); \
                 const float *sp_m = seg_ptrs[m]; \
                 for (int k = 0; k < (K); k++) { \
@@ -5708,8 +5943,9 @@ static __attribute__((noinline)) void incoh_list_cls##K##_strip_##SFX( \
                 __m256i vbase, vthrm1; \
                 mc_class8_base_thr_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(t_half[m]), \
                                         vzero_d, 0, vinv_df, _mm256_set1_epi32(pk_act[m]), &vbase, &vthrm1); \
-                __m256i vci = (b_const_ci[m] == -2) ? mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd) \
-                                                    : mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd, vcmax_d); \
+                const __m256d vfd0_m = _mm256_set1_pd(fd0_act[m]); \
+                __m256i vci = (b_const_ci[m] == -2) ? mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_m, vinv_dfd) \
+                                                    : mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_m, vinv_dfd, vcmax_d); \
                 vbase = _mm256_add_epi32(_mm256_mullo_epi32(vci, vstride), vbase); \
                 const float *sp_m = seg_ptrs[m]; \
                 for (int k = 0; k < (K); k++) { \
@@ -5739,8 +5975,9 @@ static __attribute__((noinline)) void incoh_list_cls##K##_strip_##SFX( \
                                         _mm256_set1_pd(u_act[m]), !all_u_zero, vinv_df, _mm256_set1_epi32(pk_act[m]), &vbase, &vthrm1); \
                 __m256i vcoff = vzero_i; \
                 if (multi_col) { \
-                    __m256i vci = (b_const_ci[m] == -2) ? mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd) \
-                                                        : mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd, vcmax_d); \
+                    const __m256d vfd0_m = _mm256_set1_pd(fd0_act[m]); \
+                    __m256i vci = (b_const_ci[m] == -2) ? mc_col8_inb_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_m, vinv_dfd) \
+                                                        : mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_m, vinv_dfd, vcmax_d); \
                     vcoff = _mm256_mullo_epi32(vci, vstride); \
                 } \
                 const float *sp_m = seg_ptrs[m]; \
@@ -5862,81 +6099,226 @@ VN_T512 static inline __attribute__((always_inline)) __m256i mc_col8_x512(__m512
 #define VN_I512(lo, hi) _mm512_inserti64x4(_mm512_castsi256_si512(lo), (hi), 1)
 #define VN_F512(lo, hi) _mm512_castpd_ps(_mm512_insertf64x4(_mm512_castpd256_pd512(_mm256_castps_pd(lo)), _mm256_castps_pd(hi), 1))
 
+VN_T512 static inline __attribute__((always_inline)) __m512 vn_gather16_from_u64(const float *b,
+                                                                                 const uint64_t u[8]) {
+    __m128 x[4];
+    for (int q = 0; q < 4; q++) {
+        uint64_t p01 = u[2 * q], p23 = u[2 * q + 1];
+        __m128 v = _mm_load_ss(b + (int32_t)p01);
+        v = _mm_insert_ps(v, _mm_load_ss(b + (int32_t)(p01 >> 32)), 0x10);
+        v = _mm_insert_ps(v, _mm_load_ss(b + (int32_t)p23), 0x20);
+        v = _mm_insert_ps(v, _mm_load_ss(b + (int32_t)(p23 >> 32)), 0x30);
+        x[q] = v;
+    }
+    __m512 r = _mm512_castps128_ps512(x[0]);
+    r = _mm512_insertf32x4(r, x[1], 1);
+    r = _mm512_insertf32x4(r, x[2], 2);
+    return _mm512_insertf32x4(r, x[3], 3);
+}
+
 #define DEFINE_INCOH_CLSK_STRIP16(K) \
 VN_T512 static __attribute__((noinline)) void incoh_list_cls##K##_strip_x16( \
     const float *const *seg_ptrs, const double *t_act, const double *t_half, const double *u_act, \
     const int32_t *pk_act, const uint8_t *seg_inb, const int32_t *b_const_ci, int32_t m0, int32_t m1, \
-    int32_t n_col, int32_t stride, int64_t row_len, double inv_df, double fd0_lk, double inv_dfd, \
+    int32_t n_col, int32_t stride, int64_t row_len, double inv_df, const double *fd0_act, double inv_dfd, \
     int all_u_zero, int const_col_run, int col_inb_run, \
     const double *restrict g_fd, const double *restrict g_fdd, \
     const int32_t *restrict g_fi, const int32_t *restrict g_fq, \
     float *restrict g_acc, int64_t n_grp, int first_strip) { \
-    const __m512d vinv_df = _mm512_set1_pd(inv_df), vfd0_lk = _mm512_set1_pd(fd0_lk); \
+    const __m512d vinv_df = _mm512_set1_pd(inv_df); \
     const __m512d vinv_dfd = _mm512_set1_pd(inv_dfd), vcmax = _mm512_set1_pd((double)(n_col - 1)); \
     const __m512i vstride = _mm512_set1_epi32(stride), vrow = _mm512_set1_epi32((int32_t)row_len); \
     const __m512i vone_i = _mm512_set1_epi32(1); \
+    const __m512i vzero_i = _mm512_setzero_si512(); \
     const int multi_col = (n_col > 1 && !const_col_run); \
     const int64_t n2 = n_grp & ~(int64_t)1; \
-    for (int64_t g = 0; g < n2; g += 2) { \
-        const __m512d vfdA = _mm512_loadu_pd(g_fd + g * 8), vfdB = _mm512_loadu_pd(g_fd + g * 8 + 8); \
-        const __m512d vfddA = _mm512_loadu_pd(g_fdd + g * 8), vfddB = _mm512_loadu_pd(g_fdd + g * 8 + 8); \
-        const int32_t *fiA = g_fi + g * ((int64_t)(K) * 8), *fiB = fiA + (int64_t)(K) * 8; \
-        const int32_t *fqA = g_fq + g * ((int64_t)(K) * 8), *fqB = fqA + (int64_t)(K) * 8; \
-        float *accA = g_acc + g * ((int64_t)(K) * 8), *accB = accA + (int64_t)(K) * 8; \
-        __m512 acc[K]; \
-        __m512i vfi[K], vfq[K]; \
-        for (int k = 0; k < (K); k++) { \
-            acc[k] = first_strip ? _mm512_setzero_ps() \
-                                 : VN_F512(_mm256_load_ps(accA + k * 8), _mm256_load_ps(accB + k * 8)); \
-            vfi[k] = VN_I512(_mm256_load_si256((const __m256i *)(fiA + k * 8)), \
-                             _mm256_load_si256((const __m256i *)(fiB + k * 8))); \
-            vfq[k] = VN_I512(_mm256_load_si256((const __m256i *)(fqA + k * 8)), \
-                             _mm256_load_si256((const __m256i *)(fqB + k * 8))); \
+    const int32_t pf_d = ((K) <= 2) ? 3 : 2; \
+    union { \
+        int32_t  i32[16][K][16]; \
+        uint64_t u64[16][K][8]; \
+    } off_u __attribute__((aligned(64))); \
+    uint16_t ok_m[16][K]; \
+    for (int32_t ms = m0; ms < m1; ms += 16) { \
+        const int32_t me = (ms + 16 < m1) ? (ms + 16) : m1; \
+        const int32_t cnt_m = me - ms; \
+        const int is_first = (first_strip && ms == m0); \
+        int all_inb = 1; \
+        for (int32_t r = 0; r < cnt_m; r++) { \
+            if (!seg_inb[ms + r]) { all_inb = 0; break; } \
         } \
-        for (int32_t m = m0; m < m1; m++) { \
-            const __m512d vt = _mm512_set1_pd(t_act[m]), vth = _mm512_set1_pd(t_half[m]); \
-            const __m512d vu = _mm512_set1_pd(u_act[m]); \
-            __m256i diA, tqA, diB, tqB; \
-            mc_class8_base_thr_x512(vfdA, vfddA, vt, vth, vu, !all_u_zero, vinv_df, &diA, &tqA); \
-            mc_class8_base_thr_x512(vfdB, vfddB, vt, vth, vu, !all_u_zero, vinv_df, &diB, &tqB); \
-            const __m512i vbase = _mm512_add_epi32(VN_I512(diA, diB), _mm512_set1_epi32(pk_act[m])); \
-            const __m512i vthrm1 = _mm512_sub_epi32(VN_I512(tqA, tqB), vone_i); \
-            __m512i vcoff = _mm512_setzero_si512(); \
-            if (multi_col) { \
-                const int inb = (b_const_ci[m] == -2); \
-                __m512i vci = VN_I512(mc_col8_x512(vfdA, vfddA, vt, vfd0_lk, vinv_dfd, vcmax, inb), \
-                                      mc_col8_x512(vfdB, vfddB, vt, vfd0_lk, vinv_dfd, vcmax, inb)); \
-                vcoff = _mm512_mullo_epi32(vci, vstride); \
+        for (int64_t g = 0; g < n2; g += 2) { \
+            const __m512d vfdA = _mm512_loadu_pd(g_fd + g * 8), vfdB = _mm512_loadu_pd(g_fd + g * 8 + 8); \
+            const __m512d vfddA = _mm512_loadu_pd(g_fdd + g * 8), vfddB = _mm512_loadu_pd(g_fdd + g * 8 + 8); \
+            const int32_t *fiA = g_fi + g * ((int64_t)(K) * 8), *fiB = fiA + (int64_t)(K) * 8; \
+            const int32_t *fqA = g_fq + g * ((int64_t)(K) * 8), *fqB = fqA + (int64_t)(K) * 8; \
+            float *accA = g_acc + g * ((int64_t)(K) * 8), *accB = accA + (int64_t)(K) * 8; \
+            __m512i vfi[K], vfq[K]; \
+            for (int k = 0; k < (K); k++) { \
+                vfi[k] = VN_I512(_mm256_load_si256((const __m256i *)(fiA + k * 8)), \
+                                 _mm256_load_si256((const __m256i *)(fiB + k * 8))); \
+                vfq[k] = VN_I512(_mm256_load_si256((const __m256i *)(fqA + k * 8)), \
+                                 _mm256_load_si256((const __m256i *)(fqB + k * 8))); \
             } \
-            const float *sp_m = seg_ptrs[m]; \
-            if (seg_inb[m]) { \
-                const __m512i vbo = multi_col ? _mm512_add_epi32(vcoff, vbase) : vbase; \
-                for (int k = 0; k < (K); k++) { \
-                    __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
-                    __m512i v = _mm512_add_epi32(vbo, vfi[k]); \
-                    v = _mm512_mask_add_epi32(v, cy, v, vone_i); \
-                    acc[k] = _mm512_add_ps(acc[k], vn_ld_gather16(sp_m, v)); \
+            /* Phase 1: compute all cnt_m <= 16 segment offsets in pure AVX-512 (zero acc live -> 0 spills). */ \
+            if (all_inb && !multi_col) { \
+                for (int32_t r = 0; r < cnt_m; r++) { \
+                    const int32_t m = ms + r; \
+                    const __m512d vt = _mm512_set1_pd(t_act[m]), vth = _mm512_set1_pd(t_half[m]); \
+                    const __m512d vu = _mm512_set1_pd(u_act[m]); \
+                    __m256i diA, tqA, diB, tqB; \
+                    mc_class8_base_thr_x512(vfdA, vfddA, vt, vth, vu, !all_u_zero, vinv_df, &diA, &tqA); \
+                    mc_class8_base_thr_x512(vfdB, vfddB, vt, vth, vu, !all_u_zero, vinv_df, &diB, &tqB); \
+                    const __m512i vbase = _mm512_add_epi32(VN_I512(diA, diB), _mm512_set1_epi32(pk_act[m])); \
+                    const __m512i vthrm1 = _mm512_sub_epi32(VN_I512(tqA, tqB), vone_i); \
+                    for (int k = 0; k < (K); k++) { \
+                        __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
+                        __m512i v = _mm512_add_epi32(vbase, vfi[k]); \
+                        v = _mm512_mask_add_epi32(v, cy, v, vone_i); \
+                        _mm512_store_si512((void *)off_u.i32[r][k], v); \
+                    } \
+                } \
+            } else if (all_inb && multi_col) { \
+                if (col_inb_run) { \
+                    for (int32_t r = 0; r < cnt_m; r++) { \
+                        const int32_t m = ms + r; \
+                        const __m512d vt = _mm512_set1_pd(t_act[m]), vth = _mm512_set1_pd(t_half[m]); \
+                        const __m512d vu = _mm512_set1_pd(u_act[m]); \
+                        __m256i diA, tqA, diB, tqB; \
+                        mc_class8_base_thr_x512(vfdA, vfddA, vt, vth, vu, !all_u_zero, vinv_df, &diA, &tqA); \
+                        mc_class8_base_thr_x512(vfdB, vfddB, vt, vth, vu, !all_u_zero, vinv_df, &diB, &tqB); \
+                        const __m512i vbase = _mm512_add_epi32(VN_I512(diA, diB), _mm512_set1_epi32(pk_act[m])); \
+                        const __m512i vthrm1 = _mm512_sub_epi32(VN_I512(tqA, tqB), vone_i); \
+                        __m512i vci = VN_I512(mc_col8_x512(vfdA, vfddA, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, 1), \
+                                              mc_col8_x512(vfdB, vfddB, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, 1)); \
+                        const __m512i vbo = _mm512_add_epi32(_mm512_mullo_epi32(vci, vstride), vbase); \
+                        for (int k = 0; k < (K); k++) { \
+                            __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
+                            __m512i v = _mm512_add_epi32(vbo, vfi[k]); \
+                            v = _mm512_mask_add_epi32(v, cy, v, vone_i); \
+                            _mm512_store_si512((void *)off_u.i32[r][k], v); \
+                        } \
+                    } \
+                } else { \
+                    for (int32_t r = 0; r < cnt_m; r++) { \
+                        const int32_t m = ms + r; \
+                        const __m512d vt = _mm512_set1_pd(t_act[m]), vth = _mm512_set1_pd(t_half[m]); \
+                        const __m512d vu = _mm512_set1_pd(u_act[m]); \
+                        __m256i diA, tqA, diB, tqB; \
+                        mc_class8_base_thr_x512(vfdA, vfddA, vt, vth, vu, !all_u_zero, vinv_df, &diA, &tqA); \
+                        mc_class8_base_thr_x512(vfdB, vfddB, vt, vth, vu, !all_u_zero, vinv_df, &diB, &tqB); \
+                        const __m512i vbase = _mm512_add_epi32(VN_I512(diA, diB), _mm512_set1_epi32(pk_act[m])); \
+                        const __m512i vthrm1 = _mm512_sub_epi32(VN_I512(tqA, tqB), vone_i); \
+                        const int inb = (b_const_ci[m] == -2); \
+                        __m512i vci = VN_I512(mc_col8_x512(vfdA, vfddA, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, inb), \
+                                              mc_col8_x512(vfdB, vfddB, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, inb)); \
+                        const __m512i vbo = _mm512_add_epi32(_mm512_mullo_epi32(vci, vstride), vbase); \
+                        for (int k = 0; k < (K); k++) { \
+                            __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
+                            __m512i v = _mm512_add_epi32(vbo, vfi[k]); \
+                            v = _mm512_mask_add_epi32(v, cy, v, vone_i); \
+                            _mm512_store_si512((void *)off_u.i32[r][k], v); \
+                        } \
+                    } \
                 } \
             } else { \
-                for (int k = 0; k < (K); k++) { \
-                    __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
-                    __m512i vb = _mm512_add_epi32(vbase, vfi[k]); \
-                    vb = _mm512_mask_add_epi32(vb, cy, vb, vone_i); \
-                    __mmask16 ok = _mm512_cmpge_epi32_mask(vb, _mm512_setzero_si512()) & \
-                                   _mm512_cmplt_epi32_mask(vb, vrow); \
-                    __m512i voff = _mm512_maskz_mov_epi32(ok, multi_col ? _mm512_add_epi32(vcoff, vb) : vb); \
-                    acc[k] = _mm512_add_ps(acc[k], _mm512_maskz_mov_ps(ok, vn_ld_gather16(sp_m, voff))); \
+                for (int32_t r = 0; r < cnt_m; r++) { \
+                    const int32_t m = ms + r; \
+                    const __m512d vt = _mm512_set1_pd(t_act[m]), vth = _mm512_set1_pd(t_half[m]); \
+                    const __m512d vu = _mm512_set1_pd(u_act[m]); \
+                    __m256i diA, tqA, diB, tqB; \
+                    mc_class8_base_thr_x512(vfdA, vfddA, vt, vth, vu, !all_u_zero, vinv_df, &diA, &tqA); \
+                    mc_class8_base_thr_x512(vfdB, vfddB, vt, vth, vu, !all_u_zero, vinv_df, &diB, &tqB); \
+                    const __m512i vbase = _mm512_add_epi32(VN_I512(diA, diB), _mm512_set1_epi32(pk_act[m])); \
+                    const __m512i vthrm1 = _mm512_sub_epi32(VN_I512(tqA, tqB), vone_i); \
+                    __m512i vcoff = vzero_i; \
+                    if (multi_col) { \
+                        const int inb = (b_const_ci[m] == -2); \
+                        __m512i vci = VN_I512(mc_col8_x512(vfdA, vfddA, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, inb), \
+                                              mc_col8_x512(vfdB, vfddB, vt, _mm512_set1_pd(fd0_act[m]), vinv_dfd, vcmax, inb)); \
+                        vcoff = _mm512_mullo_epi32(vci, vstride); \
+                    } \
+                    if (seg_inb[m]) { \
+                        const __m512i vbo = multi_col ? _mm512_add_epi32(vcoff, vbase) : vbase; \
+                        for (int k = 0; k < (K); k++) { \
+                            __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
+                            __m512i v = _mm512_add_epi32(vbo, vfi[k]); \
+                            v = _mm512_mask_add_epi32(v, cy, v, vone_i); \
+                            _mm512_store_si512((void *)off_u.i32[r][k], v); \
+                            ok_m[r][k] = 0xFFFFu; \
+                        } \
+                    } else { \
+                        for (int k = 0; k < (K); k++) { \
+                            __mmask16 cy = _mm512_cmpgt_epi32_mask(vfq[k], vthrm1); \
+                            __m512i vb = _mm512_add_epi32(vbase, vfi[k]); \
+                            vb = _mm512_mask_add_epi32(vb, cy, vb, vone_i); \
+                            __mmask16 ok = _mm512_cmpge_epi32_mask(vb, vzero_i) & \
+                                           _mm512_cmplt_epi32_mask(vb, vrow); \
+                            __m512i voff = _mm512_maskz_mov_epi32(ok, multi_col ? _mm512_add_epi32(vcoff, vb) : vb); \
+                            _mm512_store_si512((void *)off_u.i32[r][k], voff); \
+                            ok_m[r][k] = (uint16_t)ok; \
+                        } \
+                    } \
                 } \
             } \
-        } \
-        for (int k = 0; k < (K); k++) { \
-            _mm256_store_ps(accA + k * 8, _mm512_castps512_ps256(acc[k])); \
-            _mm256_store_ps(accB + k * 8, _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(acc[k]), 1))); \
+            /* Phase 2: 64-bit paired index loads + pre-loop & pf_d-ahead prefetch + scalar gather (0 STLF stalls). */ \
+            const int32_t pf0 = (pf_d < cnt_m) ? pf_d : cnt_m; \
+            for (int32_t r = 0; r < pf0; r++) { \
+                const float *sp_pf = seg_ptrs[ms + r]; \
+                const uint64_t *pfu = off_u.u64[r][0]; \
+                for (int q = 0; q < 8; q++) { \
+                    uint64_t p = pfu[q]; \
+                    _mm_prefetch((const char *)(sp_pf + (int32_t)p), _MM_HINT_T0); \
+                    _mm_prefetch((const char *)(sp_pf + (int32_t)(p >> 32)), _MM_HINT_T0); \
+                } \
+            } \
+            __m512 acc[K]; \
+            for (int k = 0; k < (K); k++) { \
+                acc[k] = is_first ? _mm512_setzero_ps() \
+                                  : VN_F512(_mm256_load_ps(accA + k * 8), _mm256_load_ps(accB + k * 8)); \
+            } \
+            if (all_inb) { \
+                for (int32_t r = 0; r < cnt_m; r++) { \
+                    if (r + pf_d < cnt_m) { \
+                        const float *sp_pf = seg_ptrs[ms + r + pf_d]; \
+                        const uint64_t *pfu = off_u.u64[r + pf_d][0]; \
+                        for (int q = 0; q < 8; q++) { \
+                            uint64_t p = pfu[q]; \
+                            _mm_prefetch((const char *)(sp_pf + (int32_t)p), _MM_HINT_T0); \
+                            _mm_prefetch((const char *)(sp_pf + (int32_t)(p >> 32)), _MM_HINT_T0); \
+                        } \
+                    } \
+                    const float *sp_m = seg_ptrs[ms + r]; \
+                    for (int k = 0; k < (K); k++) { \
+                        acc[k] = _mm512_add_ps(acc[k], vn_gather16_from_u64(sp_m, off_u.u64[r][k])); \
+                    } \
+                } \
+            } else { \
+                for (int32_t r = 0; r < cnt_m; r++) { \
+                    if (r + pf_d < cnt_m) { \
+                        const float *sp_pf = seg_ptrs[ms + r + pf_d]; \
+                        const uint64_t *pfu = off_u.u64[r + pf_d][0]; \
+                        for (int q = 0; q < 8; q++) { \
+                            uint64_t p = pfu[q]; \
+                            _mm_prefetch((const char *)(sp_pf + (int32_t)p), _MM_HINT_T0); \
+                            _mm_prefetch((const char *)(sp_pf + (int32_t)(p >> 32)), _MM_HINT_T0); \
+                        } \
+                    } \
+                    const float *sp_m = seg_ptrs[ms + r]; \
+                    for (int k = 0; k < (K); k++) { \
+                        __m512 gval = vn_gather16_from_u64(sp_m, off_u.u64[r][k]); \
+                        acc[k] = _mm512_add_ps(acc[k], _mm512_maskz_mov_ps((__mmask16)ok_m[r][k], gval)); \
+                    } \
+                } \
+            } \
+            for (int k = 0; k < (K); k++) { \
+                _mm256_store_ps(accA + k * 8, _mm512_castps512_ps256(acc[k])); \
+                _mm256_store_ps(accB + k * 8, _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(acc[k]), 1))); \
+            } \
         } \
     } \
     if (n2 < n_grp) \
         incoh_list_cls##K##_strip_ldg(seg_ptrs, t_act, t_half, u_act, pk_act, seg_inb, b_const_ci, m0, m1, n_col, \
-                                      stride, row_len, inv_df, fd0_lk, inv_dfd, all_u_zero, const_col_run, \
+                                      stride, row_len, inv_df, fd0_act, inv_dfd, all_u_zero, const_col_run, \
                                       col_inb_run, g_fd + n2 * 8, g_fdd + n2 * 8, g_fi + n2 * ((int64_t)(K) * 8), \
                                       g_fq + n2 * ((int64_t)(K) * 8), g_acc + n2 * ((int64_t)(K) * 8), n_grp - n2, \
                                       first_strip); \
@@ -5957,11 +6339,10 @@ DEFINE_INCOH_CLSK_STRIP16(1)
 static __attribute__((noinline)) void incoh_list_multiclass_strip_avx2(
     const float *const *seg_ptrs, const double *t_act, const double *t_half, const double *u_act,
     const int32_t *pk_act, const uint8_t *seg_inb, int32_t m0, int32_t m1, int32_t n_col, int32_t stride,
-    int64_t row_len, double inv_df, double fd0_lk, double inv_dfd, int all_u_zero, int const_col_run,
+    int64_t row_len, double inv_df, const double *fd0_act, double inv_dfd, int all_u_zero, int const_col_run,
     const int32_t *fi_arr, const int32_t *fq_arr, const double *fd_arr, const double *fdd_arr,
     int64_t i_lo, int64_t i_hi, float *stat, int first_strip) {
     const __m256d vinv_df = _mm256_set1_pd(inv_df);
-    const __m256d vfd0_lk = _mm256_set1_pd(fd0_lk);
     const __m256d vinv_dfd = _mm256_set1_pd(inv_dfd);
     const __m256d vzero_d = _mm256_setzero_pd();
     const __m256d vcmax_d = _mm256_set1_pd((double)(n_col - 1));
@@ -6023,14 +6404,14 @@ static __attribute__((noinline)) void incoh_list_multiclass_strip_avx2(
                 __m256i vb_a = mc_bin8_split_avx2(vfi, vffq0, vffq1, vfd0, vfd1, vfdd0, vfdd1,
                                                   vt_a, _mm256_set1_pd(t_half[m]),
                                                   vzero_d, 0, vinv_df, _mm256_set1_epi32(pk_act[m]));
-                __m256i vci_a = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt_a, vfd0_lk, vinv_dfd, vcmax_d);
+                __m256i vci_a = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt_a, _mm256_set1_pd(fd0_act[m]), vinv_dfd, vcmax_d);
                 __m256i voff_a = _mm256_add_epi32(_mm256_mullo_epi32(vci_a, vstride), vb_a);
 
                 const __m256d vt_b = _mm256_set1_pd(t_act[m + 1]);
                 __m256i vb_b = mc_bin8_split_avx2(vfi, vffq0, vffq1, vfd0, vfd1, vfdd0, vfdd1,
                                                   vt_b, _mm256_set1_pd(t_half[m + 1]),
                                                   vzero_d, 0, vinv_df, _mm256_set1_epi32(pk_act[m + 1]));
-                __m256i vci_b = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt_b, vfd0_lk, vinv_dfd, vcmax_d);
+                __m256i vci_b = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt_b, _mm256_set1_pd(fd0_act[m + 1]), vinv_dfd, vcmax_d);
                 __m256i voff_b = _mm256_add_epi32(_mm256_mullo_epi32(vci_b, vstride), vb_b);
 
                 __m256 va = _mm256_i32gather_ps(seg_ptrs[m], voff_a, 4);
@@ -6042,7 +6423,7 @@ static __attribute__((noinline)) void incoh_list_multiclass_strip_avx2(
                 __m256i vb = mc_bin8_split_avx2(vfi, vffq0, vffq1, vfd0, vfd1, vfdd0, vfdd1,
                                                 vt, _mm256_set1_pd(t_half[m]),
                                                 vzero_d, 0, vinv_df, _mm256_set1_epi32(pk_act[m]));
-                __m256i vci = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd, vcmax_d);
+                __m256i vci = mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(fd0_act[m]), vinv_dfd, vcmax_d);
                 __m256i voff = _mm256_add_epi32(_mm256_mullo_epi32(vci, vstride), vb);
                 acc = _mm256_add_ps(acc, _mm256_i32gather_ps(seg_ptrs[m], voff, 4));
             }
@@ -6064,7 +6445,7 @@ static __attribute__((noinline)) void incoh_list_multiclass_strip_avx2(
                 const __m256i vpk = _mm256_set1_epi32(pk_act[m]);
                 __m256i vb = mc_bin8_split_avx2(vfi, vffq0, vffq1, vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(t_half[m]),
                                                 vu, 1, vinv_df, vpk);
-                __m256i vci = multi_col ? mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, vfd0_lk, vinv_dfd, vcmax_d) : vzero_i;
+                __m256i vci = multi_col ? mc_col8_avx2(vfd0, vfd1, vfdd0, vfdd1, vt, _mm256_set1_pd(fd0_act[m]), vinv_dfd, vcmax_d) : vzero_i;
                 if (seg_inb[m]) {
                     __m256i voff = multi_col ? _mm256_add_epi32(_mm256_mullo_epi32(vci, vstride), vb) : vb;
                     acc = _mm256_add_ps(acc, _mm256_i32gather_ps(seg_ptrs[m], voff, 4));
@@ -6087,7 +6468,7 @@ static __attribute__((noinline)) void incoh_list_multiclass_strip_avx2(
             double t = t_act[m];
             int32_t ci = 0;
             if (multi_col) {
-                ci = (int32_t)floor((fd + fdd * t - fd0_lk) * inv_dfd + 0.5);
+                ci = (int32_t)floor((fd + fdd * t - fd0_act[m]) * inv_dfd + 0.5);
                 if (ci < 0) ci = 0;
                 if (ci >= n_col) ci = n_col - 1;
             }
@@ -6126,6 +6507,47 @@ static inline void mc_split_f_chunk_avx2(const double *f_arr, int64_t n, double 
     }
 }
 
+#if VN_ID_AVX512
+/* Exact AVX-512 8-wide twin of mc_split_f8_avx2 (NO FMA, bit-identical). */
+VN_T512 static inline void mc_split_f8_x512(__m512d vf, __m512d vinv_df, __m256i *vfi_out, __m256i *vfq_out) {
+    const __m512d vzero = _mm512_setzero_pd();
+    const __m512d vone  = _mm512_set1_pd(1.0);
+    const __m512d vsc   = _mm512_set1_pd(VN_FRAC_SCALE);
+    const __m256i vqzero = _mm256_setzero_si256();
+    const __m256i vqmax  = _mm256_set1_epi32(VN_FRAC_MAX - 1);
+    __m512d fb = _mm512_mul_pd(vf, vinv_df);
+    __m512d fi = _mm512_roundscale_pd(fb, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+    __m512d ff = _mm512_max_pd(_mm512_sub_pd(fb, fi), vzero);
+    __mmask8 ge = _mm512_cmp_pd_mask(ff, vone, _CMP_GE_OQ);
+    fi = _mm512_mask_add_pd(fi, ge, fi, vone);
+    ff = _mm512_mask_mov_pd(ff, ge, vzero);
+    __m256i q = _mm512_cvttpd_epi32(_mm512_roundscale_pd(_mm512_mul_pd(ff, vsc),
+                                                         _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC));
+    q = _mm256_min_epi32(_mm256_max_epi32(q, vqzero), vqmax);
+    *vfi_out = _mm512_cvttpd_epi32(fi);
+    *vfq_out = q;
+}
+
+VN_T512 static __attribute__((noinline)) void mc_split_f_chunk_x512(const double *f_arr, int64_t n, double inv_df,
+                                                                    int32_t *fi_out, int32_t *fq_out) {
+    const __m512d vinv_df = _mm512_set1_pd(inv_df);
+    int64_t k = 0;
+    for (; k + 8 <= n; k += 8) {
+        __m256i vfi, vfq;
+        mc_split_f8_x512(_mm512_loadu_pd(f_arr + k), vinv_df, &vfi, &vfq);
+        _mm256_storeu_si256((__m256i *)(fi_out + k), vfi);
+        _mm256_storeu_si256((__m256i *)(fq_out + k), vfq);
+    }
+    for (; k < n; k++) {
+        int64_t fi;
+        int32_t fq;
+        nonint_split_f(f_arr[k] * inv_df, &fi, &fq);
+        fi_out[k] = (int32_t)fi;
+        fq_out[k] = fq;
+    }
+}
+#endif
+
 static inline int32_t mc_col_clamp_1d(double u, int32_t n_col) {
     int32_t c = (int32_t)floor(u);
     if (c < 0) c = 0;
@@ -6135,7 +6557,7 @@ static inline int32_t mc_col_clamp_1d(double u, int32_t n_col) {
 #endif
 
 /* ============================================================================================
- * WP N2 (FFTGRID-1): Exact single-column (sp->n_col == 1) child_batch fast path.
+ * Exact single-column (sp->n_col == 1) child_batch fast path.
  *   - Eliminates O(n log n) qsort, per-batch malloc/page-faults, and per-class ceil@plt loops.
  *   - Uses O(n) open-addressed hash grouping by canonical (fd, fdd), then dispatches to:
  *       Path A (mean class len >= 8): AVX2 vectorized segment offsets + run-packed 8/4-wide
@@ -7059,6 +7481,298 @@ static __attribute__((noinline)) void fg_mc_r1_strip16_fast_avx2(
     }
 }
 
+#if VN_ID_AVX512
+/* Cold exact double fixup for 16-wide AVX-512 Path-B strip kernels (~0.4% boundary lanes). */
+static __attribute__((noinline)) void fg_fixup_near16(
+    unsigned near, int32_t *ix_row, const int32_t *r_fi, const double *r_fd, const double *r_hfdd,
+    int64_t pk_m, int64_t pk_base_m, double t_m, double inv_df, double u_m, double ffq0) {
+    while (near) {
+        int lane = __builtin_ctz(near);
+        int64_t exact = fg_seg_idx_exact_scalar(r_fi[lane], pk_m, r_fd[lane], r_hfdd[lane],
+                                                t_m, inv_df, u_m, ffq0);
+        ix_row[lane] = (int32_t)(exact - pk_base_m);
+        near &= near - 1u;
+    }
+}
+
+VN_T512 static __attribute__((noinline)) void fg_fixup_strip16_x512(
+    int32_t ix_buf[16][16], int32_t cnt_m, __m512 vdfd, __m512 vdhf, int bfmode,
+    const float *seg_s1, const float *seg_s2, const float *seg_base_f, const float *seg_guard,
+    const int32_t *r_fi, const double *r_fd, const double *r_hfdd,
+    const int64_t *pk_i64, const int64_t *seg_pk_base,
+    const double *t_act, double inv_df, const double *u_act, double ffq0) {
+    const __m512i vabs = _mm512_set1_epi32(0x7FFFFFFF);
+    for (int32_t j = 0; j < cnt_m; j++) {
+        __m512 y = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+        if (bfmode == 2) y = _mm512_fmadd_ps(vdhf, _mm512_set1_ps(seg_s2[j]), y);
+        __m512 rn = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+        __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+        unsigned near = (unsigned)_mm512_cmp_ps_mask(dst, _mm512_set1_ps(seg_guard[j]), _CMP_NLE_UQ);
+        if (near) {
+            fg_fixup_near16(near, ix_buf[j], r_fi, r_fd, r_hfdd,
+                            pk_i64[j], seg_pk_base[j], t_act[j], inv_df, u_act[j], ffq0);
+        }
+    }
+}
+
+/* 2-phase 16-run x 16-segment AVX-512 microkernel for Path B r4 (2..4-wide contiguous runs, bit-identical).
+ * Phase 1: 16-wide ZMM centered-float index computation with single mask-register deferred near check.
+ * Phase 2: 16 XMM accumulators held in xmm0..xmm15 (0 spills) with 64-bit paired index loads and 2x MLP. */
+VN_T512 static __attribute__((noinline)) void fg_mc_r4_strip16_fast_x512(
+    const float *const *seg_pm, const float *seg_s1, const float *seg_s2,
+    const float *seg_base_f, const float *seg_guard,
+    const double *t_act, const double *u_act, const int64_t *pk_i64, const int64_t *seg_pk_base,
+    int32_t cnt_m, double inv_df, double ffq0, int bfmode,
+    const int32_t *r4_fi, const float *b_dfd, const float *b_dhfdd,
+    const double *r4_fd, const double *r4_hfdd, int32_t r_cnt, float *acc4, int is_first) {
+    union {
+        int32_t  i32[16][16];
+        uint64_t u64[16][8];
+    } ix_u __attribute__((aligned(64)));
+    const __m512i vabs = _mm512_set1_epi32(0x7FFFFFFF);
+    float g_min = seg_guard[0];
+    for (int32_t j = 1; j < cnt_m; j++) {
+        if (seg_guard[j] < g_min) g_min = seg_guard[j];
+    }
+    const __m512 vguard = _mm512_set1_ps(g_min);
+    const int32_t r16n = r_cnt & ~15;
+    for (int32_t r = 0; r < r16n; r += 16) {
+        __m512i vfi  = _mm512_loadu_si512((const void *)(r4_fi + r));
+        __m512  vdfd = _mm512_loadu_ps(b_dfd + r);
+        __m512  vdhf = (bfmode == 2) ? _mm512_loadu_ps(b_dhfdd + r) : _mm512_setzero_ps();
+        __mmask16 any_near = 0;
+        if (bfmode == 2) {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                y          = _mm512_fmadd_ps(vdhf, _mm512_set1_ps(seg_s2[j]), y);
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        } else {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        }
+        if (__builtin_expect(any_near != 0, 0)) {
+            fg_fixup_strip16_x512(ix_u.i32, cnt_m, vdfd, vdhf, bfmode,
+                                  seg_s1, seg_s2, seg_base_f, seg_guard,
+                                  r4_fi + r, r4_fd + r, r4_hfdd + r,
+                                  pk_i64, seg_pk_base, t_act, inv_df, u_act, ffq0);
+        }
+        float *ap = acc4 + r * 4;
+        __m128 a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, aa, ab, ac, ad, ae, af;
+        int32_t j0 = 0;
+        if (is_first) {
+            const float *pm = seg_pm[0];
+            uint64_t p01 = ix_u.u64[0][0], p23 = ix_u.u64[0][1], p45 = ix_u.u64[0][2], p67 = ix_u.u64[0][3];
+            uint64_t p89 = ix_u.u64[0][4], pab = ix_u.u64[0][5], pcd = ix_u.u64[0][6], pef = ix_u.u64[0][7];
+            a0 = _mm_loadu_ps(pm + (int32_t)p01); a1 = _mm_loadu_ps(pm + (int32_t)(p01 >> 32));
+            a2 = _mm_loadu_ps(pm + (int32_t)p23); a3 = _mm_loadu_ps(pm + (int32_t)(p23 >> 32));
+            a4 = _mm_loadu_ps(pm + (int32_t)p45); a5 = _mm_loadu_ps(pm + (int32_t)(p45 >> 32));
+            a6 = _mm_loadu_ps(pm + (int32_t)p67); a7 = _mm_loadu_ps(pm + (int32_t)(p67 >> 32));
+            a8 = _mm_loadu_ps(pm + (int32_t)p89); a9 = _mm_loadu_ps(pm + (int32_t)(p89 >> 32));
+            aa = _mm_loadu_ps(pm + (int32_t)pab); ab = _mm_loadu_ps(pm + (int32_t)(pab >> 32));
+            ac = _mm_loadu_ps(pm + (int32_t)pcd); ad = _mm_loadu_ps(pm + (int32_t)(pcd >> 32));
+            ae = _mm_loadu_ps(pm + (int32_t)pef); af = _mm_loadu_ps(pm + (int32_t)(pef >> 32));
+            j0 = 1;
+        } else {
+            a0 = _mm_load_ps(ap + 0);  a1 = _mm_load_ps(ap + 4);  a2 = _mm_load_ps(ap + 8);  a3 = _mm_load_ps(ap + 12);
+            a4 = _mm_load_ps(ap + 16); a5 = _mm_load_ps(ap + 20); a6 = _mm_load_ps(ap + 24); a7 = _mm_load_ps(ap + 28);
+            a8 = _mm_load_ps(ap + 32); a9 = _mm_load_ps(ap + 36); aa = _mm_load_ps(ap + 40); ab = _mm_load_ps(ap + 44);
+            ac = _mm_load_ps(ap + 48); ad = _mm_load_ps(ap + 52); ae = _mm_load_ps(ap + 56); af = _mm_load_ps(ap + 60);
+        }
+        for (int32_t j = j0; j < cnt_m; j++) {
+            const float *pm = seg_pm[j];
+            uint64_t p01 = ix_u.u64[j][0], p23 = ix_u.u64[j][1], p45 = ix_u.u64[j][2], p67 = ix_u.u64[j][3];
+            uint64_t p89 = ix_u.u64[j][4], pab = ix_u.u64[j][5], pcd = ix_u.u64[j][6], pef = ix_u.u64[j][7];
+            a0 = _mm_add_ps(a0, _mm_loadu_ps(pm + (int32_t)p01)); a1 = _mm_add_ps(a1, _mm_loadu_ps(pm + (int32_t)(p01 >> 32)));
+            a2 = _mm_add_ps(a2, _mm_loadu_ps(pm + (int32_t)p23)); a3 = _mm_add_ps(a3, _mm_loadu_ps(pm + (int32_t)(p23 >> 32)));
+            a4 = _mm_add_ps(a4, _mm_loadu_ps(pm + (int32_t)p45)); a5 = _mm_add_ps(a5, _mm_loadu_ps(pm + (int32_t)(p45 >> 32)));
+            a6 = _mm_add_ps(a6, _mm_loadu_ps(pm + (int32_t)p67)); a7 = _mm_add_ps(a7, _mm_loadu_ps(pm + (int32_t)(p67 >> 32)));
+            a8 = _mm_add_ps(a8, _mm_loadu_ps(pm + (int32_t)p89)); a9 = _mm_add_ps(a9, _mm_loadu_ps(pm + (int32_t)(p89 >> 32)));
+            aa = _mm_add_ps(aa, _mm_loadu_ps(pm + (int32_t)pab)); ab = _mm_add_ps(ab, _mm_loadu_ps(pm + (int32_t)(pab >> 32)));
+            ac = _mm_add_ps(ac, _mm_loadu_ps(pm + (int32_t)pcd)); ad = _mm_add_ps(ad, _mm_loadu_ps(pm + (int32_t)(pcd >> 32)));
+            ae = _mm_add_ps(ae, _mm_loadu_ps(pm + (int32_t)pef)); af = _mm_add_ps(af, _mm_loadu_ps(pm + (int32_t)(pef >> 32)));
+        }
+        _mm_store_ps(ap + 0,  a0); _mm_store_ps(ap + 4,  a1); _mm_store_ps(ap + 8,  a2); _mm_store_ps(ap + 12, a3);
+        _mm_store_ps(ap + 16, a4); _mm_store_ps(ap + 20, a5); _mm_store_ps(ap + 24, a6); _mm_store_ps(ap + 28, a7);
+        _mm_store_ps(ap + 32, a8); _mm_store_ps(ap + 36, a9); _mm_store_ps(ap + 40, aa); _mm_store_ps(ap + 44, ab);
+        _mm_store_ps(ap + 48, ac); _mm_store_ps(ap + 52, ad); _mm_store_ps(ap + 56, ae); _mm_store_ps(ap + 60, af);
+    }
+    if (r16n < r_cnt) {
+        fg_mc_r4_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                   t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                   r4_fi + r16n, b_dfd + r16n, b_dhfdd + r16n,
+                                   r4_fd + r16n, r4_hfdd + r16n, r_cnt - r16n, acc4 + r16n * 4, is_first);
+    }
+}
+
+/* 2-phase 16-run x 16-segment AVX-512 microkernel for Path B r8 (5..8-wide contiguous runs, bit-identical). */
+VN_T512 static __attribute__((noinline)) void fg_mc_r8_strip16_fast_x512(
+    const float *const *seg_pm, const float *seg_s1, const float *seg_s2,
+    const float *seg_base_f, const float *seg_guard,
+    const double *t_act, const double *u_act, const int64_t *pk_i64, const int64_t *seg_pk_base,
+    int32_t cnt_m, double inv_df, double ffq0, int bfmode,
+    const int32_t *r8_fi, const float *b_dfd, const float *b_dhfdd,
+    const double *r8_fd, const double *r8_hfdd, int32_t r_cnt, float *acc8, int is_first) {
+    union {
+        int32_t  i32[16][16];
+        uint64_t u64[16][8];
+    } ix_u __attribute__((aligned(64)));
+    const __m512i vabs = _mm512_set1_epi32(0x7FFFFFFF);
+    float g_min = seg_guard[0];
+    for (int32_t j = 1; j < cnt_m; j++) {
+        if (seg_guard[j] < g_min) g_min = seg_guard[j];
+    }
+    const __m512 vguard = _mm512_set1_ps(g_min);
+    const int32_t r16n = r_cnt & ~15;
+    for (int32_t r = 0; r < r16n; r += 16) {
+        __m512i vfi  = _mm512_loadu_si512((const void *)(r8_fi + r));
+        __m512  vdfd = _mm512_loadu_ps(b_dfd + r);
+        __m512  vdhf = (bfmode == 2) ? _mm512_loadu_ps(b_dhfdd + r) : _mm512_setzero_ps();
+        __mmask16 any_near = 0;
+        if (bfmode == 2) {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                y          = _mm512_fmadd_ps(vdhf, _mm512_set1_ps(seg_s2[j]), y);
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        } else {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        }
+        if (__builtin_expect(any_near != 0, 0)) {
+            fg_fixup_strip16_x512(ix_u.i32, cnt_m, vdfd, vdhf, bfmode,
+                                  seg_s1, seg_s2, seg_base_f, seg_guard,
+                                  r8_fi + r, r8_fd + r, r8_hfdd + r,
+                                  pk_i64, seg_pk_base, t_act, inv_df, u_act, ffq0);
+        }
+        float *ap = acc8 + r * 8;
+        __m256 a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, aa, ab, ac, ad, ae, af;
+        int32_t j0 = 0;
+        if (is_first) {
+            const float *pm = seg_pm[0];
+            uint64_t p01 = ix_u.u64[0][0], p23 = ix_u.u64[0][1], p45 = ix_u.u64[0][2], p67 = ix_u.u64[0][3];
+            uint64_t p89 = ix_u.u64[0][4], pab = ix_u.u64[0][5], pcd = ix_u.u64[0][6], pef = ix_u.u64[0][7];
+            a0 = _mm256_loadu_ps(pm + (int32_t)p01); a1 = _mm256_loadu_ps(pm + (int32_t)(p01 >> 32));
+            a2 = _mm256_loadu_ps(pm + (int32_t)p23); a3 = _mm256_loadu_ps(pm + (int32_t)(p23 >> 32));
+            a4 = _mm256_loadu_ps(pm + (int32_t)p45); a5 = _mm256_loadu_ps(pm + (int32_t)(p45 >> 32));
+            a6 = _mm256_loadu_ps(pm + (int32_t)p67); a7 = _mm256_loadu_ps(pm + (int32_t)(p67 >> 32));
+            a8 = _mm256_loadu_ps(pm + (int32_t)p89); a9 = _mm256_loadu_ps(pm + (int32_t)(p89 >> 32));
+            aa = _mm256_loadu_ps(pm + (int32_t)pab); ab = _mm256_loadu_ps(pm + (int32_t)(pab >> 32));
+            ac = _mm256_loadu_ps(pm + (int32_t)pcd); ad = _mm256_loadu_ps(pm + (int32_t)(pcd >> 32));
+            ae = _mm256_loadu_ps(pm + (int32_t)pef); af = _mm256_loadu_ps(pm + (int32_t)(pef >> 32));
+            j0 = 1;
+        } else {
+            a0 = _mm256_load_ps(ap + 0);   a1 = _mm256_load_ps(ap + 8);   a2 = _mm256_load_ps(ap + 16);  a3 = _mm256_load_ps(ap + 24);
+            a4 = _mm256_load_ps(ap + 32);  a5 = _mm256_load_ps(ap + 40);  a6 = _mm256_load_ps(ap + 48);  a7 = _mm256_load_ps(ap + 56);
+            a8 = _mm256_load_ps(ap + 64);  a9 = _mm256_load_ps(ap + 72);  aa = _mm256_load_ps(ap + 80);  ab = _mm256_load_ps(ap + 88);
+            ac = _mm256_load_ps(ap + 96);  ad = _mm256_load_ps(ap + 104); ae = _mm256_load_ps(ap + 112); af = _mm256_load_ps(ap + 120);
+        }
+        for (int32_t j = j0; j < cnt_m; j++) {
+            const float *pm = seg_pm[j];
+            uint64_t p01 = ix_u.u64[j][0], p23 = ix_u.u64[j][1], p45 = ix_u.u64[j][2], p67 = ix_u.u64[j][3];
+            uint64_t p89 = ix_u.u64[j][4], pab = ix_u.u64[j][5], pcd = ix_u.u64[j][6], pef = ix_u.u64[j][7];
+            a0 = _mm256_add_ps(a0, _mm256_loadu_ps(pm + (int32_t)p01)); a1 = _mm256_add_ps(a1, _mm256_loadu_ps(pm + (int32_t)(p01 >> 32)));
+            a2 = _mm256_add_ps(a2, _mm256_loadu_ps(pm + (int32_t)p23)); a3 = _mm256_add_ps(a3, _mm256_loadu_ps(pm + (int32_t)(p23 >> 32)));
+            a4 = _mm256_add_ps(a4, _mm256_loadu_ps(pm + (int32_t)p45)); a5 = _mm256_add_ps(a5, _mm256_loadu_ps(pm + (int32_t)(p45 >> 32)));
+            a6 = _mm256_add_ps(a6, _mm256_loadu_ps(pm + (int32_t)p67)); a7 = _mm256_add_ps(a7, _mm256_loadu_ps(pm + (int32_t)(p67 >> 32)));
+            a8 = _mm256_add_ps(a8, _mm256_loadu_ps(pm + (int32_t)p89)); a9 = _mm256_add_ps(a9, _mm256_loadu_ps(pm + (int32_t)(p89 >> 32)));
+            aa = _mm256_add_ps(aa, _mm256_loadu_ps(pm + (int32_t)pab)); ab = _mm256_add_ps(ab, _mm256_loadu_ps(pm + (int32_t)(pab >> 32)));
+            ac = _mm256_add_ps(ac, _mm256_loadu_ps(pm + (int32_t)pcd)); ad = _mm256_add_ps(ad, _mm256_loadu_ps(pm + (int32_t)(pcd >> 32)));
+            ae = _mm256_add_ps(ae, _mm256_loadu_ps(pm + (int32_t)pef)); af = _mm256_add_ps(af, _mm256_loadu_ps(pm + (int32_t)(pef >> 32)));
+        }
+        _mm256_store_ps(ap + 0,   a0); _mm256_store_ps(ap + 8,   a1); _mm256_store_ps(ap + 16,  a2); _mm256_store_ps(ap + 24,  a3);
+        _mm256_store_ps(ap + 32,  a4); _mm256_store_ps(ap + 40,  a5); _mm256_store_ps(ap + 48,  a6); _mm256_store_ps(ap + 56,  a7);
+        _mm256_store_ps(ap + 64,  a8); _mm256_store_ps(ap + 72,  a9); _mm256_store_ps(ap + 80,  aa); _mm256_store_ps(ap + 88,  ab);
+        _mm256_store_ps(ap + 96,  ac); _mm256_store_ps(ap + 104, ad); _mm256_store_ps(ap + 112, ae); _mm256_store_ps(ap + 120, af);
+    }
+    if (r16n < r_cnt) {
+        fg_mc_r8_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                   t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                   r8_fi + r16n, b_dfd + r16n, b_dhfdd + r16n,
+                                   r8_fd + r16n, r8_hfdd + r16n, r_cnt - r16n, acc8 + r16n * 8, is_first);
+    }
+}
+
+/* 2-phase 16-wide AVX-512 microkernel for Path B r1 (singletons, all_q_eq == 1, bit-identical):
+ * replaces slow AVX2 vgatherdps with 16-wide Phase 1 + scalar-load gather Phase 2 (zero STLF stalls). */
+VN_T512 static __attribute__((noinline)) void fg_mc_r1_strip16_fast_x512(
+    const float *const *seg_pm, const float *seg_s1, const float *seg_s2,
+    const float *seg_base_f, const float *seg_guard,
+    const double *t_act, const double *u_act, const int64_t *pk_i64, const int64_t *seg_pk_base,
+    int32_t cnt_m, double inv_df, double ffq0, int bfmode,
+    const int32_t *r1_fi, const float *b_dfd, const float *b_dhfdd,
+    const double *r1_fd, const double *r1_hfdd, int32_t r_cnt, float *acc1, int is_first) {
+    union {
+        int32_t  i32[16][16];
+        uint64_t u64[16][8];
+    } ix_u __attribute__((aligned(64)));
+    const __m512i vabs = _mm512_set1_epi32(0x7FFFFFFF);
+    float g_min = seg_guard[0];
+    for (int32_t j = 1; j < cnt_m; j++) {
+        if (seg_guard[j] < g_min) g_min = seg_guard[j];
+    }
+    const __m512 vguard = _mm512_set1_ps(g_min);
+    const int32_t r16n = r_cnt & ~15;
+    for (int32_t r = 0; r < r16n; r += 16) {
+        __m512i vfi  = _mm512_loadu_si512((const void *)(r1_fi + r));
+        __m512  vdfd = _mm512_loadu_ps(b_dfd + r);
+        __m512  vdhf = (bfmode == 2) ? _mm512_loadu_ps(b_dhfdd + r) : _mm512_setzero_ps();
+        __mmask16 any_near = 0;
+        if (bfmode == 2) {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                y          = _mm512_fmadd_ps(vdhf, _mm512_set1_ps(seg_s2[j]), y);
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        } else {
+            for (int32_t j = 0; j < cnt_m; j++) {
+                __m512 y   = _mm512_fmadd_ps(vdfd, _mm512_set1_ps(seg_s1[j]), _mm512_set1_ps(seg_base_f[j]));
+                __m512 rn  = _mm512_roundscale_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m512 dst = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(_mm512_sub_ps(y, rn)), vabs));
+                any_near  |= _mm512_cmp_ps_mask(dst, vguard, _CMP_NLE_UQ);
+                _mm512_store_si512((void *)ix_u.i32[j], _mm512_add_epi32(vfi, _mm512_cvttps_epi32(rn)));
+            }
+        }
+        if (__builtin_expect(any_near != 0, 0)) {
+            fg_fixup_strip16_x512(ix_u.i32, cnt_m, vdfd, vdhf, bfmode,
+                                  seg_s1, seg_s2, seg_base_f, seg_guard,
+                                  r1_fi + r, r1_fd + r, r1_hfdd + r,
+                                  pk_i64, seg_pk_base, t_act, inv_df, u_act, ffq0);
+        }
+        __m512 s = is_first ? _mm512_setzero_ps() : _mm512_loadu_ps(acc1 + r);
+        for (int32_t j = 0; j < cnt_m; j++) {
+            s = _mm512_add_ps(s, vn_gather16_from_u64(seg_pm[j], ix_u.u64[j]));
+        }
+        _mm512_storeu_ps(acc1 + r, s);
+    }
+    if (r16n < r_cnt) {
+        fg_mc_r1_strip16_fast_avx2(seg_pm, seg_s1, seg_s2, seg_base_f, seg_guard,
+                                   t_act, u_act, pk_i64, seg_pk_base, cnt_m, inv_df, ffq0, bfmode,
+                                   r1_fi + r16n, b_dfd + r16n, b_dhfdd + r16n,
+                                   r1_fd + r16n, r1_hfdd + r16n, r_cnt - r16n, acc1 + r16n, is_first);
+    }
+}
+#endif
+
 /* Precompute per-segment centered-float fast-path metadata for one Path-B bucket.
  * Stores seg_base_f[m] = (float)(base_d - base_i_d) - 0.5f so round_nearest(y) == floor(x) and |y - rn(y)| == |frac(x) - 0.5|. */
 static void fg_bucket_prep_fast(
@@ -7152,7 +7866,7 @@ static int vn_mcfg_enabled(void) {
     return v;
 }
 
-/* 1 while vn_incoh_direct_list runs today's path for MCFG-DIRECT's residual list (or the self-check reference) */
+/* 1 while vn_incoh_direct_list runs the per-column path (multi-column residual list) (or the self-check reference) */
 static _Thread_local int vn_mcfg_off = 0;
 #ifdef VN_MCFG_SELFCHECK
 #include <stdio.h>
@@ -7173,7 +7887,7 @@ static inline int32_t mcfg_col_uni(const vn_col_lookup *lk, double fd_loc, int *
     return ci;
 }
 
-/* Fused single- and multi-column FFT-grid list path (MCFG-DIRECT, EXACT).
+/* Fused single- and multi-column FFT-grid list path (EXACT).
  * When lk == NULL (sp->n_col == 1): single-column path unchanged.
  * When lk != NULL (sp->n_col > 1): evaluates mcfg_col_uni once per unique (fd, fdd) class inside Pass 0+1, runs
  * all constant-column classes in ONE fg_incoh_direct_list call (grouping buckets/blocks by column with zero per-column
@@ -7197,6 +7911,24 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
             const double t = sp->t_mid[act_s[m]];
             if (!isfinite(t)) return VN_ENOTIMPL;
             if (m > 0 && !(t >= sp->t_mid[act_s[m - 1]])) return VN_ENOTIMPL;
+        }
+        /* Fast O(1) sample check: bail out before Pass 0+1 hash grouping when >50% of templates change fd-column
+         * across [mcol_t0, mcol_t1] (e.g. a3star multi-column child batches, which otherwise waste Pass 0+1 before
+         * hitting the n_res * 2 > n check below). Exact: fallback path computes the identical statistic. */
+        if (n >= 256) {
+            const int64_t step = n >> 8;   /* up to ~256 evenly spaced samples */
+            int32_t s_tot = 0, s_res = 0;
+            for (int64_t i = 0; i < n; i += step) {
+                double fdc = tpl->lam[1][i], fddc = tpl->lam[2][i];
+                if (!isfinite(fdc) || !isfinite(fddc)) return VN_ENOTIMPL;
+                int ok = 1;
+                int32_t c0 = mcfg_col_uni(lk, fdc + fddc * mcol_t0, &ok);
+                int32_t c1 = mcfg_col_uni(lk, fdc + fddc * mcol_t1, &ok);
+                if (!ok) return VN_ENOTIMPL;
+                if (c0 != c1) s_res++;
+                s_tot++;
+            }
+            if (s_res * 2 > s_tot) return VN_ENOTIMPL;
         }
     }
     const double *f_arr = tpl->lam[0];
@@ -7405,6 +8137,10 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                     if (fdd_b != 0ULL) all_fdd_zero = 0;
                 } else {
                     n_res++;
+                    if (n_res * 2 > n) {
+                        for (int32_t c = 0; c < n_cls; c++) ht[touched[c]].cid = -1;
+                        return VN_ENOTIMPL;
+                    }
                 }
                 if (__builtin_expect((size_t)n_cls * 2u >= H, 0)) {
                     for (int32_t c = 0; c < n_cls; c++) ht[touched[c]].cid = -1;
@@ -7436,7 +8172,13 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
             if (st->fd_bits == fd_b && st->fdd_bits == fdd_b) {
                 cid = cur;
                 cls_cnt[cid]++;
-                if (is_mcol && cls_col[cid] < 0) n_res++;
+                if (is_mcol && cls_col[cid] < 0) {
+                    n_res++;
+                    if (n_res * 2 > n) {
+                        for (int32_t c = 0; c < n_cls; c++) ht[touched[c]].cid = -1;
+                        return VN_ENOTIMPL;
+                    }
+                }
                 break;
             }
             slot = (slot + 1u) & mask;
@@ -8223,7 +8965,7 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
             }
         }
 
-        /* Smart 2D (fd, fdd) bucketing (zero memcpy via pointer swap); multi-column (MCFG-DIRECT) groups by column
+        /* Smart 2D (fd, fdd) bucketing (zero memcpy via pointer swap); multi-column groups by column
          * directly inside the same single pass so each bucket has one constant column with zero re-entry. */
         #define FG_MC_MAXB  128
         #define FG_MC_STRIP 16
@@ -8850,6 +9592,9 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
 
         int n_thr = max_threads;
         if (n_thr > 1 && (n_r8 + n_r4 + n_r1) < 512) n_thr = 1;
+#if VN_ID_AVX512
+        const int use_fg512 = use_avx2 && vn_id_avx512_enabled();
+#endif
 
         /* Persistent per-worker scratch buffers (eliminates per-batch malloc/aligned_alloc/free!). */
         if (n_r4 > 0) {
@@ -8955,6 +9700,16 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                 int32_t cnt_m = m1 - m;
                                 for (int32_t off = 0; off < bcnt; off += FG_MC_RBLK) {
                                     int32_t r_cnt = (bcnt - off < FG_MC_RBLK) ? (bcnt - off) : FG_MC_RBLK;
+#if VN_ID_AVX512
+                                    (use_fg512 ? fg_mc_r4_strip16_fast_x512 : fg_mc_r4_strip16_fast_avx2)(
+                                        seg_pm + m, seg_s1 + m, seg_s2 + m,
+                                        seg_base_f + m, seg_guard + m,
+                                        t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
+                                        cnt_m, inv_df, ffq0, bfmode,
+                                        p_r4_fi + blo + off, b_dfd + off, b_dhfdd + off,
+                                        p_r4_fd + blo + off, p_r4_hfdd + blo + off,
+                                        r_cnt, w_acc + off * 4, m == 0);
+#else
                                     fg_mc_r4_strip16_fast_avx2(seg_pm + m, seg_s1 + m, seg_s2 + m,
                                                                seg_base_f + m, seg_guard + m,
                                                                t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
@@ -8962,6 +9717,7 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                                                p_r4_fi + blo + off, b_dfd + off, b_dhfdd + off,
                                                                p_r4_fd + blo + off, p_r4_hfdd + blo + off,
                                                                r_cnt, w_acc + off * 4, m == 0);
+#endif
                                 }
                                 m = m1;
                             } else {
@@ -9096,6 +9852,16 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                 int32_t cnt_m = m1 - m;
                                 for (int32_t off = 0; off < bcnt; off += FG_MC_RBLK) {
                                     int32_t r_cnt = (bcnt - off < FG_MC_RBLK) ? (bcnt - off) : FG_MC_RBLK;
+#if VN_ID_AVX512
+                                    (use_fg512 ? fg_mc_r8_strip16_fast_x512 : fg_mc_r8_strip16_fast_avx2)(
+                                        seg_pm + m, seg_s1 + m, seg_s2 + m,
+                                        seg_base_f + m, seg_guard + m,
+                                        t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
+                                        cnt_m, inv_df, ffq0, bfmode,
+                                        p_r8_fi + blo + off, b_dfd + off, b_dhfdd + off,
+                                        p_r8_fd + blo + off, p_r8_hfdd + blo + off,
+                                        r_cnt, w8_acc + off * 8, m == 0);
+#else
                                     fg_mc_r8_strip16_fast_avx2(seg_pm + m, seg_s1 + m, seg_s2 + m,
                                                                seg_base_f + m, seg_guard + m,
                                                                t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
@@ -9103,6 +9869,7 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                                                p_r8_fi + blo + off, b_dfd + off, b_dhfdd + off,
                                                                p_r8_fd + blo + off, p_r8_hfdd + blo + off,
                                                                r_cnt, w8_acc + off * 8, m == 0);
+#endif
                                 }
                                 m = m1;
                             } else {
@@ -9238,6 +10005,16 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                     int32_t cnt_m = m1 - m;
                                     for (int32_t off = 0; off < bcnt; off += FG_MC_RBLK) {
                                         int32_t r_cnt = (bcnt - off < FG_MC_RBLK) ? (bcnt - off) : FG_MC_RBLK;
+#if VN_ID_AVX512
+                                        (use_fg512 ? fg_mc_r1_strip16_fast_x512 : fg_mc_r1_strip16_fast_avx2)(
+                                            seg_pm + m, seg_s1 + m, seg_s2 + m,
+                                            seg_base_f + m, seg_guard + m,
+                                            t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
+                                            cnt_m, inv_df, ffq0, bfmode,
+                                            p_r1_fi + blo + off, b_dfd + off, b_dhfdd + off,
+                                            p_r1_fd + blo + off, p_r1_hfdd + blo + off,
+                                            r_cnt, w1_acc + off, m == 0);
+#else
                                         fg_mc_r1_strip16_fast_avx2(seg_pm + m, seg_s1 + m, seg_s2 + m,
                                                                    seg_base_f + m, seg_guard + m,
                                                                    t_act + m, u_act + m, pk_i64 + m, seg_pk_base + m,
@@ -9245,6 +10022,7 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
                                                                    p_r1_fi + blo + off, b_dfd + off, b_dhfdd + off,
                                                                    p_r1_fd + blo + off, p_r1_hfdd + blo + off,
                                                                    r_cnt, w1_acc + off, m == 0);
+#endif
                                     }
                                     m = m1;
                                 } else {
@@ -9376,7 +10154,7 @@ static __attribute__((noinline)) vn_status fg_incoh_direct_list(const vn_combine
     return VN_OK;
 }
 
-    /* MCFG-DIRECT: fused directly into fg_incoh_direct_list above (zero per-column re-entry or pre/post scatter). */
+    /* Multi-column: fused directly into fg_incoh_direct_list above (zero per-column re-entry or pre/post scatter). */
 
 vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra *sp, const vn_templates *tpl,
                                float *stat, vn_counters *cnt) {
@@ -9446,7 +10224,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                 for (int32_t m = 0; m < M_act; m++) {
                     int32_t s = act_s[m];
                     double t = sp->t_mid[s];
-                    int32_t ci = vn_col_lookup_find(&col_lk, fd + fdd * t, fdd);
+                    int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fd + fdd * t, fdd);
                     double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                     int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                     double nu = f + fd * t + 0.5 * fdd * t * t;
@@ -9493,8 +10271,8 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
             }
         }
     }
-    /* MCFG-DIRECT: fused multi-column FFT-grid list path (one call across all columns + residual list). */
-    if (sp->n_col > 1 && tpl->n >= 8 && !vn_mcfg_off && vn_mcfg_enabled()) {
+    /* Fused multi-column FFT-grid list path (one call across all columns + residual list). */
+    if (sp->n_col > 1 && !sp->col_fd_u && tpl->n >= 8 && !vn_mcfg_off && vn_mcfg_enabled()) {
         int multi = 0;
         for (int64_t i = 1; i < tpl->n; i++) {
             if (tpl->lam[1][i] != fd0 || tpl->lam[2][i] != fdd0) {
@@ -9567,9 +10345,10 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
             double *t_act = (double *)malloc((size_t)M_act * sizeof(double));
             double *t_half = (double *)malloc((size_t)M_act * sizeof(double));
             double *u_act = (double *)malloc((size_t)M_act * sizeof(double));
+            double *fd0_act = (double *)malloc((size_t)M_act * sizeof(double));
             int32_t *pk_act = (int32_t *)malloc((size_t)M_act * sizeof(int32_t));
             uint8_t *seg_inb = (uint8_t *)malloc((size_t)M_act * sizeof(uint8_t));
-            if (seg_ptrs && t_act && t_half && u_act && pk_act && seg_inb) {
+            if (seg_ptrs && t_act && t_half && u_act && fd0_act && pk_act && seg_inb) {
                 int all_u_zero = 1;
                 int all_i32_ok = 1;
                 int64_t fi_min = (int64_t)floor(fmin_d * inv_df);
@@ -9594,6 +10373,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                     t_act[m] = t;
                     t_half[m] = 0.5 * t;
                     u_act[m] = u_s;
+                    fd0_act[m] = col_lk.fd0 + (sp->col_fd_u ? sp->col_fd_u[s] * sp->col_dfd : 0.0);
                     pk_act[m] = (int32_t)pk;
                     seg_inb[m] = (uint8_t)(idx_lo >= 2 && idx_hi <= row_len - 3);
                 }
@@ -9690,6 +10470,10 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                 for (int64_t ch0 = i_lo; ch0 < i_hi; ch0 += MC_CH_SZ) {
                                     int64_t ch1 = (ch0 + MC_CH_SZ < i_hi) ? (ch0 + MC_CH_SZ) : i_hi;
                                     int64_t cn = ch1 - ch0;
+#if VN_ID_AVX512
+                                    if (use_ldg == 2) mc_split_f_chunk_x512(f_src + ch0, cn, inv_df, fi_raw, fq_raw);
+                                    else
+#endif
                                     mc_split_f_chunk_avx2(f_src + ch0, cn, inv_df, fi_raw, fq_raw);
 
                                     /* O(cn) L2-resident compact 32-bit tagged hash-table grouping (256 KB max). */
@@ -9705,6 +10489,14 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                     if (cls_ok) {
                                         memset(ht_slot, 0, (size_t)H * sizeof(uint32_t));
                                         for (int64_t k = 0; k < cn; k++) {
+                                            if (k + 12 < cn) {
+                                                uint64_t p1 = 0, p2 = 0;
+                                                memcpy(&p1, fd_ch + k + 12, 8);
+                                                memcpy(&p2, fdd_ch + k + 12, 8);
+                                                uint64_t phv = (p1 * 0x9E3779B97F4A7C15ull) ^ (p2 * 0xBF58476D1CE4E5B9ull);
+                                                phv ^= phv >> 33;
+                                                __builtin_prefetch(&ht_slot[(uint32_t)phv & hmask], 0, 1);
+                                            }
                                             uint64_t u1 = 0, u2 = 0;
                                             memcpy(&u1, fd_ch + k, 8);
                                             memcpy(&u2, fdd_ch + k, 8);
@@ -9744,24 +10536,54 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                         int32_t boff[513];
                                         double b_fdmin[512], b_fdmax[512], b_fddmin[512], b_fddmax[512];
                                         if (n_col > 1 && fdmax_d > fdmin_d && n_cls >= 64) {
+                                            /* Keep chunk L2-resident (32K) and <= 64 buckets for dense 16-class groups,
+                                             * while balancing (B_fd, B_fdd) when n_col * B_fdd > 64 instead of collapsing
+                                             * B_fdd to 1 (which otherwise sweeps all n_col columns at outer segments). */
                                             const int32_t MC_BMAX = 64;
+                                            const double abs_inv_dfd = fabs(inv_dfd);
+                                            const double fdd_cols = (fddmax_d > fddmin_d && t_abs_max > 0.0)
+                                                ? ((fddmax_d - fddmin_d) * t_abs_max * abs_inv_dfd) : 0.0;
                                             int32_t B_fdd = 1;
-                                            if (fddmax_d > fddmin_d && t_abs_max > 0.0) {
-                                                double fdd_cols = (fddmax_d - fddmin_d) * t_abs_max * inv_dfd;
-                                                B_fdd = (int32_t)ceil(fdd_cols * 1.5);
-                                                if (B_fdd < 1) B_fdd = 1;
-                                                if (B_fdd > 8) B_fdd = 8;
+                                            if (fdd_cols > 0.0 && isfinite(fdd_cols)) {
+                                                double bfdd_d = ceil(fdd_cols * 1.5);
+                                                B_fdd = (bfdd_d >= 16.0) ? 16 : ((bfdd_d < 1.0) ? 1 : (int32_t)bfdd_d);
                                             }
                                             int32_t fd_mult = 2;
-                                            if (n_col * 2 * B_fdd > MC_BMAX) fd_mult = 1;
+                                            if ((int64_t)n_col * 2 * B_fdd > MC_BMAX) fd_mult = 1;
                                             int32_t B_fd = n_col * fd_mult;
                                             int use_col_align = 1;
-                                            if (B_fd * B_fdd > MC_BMAX) {
-                                                B_fdd = MC_BMAX / B_fd;
-                                                if (B_fdd < 1) { B_fdd = 1; B_fd = MC_BMAX; use_col_align = 0; }
+                                            if ((int64_t)B_fd * B_fdd > MC_BMAX) {
+                                                const double fd_cols = (fdmax_d - fdmin_d) * abs_inv_dfd;
+                                                const double fdd_half = 0.5 * fdd_cols;
+                                                if (fdd_half > 0.5 && isfinite(fdd_half) && isfinite(fd_cols) && fddmax_d > fddmin_d) {
+                                                    double fc = (fd_cols > 1.0) ? fd_cols : 1.0;
+                                                    double b_fd_d = sqrt((double)MC_BMAX * fc / fdd_half);
+                                                    int32_t b_fd = (b_fd_d >= (double)MC_BMAX) ? MC_BMAX : (int32_t)lrint(b_fd_d);
+                                                    if (b_fd < 1) b_fd = 1;
+                                                    if (b_fd > n_col) b_fd = n_col;
+                                                    int32_t b_fdd = MC_BMAX / b_fd;
+                                                    if (b_fdd < 1) b_fdd = 1;
+                                                    double fdd_cap_d = ceil(fdd_cols * 1.5);
+                                                    int32_t fdd_cap = (fdd_cap_d >= (double)MC_BMAX) ? MC_BMAX : ((fdd_cap_d < 1.0) ? 1 : (int32_t)fdd_cap_d);
+                                                    if (b_fdd > fdd_cap) {
+                                                        b_fdd = fdd_cap;
+                                                        b_fd = MC_BMAX / b_fdd;
+                                                        if (b_fd > n_col) b_fd = n_col;
+                                                        if (b_fd < 1) b_fd = 1;
+                                                    }
+                                                    B_fd = b_fd;
+                                                    B_fdd = b_fdd;
+                                                    fd_mult = 1;
+                                                    use_col_align = (B_fd == n_col);
+                                                } else {
+                                                    B_fdd = 1;
+                                                    B_fd = (n_col < MC_BMAX) ? n_col : MC_BMAX;
+                                                    fd_mult = 1;
+                                                    use_col_align = (B_fd == n_col);
+                                                }
                                             }
                                             B = B_fd * B_fdd;
-                                            const double inv_bfd = (double)(B_fd - 1) / (fdmax_d - fdmin_d);
+                                            const double inv_bfd = (B_fd > 1) ? ((double)(B_fd - 1) / (fdmax_d - fdmin_d)) : 0.0;
                                             const double inv_bfdd = (B_fdd > 1) ? ((double)(B_fdd - 1) / (fddmax_d - fddmin_d)) : 0.0;
                                             int32_t bcnt[512];
                                             memset(bcnt, 0, (size_t)B * sizeof(int32_t));
@@ -9894,9 +10716,9 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                     double t = t_act[m];
                                                     double fds_lo = fd_lo + (t >= 0.0 ? fdd_lo * t : fdd_hi * t);
                                                     double fds_hi = fd_hi + (t >= 0.0 ? fdd_hi * t : fdd_lo * t);
-                                                    double u_lo = (fds_lo - fd0_lk) * inv_dfd + 0.5;
-                                                    double u_hi = (fds_hi - fd0_lk) * inv_dfd + 0.5;
-                                                    if (u_lo > u_hi) { double u_sw = u_lo; u_lo = u_hi; u_hi = u_sw; }   /* MCFG: column spacing < 0 */
+                                                    double u_lo = (fds_lo - fd0_act[m]) * inv_dfd + 0.5;
+                                                    double u_hi = (fds_hi - fd0_act[m]) * inv_dfd + 0.5;
+                                                    if (u_lo > u_hi) { double u_sw = u_lo; u_lo = u_hi; u_hi = u_sw; }   /* column spacing < 0 */
                                                     double eps = 1.0e-9 * (fabs(u_lo) + fabs(u_hi) + 1.0);
                                                     int32_t ci_lo = mc_col_clamp_1d(u_lo - eps, n_col);
                                                     int32_t ci_hi = mc_col_clamp_1d(u_hi + eps, n_col);
@@ -9926,7 +10748,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 if (n_grp[4] > 0) {
                                                     (use_ldg == 2 ? incoh_list_cls4_strip_x16 : use_ldg ? incoh_list_cls4_strip_ldg : incoh_list_cls4_strip_avx2)(
                                                         b_ptrs, t_act, t_half, u_act, pk_act, seg_inb, b_const_ci, m0, m1,
-                                                        n_col, stride_i32, row_len, inv_df, fd0_lk, inv_dfd,
+                                                        n_col, stride_i32, row_len, inv_df, fd0_act, inv_dfd,
                                                         all_u_zero, is_const, col_inb_run,
                                                         g_fd + grp_off[4] * 8, g_fdd + grp_off[4] * 8,
                                                         g_fi + tpl_off[4], g_fq + tpl_off[4],
@@ -9935,7 +10757,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 if (n_grp[3] > 0) {
                                                     (use_ldg == 2 ? incoh_list_cls3_strip_x16 : use_ldg ? incoh_list_cls3_strip_ldg : incoh_list_cls3_strip_avx2)(
                                                         b_ptrs, t_act, t_half, u_act, pk_act, seg_inb, b_const_ci, m0, m1,
-                                                        n_col, stride_i32, row_len, inv_df, fd0_lk, inv_dfd,
+                                                        n_col, stride_i32, row_len, inv_df, fd0_act, inv_dfd,
                                                         all_u_zero, is_const, col_inb_run,
                                                         g_fd + grp_off[3] * 8, g_fdd + grp_off[3] * 8,
                                                         g_fi + tpl_off[3], g_fq + tpl_off[3],
@@ -9944,7 +10766,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 if (n_grp[2] > 0) {
                                                     (use_ldg == 2 ? incoh_list_cls2_strip_x16 : use_ldg ? incoh_list_cls2_strip_ldg : incoh_list_cls2_strip_avx2)(
                                                         b_ptrs, t_act, t_half, u_act, pk_act, seg_inb, b_const_ci, m0, m1,
-                                                        n_col, stride_i32, row_len, inv_df, fd0_lk, inv_dfd,
+                                                        n_col, stride_i32, row_len, inv_df, fd0_act, inv_dfd,
                                                         all_u_zero, is_const, col_inb_run,
                                                         g_fd + grp_off[2] * 8, g_fdd + grp_off[2] * 8,
                                                         g_fi + tpl_off[2], g_fq + tpl_off[2],
@@ -9953,7 +10775,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 if (n_grp[1] > 0) {
                                                     (use_ldg == 2 ? incoh_list_cls1_strip_x16 : use_ldg ? incoh_list_cls1_strip_ldg : incoh_list_cls1_strip_avx2)(
                                                         b_ptrs, t_act, t_half, u_act, pk_act, seg_inb, b_const_ci, m0, m1,
-                                                        n_col, stride_i32, row_len, inv_df, fd0_lk, inv_dfd,
+                                                        n_col, stride_i32, row_len, inv_df, fd0_act, inv_dfd,
                                                         all_u_zero, is_const, col_inb_run,
                                                         g_fd + grp_off[1] * 8, g_fdd + grp_off[1] * 8,
                                                         g_fi + tpl_off[1], g_fq + tpl_off[1],
@@ -10037,9 +10859,9 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 double t = t_act[m];
                                                 double fds_lo = fd_lo + (t >= 0.0 ? fdd_lo * t : fdd_hi * t);
                                                 double fds_hi = fd_hi + (t >= 0.0 ? fdd_hi * t : fdd_lo * t);
-                                                double u_lo = (fds_lo - fd0_lk) * inv_dfd + 0.5;
-                                                double u_hi = (fds_hi - fd0_lk) * inv_dfd + 0.5;
-                                                if (u_lo > u_hi) { double u_sw = u_lo; u_lo = u_hi; u_hi = u_sw; }   /* MCFG: column spacing < 0 */
+                                                double u_lo = (fds_lo - fd0_act[m]) * inv_dfd + 0.5;
+                                                double u_hi = (fds_hi - fd0_act[m]) * inv_dfd + 0.5;
+                                                if (u_lo > u_hi) { double u_sw = u_lo; u_lo = u_hi; u_hi = u_sw; }   /* column spacing < 0 */
                                                 double eps = 1.0e-9 * (fabs(u_lo) + fabs(u_hi) + 1.0);
                                                 int32_t ci_lo = mc_col_clamp_1d(u_lo - eps, n_col);
                                                 int32_t ci_hi = mc_col_clamp_1d(u_hi + eps, n_col);
@@ -10062,7 +10884,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                     incoh_list_multiclass_strip_avx2(
                                                         b_ptrs, t_act, t_half, u_act, pk_act, seg_inb, m0, m1,
                                                         n_col, stride_i32, row_len, inv_df,
-                                                        fd0_lk, inv_dfd, all_u_zero, is_const,
+                                                        fd0_act, inv_dfd, all_u_zero, is_const,
                                                         fi_b, fq_b, fd_b, fdd_b, t0, t1, stat_b, m0 == 0);
                                                 }
                                                 m0 = m1;
@@ -10078,7 +10900,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                                                 incoh_list_multiclass_strip_avx2(
                                                     seg_ptrs, t_act, t_half, u_act, pk_act, seg_inb, m0, m1,
                                                     n_col, stride_i32, row_len, inv_df,
-                                                    fd0_lk, inv_dfd, all_u_zero, (n_col == 1),
+                                                    fd0_act, inv_dfd, all_u_zero, (n_col == 1),
                                                     fi_raw, fq_raw, fd_src + ch0, fdd_src + ch0,
                                                     t0, t1, stat + ch0, m0 == 0);
                                             }
@@ -10089,7 +10911,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                         }
                     }
                     if (!mc_oom) {
-                        free(seg_ptrs); free(t_act); free(t_half); free(u_act); free(pk_act); free(seg_inb);
+                        free(seg_ptrs); free(t_act); free(t_half); free(u_act); free(fd0_act); free(pk_act); free(seg_inb);
                         free(act_s);
                         vn_count(cnt, VN_U_TEMPLATE, (uint64_t)tpl->n);
                         vn_count(cnt, VN_U_SUM_TERM, (uint64_t)tpl->n * (uint64_t)M_act);
@@ -10097,7 +10919,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                     }
                 }
             }
-            free(seg_ptrs); free(t_act); free(t_half); free(u_act); free(pk_act); free(seg_inb);
+            free(seg_ptrs); free(t_act); free(t_half); free(u_act); free(fd0_act); free(pk_act); free(seg_inb);
         }
 #endif
         /* Exact scalar fallback for many-class lists using split/carry bin arithmetic (matches class-batched & GPU). */
@@ -10114,7 +10936,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                 for (int32_t m = 0; m < M_act; m++) {
                     int32_t s = act_s[m];
                     double t = sp->t_mid[s];
-                    int32_t ci = vn_col_lookup_find(&col_lk, fd + fdd * t, fdd);
+                    int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fd + fdd * t, fdd);
                     double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                     int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                     double db = (fd * t + 0.5 * fdd * t * t) * inv_df - u_s + 0.5;
@@ -10159,7 +10981,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                 for (int32_t m = 0; m < M_act; m++) {
                     int32_t s = act_s[m];
                     double t = sp->t_mid[s];
-                    int32_t ci = vn_col_lookup_find(&col_lk, fd0 + fdd0 * t, fdd0);
+                    int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fd0 + fdd0 * t, fdd0);
                     double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                     int64_t k0s = sp->k0 ? sp->k0[s] : 0;
                     double db = (fd0 * t + 0.5 * fdd0 * t * t) * inv_df - u_s + 0.5;
@@ -10370,7 +11192,7 @@ vn_status vn_incoh_direct_list(const vn_combine_spec *spec, const vn_segspectra 
                     for (int32_t m = 0; m < M_act; m++) {
                         int32_t s = act_s[m];
                         double t = sp->t_mid[s];
-                        int32_t ci = vn_col_lookup_find(&col_lk, fd + fdd * t, fdd);
+                        int32_t ci = vn_col_lookup_find_seg(&col_lk, s, fd + fdd * t, fdd);
                         double u_s = sp->subbin_u ? sp->subbin_u[s] : 0.0;
                         double db = (fd * t + 0.5 * fdd * t * t) * inv_df - u_s + 0.5;
                         double di = floor(db);

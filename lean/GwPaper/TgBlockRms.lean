@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: RMS of the block-midpoint phase error (AZF Lemma Z2, continuous model)
 
 Sub-part Tg (group Ct), package `TgBlockRms`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma Z2: `sigma_b <= 2 pi Delta f h_b/sqrt 12 + pi |Delta fd| h_b^2/sqrt 180`.
+Source: the R9 FDMT / coherent-block notes, Lemma Z2: `sigma_b <= 2 pi Delta f h_b/sqrt 12 + pi |Delta fd| h_b^2/sqrt 180`.
 
 ## Statement
 On a block of length `h > 0` (time `τ ∈ [-h/2, h/2]` from the block midpoint) the phase error

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* K3 MTFSEG edge-case unit tests: COH_SEGCOMB/rec fftgrid class-factored path on GAPPED data (inactive segments).
+/* mtf segment edge-case unit tests: COH_SEGCOMB/rec fftgrid class-factored path on GAPPED data (inactive segments).
  *   - geometry of the mtf / N3 stage-2 merges: n_col = 1, P = 8, Mode 2, fftgrid classes of 16..19 frequencies spaced
  *     0.0137 bins (sub-groups straddle 0/1/2 bin edges), G = 58, 64, 65, 73, 128 (single and multi-strip 64 + r);
  *   - inactive patterns: scattered, first / last segment of a block, strip boundary (j = 63, 64), runs, whole block

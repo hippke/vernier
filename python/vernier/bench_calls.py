@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Kernel call lists of a plan (PANEL): the (kernel, variant, shape, units) groups a design executes.
+"""Kernel call lists of a plan: the (kernel, variant, shape, units) groups a design executes.
 
 A design's wall time is modelled as sum over groups of units(group) x ns_per_unit(kernel, variant, impl, shape).
 Units are those of the planner's analytical twin (planner_shapes.estimate_plan_units, the same counts the planner's
@@ -79,6 +79,13 @@ def tile_band_hz(plan):
         return None
 
 
+def _keep_share(sp, n_seg, n_det):
+    """Share of a provider's (segment, detector) terms that a keep_mask keeps (1 without a mask, exactly)."""
+    if not sp.get("keep_mask"):
+        return 1
+    return _shapes.keep_terms(sp, n_seg, n_det) / float(n_seg * n_det)
+
+
 def kernel_calls(plan, ref=None, device=DEFAULT_DEVICE, band_hz=None):
     """Groups of kernel work of a vernier-plan/1 design (ref: the plan file, recorded as the probes' source for
     stages whose bank the probe realises from the plan itself, e.g. A3* lattices).
@@ -124,7 +131,8 @@ def kernel_calls(plan, ref=None, device=DEFAULT_DEVICE, band_hz=None):
             {"emit": sp["emit"], "T_seg": _r(sp["T_seg"]), "P": int(sp["P"]), "tile_df_hz": _r(band),
              "fs_over_band": _r(fs_ratio), "n_col_fd": int(cols.get("fd", 1)), "n_col_fdd": int(cols.get("fdd", 1)),
              "subbin": sp.get("subbin_shift", "none"), "sc_R": int(sp.get("sc_R", 0)), "n_det": n_det},
-            {"seg_col": float(n_tiles) * n_seg * n_col}, provider=sp["id"], impl=sp.get("impl", DEFAULT_IMPL))
+            {"seg_col": float(n_tiles) * n_seg * n_col * _keep_share(sp, n_seg, n_det)}, provider=sp["id"],
+            impl=sp.get("impl", DEFAULT_IMPL))
 
     # stages
     for st, ps in zip(plan["stages"], est["per_stage"]):

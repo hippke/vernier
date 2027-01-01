@@ -103,6 +103,13 @@ class _VnSpectraSpec(ctypes.Structure):
         ("read_factor", ctypes.c_double),
         ("phase64", ctypes.c_int32),
         ("impl", ctypes.c_int32),
+        ("min_valid_frac", ctypes.c_double),   # ABI 4 (full struct: the C side reads these fields)
+        ("antenna", ctypes.c_int32),           # ABI 5 detector combination
+        ("keep_n", ctypes.c_int32),            # ABI 5 additive keep mask
+        ("keep_mask", ctypes.POINTER(ctypes.c_int32)),
+        ("weight_n", ctypes.c_int32),          # ABI 5 additive per-term weights
+        ("term_weight", ctypes.POINTER(ctypes.c_float)),
+        ("col_shift", ctypes.c_int32),         # ABI 5 additive per-segment fd-column shift
     ]
 
 
@@ -163,6 +170,8 @@ class _VnSegspectra(ctypes.Structure):
         ("k0", ctypes.c_void_p),
         ("seg_active", ctypes.c_void_p),
         ("data", ctypes.c_void_p),
+        ("col_fd_u", ctypes.c_void_p),
+        ("col_dfd", ctypes.c_double),
     ]
 
 
@@ -670,6 +679,151 @@ def test_null_ks_with_gaps(libs):
     check_law(pf[:, ::12].ravel(), stats.chi2(4), "fstat_seg_gapped_chi2_4")
 
 
+# -------------------------------------------------------------------------------------------------- 4b. antenna 'ab' (2-dof)
+def _ab_data(rng_np, n_seg, Nseg, gaps=True):
+    Ntot = n_seg * Nseg
+    mask = np.ones((2, Ntot), dtype=bool)
+    if gaps:
+        for d in range(2):
+            for blk in range(0, Ntot, 64):
+                if rng_np.random() < 0.25:
+                    mask[d, blk:blk + 64] = False
+    t = np.arange(Ntot, dtype=np.float64)
+    w = np.zeros((2, 2, Ntot), dtype=np.float32)
+    for d in range(2):
+        w[d, 0] = np.where(mask[d], 0.7 * np.cos(2 * np.pi * t / 3000.0 + d * 0.3) + 0.2, 0.0)
+        w[d, 1] = np.where(mask[d], 0.6 * np.sin(2 * np.pi * t / 3000.0 + d * 0.3) - 0.1, 0.0)
+    z = ((rng_np.standard_normal((2, 1, Ntot)) + 1j * rng_np.standard_normal((2, 1, Ntot))) / math.sqrt(2)).astype(np.complex64)
+    z[0, 0, ~mask[0]] = 0.0
+    z[1, 0, ~mask[1]] = 0.0
+    return z, w, mask
+
+
+def _ab_project_ref(z, w, mask, n_seg, Nseg):
+    """numpy reference of spectra.c project_ab: (y [1, 1, n], valid [1, n])."""
+    Ntot = n_seg * Nseg
+    y = np.zeros((1, 1, Ntot), dtype=np.complex64)
+    v = np.zeros((1, Ntot), dtype=bool)
+    for s in range(n_seg):
+        sl = slice(s * Nseg, (s + 1) * Nseg)
+        A = B = C = 0.0
+        for d in range(2):
+            m = mask[d, sl]
+            wa, wb = w[d, 0, sl].astype(np.float64)[m], w[d, 1, sl].astype(np.float64)[m]
+            A += wa @ wa
+            B += wb @ wb
+            C += wa @ wb
+        th = 0.5 * math.atan2(2 * C, A - B)
+        u0, u1 = math.cos(th), math.sin(th)
+        p = np.zeros(Nseg)
+        acc = np.zeros(Nseg, dtype=np.complex128)
+        for d in range(2):
+            m = mask[d, sl]
+            wx = np.where(m, u0 * w[d, 0, sl].astype(np.float64) + u1 * w[d, 1, sl].astype(np.float64), 0.0)
+            p += wx * wx
+            acc += wx * z[d, 0, sl].astype(np.complex128)
+        ok = p > 1e-30
+        y[0, 0, sl][ok] = (acc[ok] / np.sqrt(p[ok])).astype(np.complex64)
+        v[0, sl] = ok
+    return y, v
+
+
+@pytest.mark.parametrize("kind_c", [VN_SPEC_FFT_SEG, VN_SPEC_SC_A])
+def test_antenna_ab_projection_and_null(libs, kind_c):
+    """antenna 'ab' == the per-detector provider on the numpy-projected single series (bit-level up to fp32 rounding),
+    and the gapped null law is chi2_2 per segment (Exp(1) after x 1/2)."""
+    lib_avx2, _ = libs
+    n_seg, Nseg = 24, 1024
+    z, w, mask = _ab_data(np.random.default_rng(77), n_seg, Nseg)
+    bs2, _k2 = _make_bs_arrays(z, weight=w, valid_mask=mask, dt=1.0, f_het=200.0)
+    y, vy = _ab_project_ref(z, w, mask, n_seg, Nseg)
+    bs1, _k1 = _make_bs_arrays(y, valid_mask=vy, dt=1.0, f_het=200.0)
+    tile = _VnTileGeom()
+    tile.f[:] = (199.6, 200.4)
+    tile.fd[:] = (-3.0 / (Nseg * Nseg), 0.0)
+    tile.fdd[:] = (0.0, 0.0)
+    tile.f_c = 200.0
+    sp = _VnSpectraSpec()
+    sp.kind = kind_c
+    sp.emit = VN_EMIT_POWER
+    sp.T_seg = float(Nseg)
+    sp.n_seg = n_seg
+    sp.segments.kind = VN_SEGSEL_ALL
+    sp.segments.count = n_seg
+    sp.P = 1
+    sp.n_col_fd = 2 if kind_c == VN_SPEC_SC_A else 1
+    sp.n_col_fdd = 1
+    sp.pad_bins = 2
+    ref, _, fft_ref, _ = _run_c(lib_avx2, sp, bs1, tile)
+    sp.antenna = 1
+    got, _, fft_ab, _ = _run_c(lib_avx2, sp, bs2, tile)
+    assert fft_ab == fft_ref                         # one FFT per segment (the projected series)
+    a = got["data"][:, :, got["pad_bins"]:got["pad_bins"] + got["n_bins"]]
+    b = ref["data"][:, :, ref["pad_bins"]:ref["pad_bins"] + ref["n_bins"]]
+    assert np.max(np.abs(a - b)) <= 1e-4 * np.mean(b)
+    x = a[:, 0, ::(16 if kind_c == VN_SPEC_SC_A else 10)].ravel() * 0.5
+    p = float(stats.kstest(x, stats.expon().cdf).pvalue)
+    assert p > 0.01 and abs(x.mean() - 1.0) < 4.0 / math.sqrt(x.size), (p, x.mean())
+
+
+def test_antenna_ab_plan_rules():
+    """Plan rules: antenna 'ab' only on fft_seg / sc_a power providers, stage dof = 2 N, no adapt_dof; twins count
+    one FFT per segment and dof 2 N."""
+    from vernier import plan as planmod
+    plan = json.loads((ROOT / "tests" / "data" / "plans" / "b1e12.plan.json").read_text())
+    for sp in plan["spectra"]:
+        if sp["id"] == "coarse":
+            sp["antenna"] = "ab"
+    errs = planmod.check_semantics(plan)
+    assert any("antenna 'ab' stage needs dof = 2 N" in e for e in errs)
+    for st in plan["stages"][:2]:
+        st["select"]["dof"] = 2 * int(st["N"])
+    assert planmod.check_semantics(plan) == []
+    assert twins.stage_dof(plan["stages"][0], plan) == 2 * int(plan["stages"][0]["N"])
+    assert twins.stage_dof(plan["stages"][2], plan) == 4 * int(plan["stages"][2]["N"])
+    bad = json.loads(json.dumps(plan))
+    bad["spectra"][0]["antenna"] = "ab"                 # fstat_seg complex provider
+    assert any("antenna 'ab' needs an fft_seg / sc_a power provider" in e for e in planmod.check_semantics(bad))
+    sp = [s for s in plan["spectra"] if s["id"] == "coarse"][0]
+    tw_ab = ts.FftSegTwin(sp, {"n_det": 2, "dt": 0.08})
+    tw_pd = ts.FftSegTwin({k: v for k, v in sp.items() if k != "antenna"}, {"n_det": 2, "dt": 0.08})
+    assert 2 * tw_ab.counts()["units"]["fft_call"] == tw_pd.counts()["units"]["fft_call"]
+    assert tw_ab._null_dof() == 2 and tw_pd._null_dof() == 4
+
+
+def test_antenna_ab_retained_bound():
+    """Bin-centre retained fraction of b1e12's stage 0 with antenna 'ab' (Cas A, 5.7 ks): lambda_min(M^-1 Q) is a
+    lower bound of the retained fraction AT THE BIN CENTRE for every orientation, checked on random orientations;
+    0.90 < bound < 1.  It is a diagnostic only: certification of 'ab' stages fails closed, and off the bin
+    centre the every-orientation ratio is much lower (stage_offset_grid)."""
+    from vernier import antenna_ab as ab
+    plan = json.loads((ROOT / "tests" / "data" / "plans" / "b1e12.plan.json").read_text())
+    for sp in plan["spectra"]:
+        if sp["id"] == "coarse":
+            sp["antenna"] = "ab"
+    M, Q, used = ab.stage_matrices(plan, 0)
+    assert used == int(plan["stages"][0]["N"])
+    lo = ab.retained_lower(M, Q)
+    assert 0.90 < lo < 1.0
+    rng = np.random.default_rng(3)
+    for _ in range(2000):
+        ci, psi = rng.uniform(-1, 1), rng.uniform(0, math.pi)
+        Ap, Ax = 0.5 * (1 + ci * ci), ci
+        e = np.array([math.cos(2 * psi), math.sin(2 * psi)])
+        ep = np.array([-e[1], e[0]])
+        ratio = (Ap ** 2 * e @ Q @ e + Ax ** 2 * ep @ Q @ ep) / (Ap ** 2 * e @ M @ e + Ax ** 2 * ep @ M @ ep)
+        assert ratio >= lo - 1e-12
+    r, rec = ab.stage_retained_bin_centre(plan, 0)
+    assert r == pytest.approx(lo - ab.ABS_MARGIN) and rec["segments"] == used
+    with pytest.raises(ab.NotCertifiable):
+        ab.stage_retained(plan, 0)
+    # off-bin: the grid reproduces the bin-centre value at x = y = 0 and loses much more at x = 1/2 bin
+    w, lam_c, used2, Y = ab.stage_offset_grid(plan, 0, nx=5, ny=1, y_max=0.0)
+    assert used2 == used and lam_c == pytest.approx(lo, abs=2e-3)
+    assert w[0, 2, 0] == pytest.approx(lam_c, abs=2e-3)
+    assert w[0, 0, 0] < lam_c - 0.15 and w[0, 4, 0] < lam_c - 0.15
+
+
 # -------------------------------------------------------------------------------------------------- 5. Tier-0 vs LAL
 @pytest.mark.external_data
 @pytest.mark.skipif(not (T0_DIR / "ref" / "bandseries_s0.npz").exists(), reason="T0 reference data absent")
@@ -922,3 +1076,62 @@ def test_w3_fft_seg_complex_and_twin(libs):
         expected = 2.0 * n_det * n_samp
         assert abs(coh_2f - expected) / expected < 1e-3
 
+
+
+# ------------------------------------------------------------------- SC-A column at the de-chirp centre
+def _sc_a_zero_column_capture(lib, sc_R, x_grid):
+    """Mean (over tone offsets x in output half-bins) of the best output power of each fd column for a stationary
+    unit tone; tile fd range [-fdmax, 0] with fd_c = -fdmax / 2, so the 3 columns sit at y_c = -1, 0, +1."""
+    N = 4608
+    fdmax = 3.0 / (N * N)
+    caps = np.zeros(3)
+    rows0 = None
+    for x in x_grid:
+        nu = (40.0 + 0.5 * x) / N                       # tone x output half-bins above bin 40 of the band series
+        t = np.arange(N, dtype=np.float64)
+        tone = np.exp(2j * np.pi * nu * t)
+        z = np.stack([tone, tone])[:, None, :].astype(np.complex64)
+        bs, _keep = _make_bs_arrays(z, dt=1.0, f_het=500.0)
+        tile = _VnTileGeom()
+        tile.f[:] = (500.0 - 0.05, 500.0 + 0.05)
+        tile.fd[:] = (-fdmax, 0.0)
+        tile.fdd[:] = (0.0, 0.0)
+        tile.f_c = 500.0
+        tile.fd_c = -0.5 * fdmax
+        sp = _VnSpectraSpec()
+        sp.kind = VN_SPEC_SC_A
+        sp.emit = VN_EMIT_POWER
+        sp.T_seg = float(N)
+        sp.n_seg = 1
+        sp.segments.kind = VN_SEGSEL_ALL
+        sp.segments.count = 1
+        sp.P = 1
+        sp.n_col_fd = 3
+        sp.n_col_fdd = 1
+        sp.pad_bins = 2
+        sp.sc_R = sc_R
+        res, units, _, _ = _run_c(lib, sp, bs, tile)
+        assert abs(res["col_fd"][1]) * N * N < 1e-12 < abs(res["col_fd"][0]) * N * N
+        data = np.asarray(res["data"][0])
+        caps += data.max(axis=1)
+        rows0 = data if rows0 is None else rows0
+    return caps / len(x_grid), units, rows0
+
+
+def test_sc_a_zero_column_rule(libs):
+    """Regression: the automatic rule (sc_R 0) gave the column at the de-chirp centre (y_c = 0) R = 0 (2-tap
+    interbinning half bins, ~4.5 % less power than R >= 1, not in the N2 certificate model); it now takes its
+    neighbours' R. Fails before the fix (centre column below forced R = 2 and below its neighbours)."""
+    lib_avx2, _ = libs
+    xs = np.linspace(0.0, 1.0, 21, endpoint=False)
+    auto, u_auto, rows_auto = _sc_a_zero_column_capture(lib_avx2, 0, xs)
+    ref, u_ref, rows_ref = _sc_a_zero_column_capture(lib_avx2, 2, xs)
+    # neighbours (y_c = -1, +1) have R = 2 under the automatic rule: all three columns equal forced R = 2
+    assert np.array_equal(rows_auto, rows_ref) and u_auto["sc_tap"] == u_ref["sc_tap"]
+    assert auto[1] >= min(auto[0], auto[2]) * (1 - 1e-3)
+    assert ts.sc_a_r_rule(0.0, 0) == 1 and ts.sc_a_r_rule(0.0, 0, w_y=1.0) == 2 and ts.sc_a_r_rule(1.0, 0, 1.0) == 2
+    # the old R = 0 column would keep >= 3 % less (twin capture model, mean over the half-bin offset)
+    N = 1024
+    old = ts.sc_a_capture_bounds(N, 0.0, 0.5, 0, dt=1.0 / N, nx=41, ny=11)["mean_both"]
+    new = ts.sc_a_capture_bounds(N, 0.0, 0.5, 2, dt=1.0 / N, nx=41, ny=11)["mean_both"]
+    assert old < 0.97 * new

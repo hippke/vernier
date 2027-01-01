@@ -12,6 +12,18 @@ from scipy import stats
 from vernier import cert, planner_shapes, twins, twins_select, twins_survivor as ts
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _offbin_audit_mode():
+    """Off-bin shift law: per-detector fixture plans certify through the twins path only in the audit mode (product law); the
+    default fails closed there (tests/unit/test_offbin.py). This module tests other certificate machinery.
+    Module scope: the module-scoped certificate fixtures run in audit mode too."""
+    mp = pytest.MonkeyPatch()
+    mp.setenv("VERNIER_OFFBIN", "off")
+    yield
+    mp.undo()
+
+
+
 # ---------------------------------------------------------------------------------------------- Monte Carlo laws
 def test_recombination_pair_tail_matches_monte_carlo():
     """Aligned coherent recombination (S_p = S_c + R) matches Monte Carlo within 4 sigma."""

@@ -4,7 +4,7 @@ import GwPaper.CjDefs
 /-!
 # CjCosT16: `cos u ≤ T₁₆(u)` (package)
 
-U6 PROOFS Lemma C1: for `u ≥ 0` integrate the chain `cos ≤ 1 ⇒ sin u ≤ u ⇒ cos u ≥ 1 - u²/2 ⇒ … ⇒ cos u ≤ T₁₆(u)`
+the U6 overlap-integral notes, Lemma C1: for `u ≥ 0` integrate the chain `cos ≤ 1 ⇒ sin u ≤ u ⇒ cos u ≥ 1 - u²/2 ⇒ … ⇒ cos u ≤ T₁₆(u)`
 from `0` to `u` (sixteen steps; each: the difference has a derivative of fixed sign on `[0, ∞)` and vanishes at 0:
 `monotoneOn_of_deriv_nonneg` on `Ici 0` / `Convex.monotoneOn_of_deriv_nonneg`); `cos` and `T₁₆` are even.
 Write the chain generically: `S_n(u) = Σ_{j<n} (-1)^j u^{2j+1}/(2j+1)!`, `C_n(u) = Σ_{j<n} (-1)^j u^{2j}/(2j)!`, and

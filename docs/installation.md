@@ -137,7 +137,7 @@ twine upload dist/*
 | `make test` | Run `headercheck`, all C unit tests (AVX2 & scalar), and the fast self-contained Python test suite (~45 s on 4 cores) |
 | `make test-full` | Run the full CPU suite (including `@pytest.mark.slow`, plus `@pytest.mark.lean` when `lean/` is built) |
 | `make test-gpu` | Run GPU tests (requires `make GPU=1` and a CUDA device) |
-| `make lean-build` | Fetch prebuilt Mathlib cache and build all 12 Lean 4 libraries in `lean/` (first build compiles imported Tau Ceti modules unless cached: ~2–4 min on 15 cores, up to ~55 min on fewer cores; use `cd lean && lake build GwReach` for certificate checking only) |
+| `make lean-build` | Fetch prebuilt Mathlib cache and build the default Lean 4 libraries in `lean/` (first build compiles imported Tau Ceti modules unless cached: ~2–4 min on 15 cores, up to ~55 min on fewer cores; use `cd lean && lake build GwReach` for certificate checking only) |
 | `make test-lean` | Run Lean 4 certificate compilation tests |
 | `make test-external` | Run optional maintainer tests requiring external benchmark data (`-m "external_data and not gpu"`) |
 | `make test-asan` | Build and run C unit tests under ASan + UBSan + LSan (`build_asan/`) |
@@ -157,7 +157,7 @@ Example output:
 {
  "library": "/path/to/vernier/build/libvernier.so",
  "abi": 5,
- "version": "0.1.0",
+ "version": "0.2.0",
  "avx2": true,
  "openmp": true,
  "fftw": true,

@@ -7,7 +7,7 @@ import GwPaper.TgMonoExp
 # Tg: R8 Lemma S7 -- the sum of independent captures dominates the convolution of the level laws
 
 Sub-part Tg (group Ct), package `TgLevelDom`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S7 (iii).
+Source: the R8 segment-law notes, Lemma S7 (iii).
 
 ## Statement
 Independent measurable `W_s` (`s : Fin M`) whose upper tails dominate those of probability measures `ν_s`

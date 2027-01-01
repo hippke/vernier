@@ -111,6 +111,10 @@ def verify(model, cert=None, D=None, p_det=0.9, n_null=400000, n_sig=40000, n_of
         tk = bcc_offsets(n_sig, rng)
         r = _retained(st, tk, rng)
         lam = model.snr_rate * st.L * g * r / (D * D)
+        if getattr(st, "am_psi", None) is not None and st.am_psi.scale > 0:   # psi-cell AM law: true per-orientation rho(c, psi)
+            from .am_capture import rho_exact
+            psi = rng.uniform(0.0, math.pi, n_sig)
+            lam = lam * np.clip(rho_exact(st.am_psi.M, st.am_psi.Q, c, psi), 0.0, 1.0) / st.am_psi.scale
         x = rng.noncentral_chisquare(st.dof, np.maximum(lam, 1e-300))
         ok = x >= st.x
         miss = 1.0 - float(np.mean(ok))

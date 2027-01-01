@@ -66,6 +66,30 @@ def check_semantics(plan):
         err.append("box/fd: need lo <= hi")
     if box["fdd"]["rule"] == "range" and not box["fdd"]["lo"] <= box["fdd"]["hi"]:
         err.append("box/fdd: need lo <= hi")
+    if box["fdd"]["rule"] == "braking" and box["fdd"].get("region", "polytope") == "curved":   # exact curved braking region (plan.c)
+        if box.get("rect_at_fmax") != "per_tile":
+            err.append('box/fdd/region: "curved" needs a per-tile box (rect_at_fmax "per_tile")')
+        if not (box["fdd"]["n_lo"] >= 0.0 and box["fdd"]["n_hi"] >= box["fdd"]["n_lo"]):
+            err.append('box/fdd/region: "curved" needs 0 <= n_lo <= n_hi')
+    if box["fdd"]["rule"] == "braking" and box["fdd"].get("age_tau_s") is not None:   # age-consistent region (plan.c)
+        if not box["fdd"]["age_tau_s"] > 0:
+            err.append("box/fdd/age_tau_s: must be > 0")
+        if box.get("rect_at_fmax") != "per_tile":
+            err.append('box/fdd/age_tau_s: the age-consistent region needs a per-tile box (rect_at_fmax "per_tile")')
+        if box["fd"]["rule"] != "age":
+            err.append("box/fdd/age_tau_s: the age-consistent region needs the fd age rule (spin-down, fd <= 0)")
+        if not (box["fdd"]["n_lo"] >= 0.0 and box["fdd"]["n_hi"] > box["fdd"]["n_lo"]):
+            err.append("box/fdd/age_tau_s: the age-consistent region needs 0 <= n_lo < n_hi")
+    if box.get("rect_at_fmax") == "per_tile":   # per-tile box (plan.c semantics / anchor_rules)
+        if box.get("source", "isolated") != "isolated":
+            err.append('box/rect_at_fmax: "per_tile" needs an isolated source')
+        try:
+            from .twins_bank import plan_bank_geom
+            for k in range(len(stages)):
+                if plan_bank_geom(plan, k)["anchored"]:
+                    err.append(f'stages/{k}: anchored banks (provider columns) are not supported with a "per_tile" box')
+        except (KeyError, ValueError, ZeroDivisionError):
+            pass
     w = data["window_gps"]
     T_read = data["T_read"]
     if not w[0] < w[1]:
@@ -84,6 +108,51 @@ def check_semantics(plan):
             err.append(f"spectra/{sid}: zoom spectra are computed on survivors: set lazy = true")
         if s["kind"] in ("dib", "h4", "sc_a") and s["emit"] != "power":  # fft_seg may emit complex (W3)
             err.append(f"spectra/{sid}: kind {s['kind']} emits power")
+        if s.get("antenna", "per_detector") == "ab":
+            if s["kind"] not in ("fft_seg", "sc_a") or s.get("emit") != "power":
+                err.append(f"spectra/{sid}: antenna 'ab' needs an fft_seg / sc_a power provider")
+            if float(s.get("min_valid_frac", 0.0) or 0.0) > 0.0:
+                err.append(f"spectra/{sid}: antenna 'ab' excludes min_valid_frac")
+            if s.get("lazy"):
+                err.append(f"spectra/{sid}: antenna 'ab' is not available for lazy spectra")
+        if "keep_mask" in s:   # explicit term keep mask of a per-detector power provider (CPU only)
+            km = s["keep_mask"]
+            if s["kind"] not in ("fft_seg", "sc_a") or s.get("emit") != "power":
+                err.append(f"spectra/{sid}: keep_mask needs an fft_seg / sc_a power provider")
+            if s.get("antenna", "per_detector") == "ab":
+                err.append(f"spectra/{sid}: keep_mask needs antenna 'per_detector' or 'f'")
+            if s.get("lazy"):
+                err.append(f"spectra/{sid}: keep_mask is not available for lazy spectra")
+            if not isinstance(km, list) or not km or any(v not in (0, 1) or isinstance(v, bool) for v in km):
+                err.append(f"spectra/{sid}: keep_mask must be a non-empty array of 0/1")
+        if "term_weight" in s:   # per-term weights of a per-detector or antenna 'f' power provider (CPU)
+            tw = s["term_weight"]
+            if s["kind"] not in ("fft_seg", "sc_a") or s.get("emit") != "power":
+                err.append(f"spectra/{sid}: term_weight needs an fft_seg / sc_a power provider")
+            if s.get("antenna", "per_detector") == "ab":
+                err.append(f"spectra/{sid}: term_weight needs antenna 'per_detector' or 'f'")
+            if s.get("lazy"):
+                err.append(f"spectra/{sid}: term_weight is not available for lazy spectra")
+            if (not isinstance(tw, list) or not tw or
+                    any(isinstance(v, bool) or not isinstance(v, (int, float)) or not (0.0 < v <= 1.0) for v in tw)):
+                err.append(f"spectra/{sid}: term_weight must be a non-empty array of numbers in (0, 1]")
+        if s.get("antenna", "per_detector") == "f":   # antenna 'f': 4-dof F-statistic channels of sc_a (CPU only)
+            if s["kind"] != "sc_a" or s.get("emit") != "power":
+                err.append(f"spectra/{sid}: antenna 'f' needs an sc_a power provider")
+            if float(s.get("min_valid_frac", 0.0) or 0.0) > 0.0:
+                err.append(f"spectra/{sid}: antenna 'f' excludes min_valid_frac")
+            if s.get("lazy"):
+                err.append(f"spectra/{sid}: antenna 'f' is not available for lazy spectra")
+            if s.get("storage", "f32") != "f32":
+                err.append(f"spectra/{sid}: antenna 'f' needs storage f32")
+        if s.get("col_shift", "none") == "per_segment":
+            cols = s.get("cols") or {}
+            if s["kind"] != "fstat_seg":
+                err.append(f"spectra/{sid}: col_shift 'per_segment' needs kind 'fstat_seg'")
+            if int(cols.get("fd", 1)) < 2 or int(cols.get("fdd", 1)) != 1:
+                err.append(f"spectra/{sid}: col_shift 'per_segment' needs cols.fd >= 2 and cols.fdd == 1")
+            if s.get("lazy"):
+                err.append(f"spectra/{sid}: col_shift 'per_segment' is not available for lazy spectra")
         if plan["prep"].get("merge_detectors") and s["kind"] in ("fft_seg", "dib", "h4", "sc_a"):
             err.append(f"spectra/{sid}: kind {s['kind']} requires prep.merge_detectors = false (per-detector band series)")
     K = len(stages)
@@ -97,6 +166,10 @@ def check_semantics(plan):
         sp = spectra.get(st["spectra"])
         if sp is None:
             err.append(f"{where}: unknown spectra id {st['spectra']!r}")
+        elif (sp.get("col_shift", "none") == "per_segment"
+              and st["combine"]["kind"] not in ("INCOH_DIRECT", "COH_SEGCOMB")):
+            # stack2 review (plan.c semantics): other combiners read the unshifted column (vn_col_lookup_find)
+            err.append(f"{where}: spectra col_shift 'per_segment' needs combine.kind INCOH_DIRECT or COH_SEGCOMB")
         if i > 0:
             prev = stages[i - 1]
             # Only T is monotone (some designs shorten the span at a later stage)
@@ -137,6 +210,11 @@ def check_semantics(plan):
             err.append(f"{where}: delta > 0 or J > 0 requires combine.kind MAXPLUS_TRACK")
         if wnd.get("J", 0) > 0 and wnd.get("J_cells", 0) < 1:
             err.append(f"{where}: J = 1 needs J_cells >= 1")
+        if "blocktab" in c:
+            if c["kind"] != "COH_SEGCOMB" or var != "rec":
+                err.append(f"{where}: combine.blocktab needs COH_SEGCOMB variant 'rec'")
+            if i == 0:
+                err.append(f"{where}: combine.blocktab needs a children stage (k >= 1)")
         # bank
         b = st["bank"]
         if i == 0 and b["kind"] == "children":
@@ -163,6 +241,10 @@ def check_semantics(plan):
         final = i == K - 1
         if s["kind"] == "chi2_tail" and ("q" not in s or "dof" not in s):
             err.append(f"{where}: chi2_tail needs q and dof")
+        sp_i = spectra.get(st.get("spectra"))
+        if sp_i is not None and sp_i.get("antenna", "per_detector") == "ab":
+            if "dof" in s and int(s["dof"]) != 2 * int(st["N"]):
+                err.append(f"{where}: antenna 'ab' stage needs dof = 2 N = {2 * int(st['N'])}, got {s['dof']}")
         if s["kind"] == "union_final" and not final:
             err.append(f"{where}: union_final only at the final stage")
         if s["kind"] == "union_final" and "alpha" not in s:
@@ -186,10 +268,35 @@ def validate(plan):
 def uncertifiable_reasons(plan):
     """Why a run of this plan can only be 'measured only' (empty list: certifiable)."""
     out = []
+    wf = (plan.get("meta") or {}).get("weightfix")
+    wf_ok = isinstance(wf, dict) and int(wf.get("version", 0) or 0) >= 1 and isinstance(wf.get("base"), dict)
+    for sp in plan.get("spectra", []):
+        if sp.get("term_weight"):
+            # a weighted plan is certifiable only with the gap-aware weighted certificate
+            # (vernier.weighted_gapcert, planner_adapters atlas route): meta.weightfix (base thresholds, mark_weights) and
+            # the per-tile weighted adapt_dof (adapt_dof + q_t) on every stage that reads the weighted provider.
+            # Without them (hand-weighted plans, the weighted-plan guard) the weighted law has no certificate on gapped data.
+            stg = [st for st in plan.get("stages", []) if st.get("spectra") == sp["id"]]
+            if not wf_ok:
+                out.append(f"spectra {sp['id']}: term_weight without meta.weightfix (no gap-aware weighted certificate: "
+                           "family certificates of the weighted chi2 law assume gap-free data and measured below their "
+                           "depth on gapped data)")
+            elif not all(st["select"].get("adapt_dof") and st["select"].get("q_t") for st in stg):
+                out.append(f"spectra {sp['id']}: term_weight stages need the weighted adapt_dof (gapseg.adapt_plan) for "
+                           "the gap-aware weighted certificate")
+    # soundness: non-central segments.select 'list' providers (every certificate law assumes the bank's
+    # centred contiguous span; gap_law / gapseg took the reference metric from the selected segments)
+    from . import gap_law as _gl
+    out += _gl.list_selection_reasons(plan)
     for st in plan["stages"]:
         s = st["select"]
         if s["kind"] == "empirical":
             out.append(f"stage {st['k']}: empirical selector")
         if s.get("cap", {}).get("overflow") == "drop_lowest":
             out.append(f"stage {st['k']}: cap overflow policy drop_lowest")
+        bt = (st.get("combine") or {}).get("blocktab")
+        if bt is not None and not (float(bt.get("hr_fd", 0.0)) > 0.0 and float(bt.get("hr_fdd", 0.0)) > 0.0):
+            # shared block table: the certificate's capture term (vernier.blocktab.stage_capture) needs the drift bounds that the
+            # executor enforces; without them the reference-drift error is unbounded
+            out.append(f"stage {st['k']}: combine.blocktab without drift bounds hr_fd, hr_fdd > 0")
     return out

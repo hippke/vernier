@@ -10,7 +10,7 @@ import GwPaper.MxDefs
 * For `v ≥ 4` and the root `v_c`: `I(v) < c ↔ v < v_c` and `c < I(v) ↔ v_c < v`.
 * The optimal Chernoff parameter for the central case: `sigRate v 0 (1/2 - 2/v) = I(v)` for `v ≥ 4`.
 
-Source: paper; UNIFY2 THEORY §7.4.
+Source: paper; the max-plus ladder notes, §7.4.
 
 **Proof plan.**
 * `I(4) = (0)/2 - 2 log 1 = 0` (`Real.log_one`, `norm_num`).

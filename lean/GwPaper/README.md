@@ -51,7 +51,8 @@ predicate `S2CertAt`); no named hypothesis stands in for a proof.
 Each part has a two-letter prefix (for example `Sd`), a definitions file `<Prefix>Defs.lean` and a headline file
 `<Prefix>Main.lean`; the statements of the headline and definitions files were fixed before the proofs were written.
 The header comment of a file states the mathematics and the proof plan. Comments cite the research notes from which
-statements were taken by name (for example U5 PROOFS, R8 PROOFS, UNIFY2 THEORY, the physical-limits notes), the
-design notes of each part, and the scripts that generated certificate data (for example the S2 certificate
-generator and verifier); these are not part of this repository, and the Lean statements do not depend on them.
+statements were taken by short labels (R3, R5, R8: segment laws; R9: FDMT trees and coherent blocks; N2, N3: stage-family
+laws; U4-U11: correlated-field ceiling; the max-plus ladder notes; the physical-limits notes), the design notes of
+each part, and the scripts that generated certificate data (for example the S2 certificate generator and verifier); these
+are not part of this repository, and the Lean statements do not depend on them.
 Generated data files (`Sd*`, `Sp*` data, `Tf*`, `Cj*`, `Cm*`, ...) are untrusted inputs: the kernel checks them.

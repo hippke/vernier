@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Kernel implementation registry (ABI 3, PANEL request P1; GPU workstream G): a plan names an implementation of a
+/* Kernel implementation registry (ABI 3): a plan names an implementation of a
  * (kernel, variant) by `impl`; id 0 = "default" (the code on main) exists for every (kernel, variant). Owners add one
  * line per new implementation to REGISTRY (one-line merges); the Python mirror is python/vernier/impls.py (a test
  * checks both are equal). Kernel names: the combiner kinds ("INCOH_DIRECT", ...), "spectra" (variant = spectra kind),
@@ -27,6 +27,8 @@ static const vn_impl_entry REGISTRY[] = {
     {"spectra", "h4", "ref", 0, 1},       /* SPECTRA MR-4: direct window energies (old default) */
     {"spectra", "coh_span", "ref", 0, 1}, /* SPECTRA MR-4: scalar coh_span (old default) */
     {"pass", "wls", "ref", 0, 1},         /* PASS MR-PASS-2: unfused WLS resampler (old default) */
+    {"INCOH_DIRECT", "bcc", "ref", 0, 1},  /* the sc_bcc stage-0 kernels before s0k (old default) */
+    {"INCOH_DIRECT", "bcc", "s0k", 0, 2},  /* s0k: uint16 screen + shared pair / quad sums (EXACT; = default) */
     {"spectra", "fstat_seg", "cuda_fstat_seg", 1, 10},
     {"COH_SEGCOMB", "rec", "cuda_segcomb", 1, 10},
     {"COH_SEGCOMB", "sincos", "cuda_segcomb", 1, 10},

@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: bit expansion of the Brady path
 
 Sub-part Tg (group Ct), package `TgBradyBits`. Shared definitions: `TgDefs.lean`.
-Source: R9 PROOFS Lemma FDMT-1 item 3 / `opt_r9_fast.get_brady_E` (`W_d[:, k] = (d >> (k+1)) + ((d >> k) & 1) - ...`).
+Source: the R9 FDMT / coherent-block notes, Lemma FDMT-1 item 3 / `opt_r9_fast.get_brady_E` (`W_d[:, k] = (d >> (k+1)) + ((d >> k) & 1) - ...`).
 
 ## Statement
 `bradyPath L d s = Σ_{k<L} bit_{L-1-k}(s) (⌊d/2^{k+1}⌋ + bit_k(d))` for `s < 2^L`, every `d`.

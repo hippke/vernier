@@ -90,6 +90,13 @@ class VnCombineSpec(ctypes.Structure):
         ("delta_plus", ctypes.c_int32),
         ("J", ctypes.c_int32),
         ("J_cells", ctypes.c_int32),
+        ("impl", ctypes.c_int32),
+        ("bt_P", ctypes.c_int32),
+        ("bt_shift", ctypes.c_int32),
+        ("bt_hr_fd", ctypes.c_double),
+        ("bt_hr_fdd", ctypes.c_double),
+        ("bt_seed", ctypes.c_uint64),
+        ("stat", ctypes.c_int32),
     ]
 
 
@@ -129,6 +136,8 @@ class VnSegSpectra(ctypes.Structure):
         ("k0", ctypes.POINTER(ctypes.c_int64)),
         ("seg_active", ctypes.POINTER(ctypes.c_uint8)),
         ("data", ctypes.POINTER(ctypes.c_float)),
+        ("col_fd_u", ctypes.POINTER(ctypes.c_double)),  # NULL: no col_shift
+        ("col_dfd", ctypes.c_double),
     ]
 
 
@@ -142,6 +151,10 @@ class VnBankTile(ctypes.Structure):
         ("lo", ctypes.c_int32 * VN_NDIM),
         ("hi", ctypes.c_int32 * VN_NDIM),
         ("shift_id", ctypes.c_uint32),
+        ("anchored", ctypes.c_int32),
+        ("orient", ctypes.c_int32),
+        ("is_pattern", ctypes.c_int32),
+        ("pat_cover_Q", (ctypes.c_double * VN_NPHYS) * VN_NPHYS),
     ]
 
 

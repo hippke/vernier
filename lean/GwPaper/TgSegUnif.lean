@@ -5,7 +5,7 @@ import GwPaper.TgDefs
 # Tg: moments of the uniform segment law
 
 Sub-part Tg (group Ct), package `TgSegUnif`. Shared definitions: `TgDefs.lean`.
-Source: R8 PROOFS Lemma S4 (`|da/dx| <= 2 pi E|u| = pi/2`, `|da/dy| <= pi E u^2 = pi/12`), N2 PROOFS SC-A item 3 (`||u||_2 = 1/sqrt 12`, `||u^2 - 1/12||_2 = 1/sqrt 180`), R3 Lemma M (`zeta = pi|z|/(24 sqrt 7)`).
+Source: the R8 segment-law notes, Lemma S4 (`|da/dx| <= 2 pi E|u| = pi/2`, `|da/dy| <= pi E u^2 = pi/12`), the N2-family notes SC-A item 3 (`||u||_2 = 1/sqrt 12`, `||u^2 - 1/12||_2 = 1/sqrt 180`), R3 Lemma M (`zeta = pi|z|/(24 sqrt 7)`).
 
 ## Statement
 `segUnif` (Lebesgue measure on `[-1/2, 1/2]`) is a probability measure carried by `[-1/2, 1/2]`, with

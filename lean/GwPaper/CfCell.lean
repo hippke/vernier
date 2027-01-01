@@ -4,7 +4,7 @@ import GwPaper.CfPoisUni
 /-!
 # CfCell: one cell of the lower Riemann sum
 
-For `0 ≤ a ≤ b`: `(b - a) · min (cfF j a) (cfF j b) ≤ ∫_a^b cfF j`. Source: U9 PROOFS Sect. 1.2.
+For `0 ≤ a ≤ b`: `(b - a) · min (cfF j a) (cfF j b) ≤ ∫_a^b cfF j`. Source: the U9 population-mixture notes, Sect. 1.2.
 
 ## Plan
 * `cfF_continuous`: `cfF j c = exp(-s c) * s c ^ j / j!` with `s` a polynomial in `c` (`unfold cfF cfS GwQ1.poisW
